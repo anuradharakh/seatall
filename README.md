@@ -108,3 +108,90 @@ Find casual Japanese restaurants in Chicago for 3 people tonight with a moderate
 * Booking integrations
 * Firestore persistence
 * Cloud Run deployment
+
+---
+# Application Architecture
+
+```text
+                    SeatAll — AI Group Booking Assistant Architecture
+
+
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                         Mobile App (Expo)                           │
+ │                 Group chat UI + recommendation cards                │
+ └──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                    FastAPI Backend (Cloud/API Layer)                │
+ │              Request routing + orchestration entrypoint             │
+ └──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                    LangGraph Workflow Orchestrator                  │
+ │         Stateful multi-step reasoning + tool execution flow         │
+ └──────────────────────────────────────────────────────────────────────┘
+                 │                           │
+                 │                           │
+        ┌────────▼────────┐        ┌────────▼────────┐
+        │ Preference      │        │ Group Memory    │
+        │ Extraction      │        │ Temporary State │
+        │ Gemini Flash    │        │ In-memory store │
+        └────────┬────────┘        └─────────────────┘
+                 │
+                 ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                  Structured User Intent Extraction                  │
+ │    cuisine, budget, vibe, group size, location, dining intent      │
+ └──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                     Google Places API Search Layer                  │
+ │             Nearby Search / Text Search / Place Details             │
+ └──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                        Data Normalization Layer                     │
+ │      ratings • price level • address • maps URL • geo coords       │
+ └──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                     Gemini Response Generation Layer                │
+ │          Conversational recommendation + group suggestions          │
+ └──────────────────────────────────────────────────────────────────────┘
+                                   │
+                                   ▼
+ ┌──────────────────────────────────────────────────────────────────────┐
+ │                    Recommendation Card Rendering                    │
+ │          Chat bubbles + restaurant cards + voting-ready UI         │
+ └──────────────────────────────────────────────────────────────────────┘
+
+
+
+                    FUTURE MULTI-AGENT EXPANSION LAYER
+
+
+ ┌─────────────────────┐
+ │ Consensus Agent     │
+ │ Group utility score │
+ └─────────┬───────────┘
+           │
+ ┌─────────▼───────────┐
+ │ Calendar Agent      │
+ │ Google Calendar API │
+ └─────────┬───────────┘
+           │
+ ┌─────────▼───────────┐
+ │ Booking Agent       │
+ │ OpenTable/Event APIs│
+ └─────────┬───────────┘
+           │
+ ┌─────────▼───────────┐
+ │ Notification Agent  │
+ │ Push + reminders    │
+ └─────────────────────┘
+```
