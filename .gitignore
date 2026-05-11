@@ -1,0 +1,47 @@
+# Environment & virtual environments
+.env
+.env*.local
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native / Mobile
+.kotlin/
+/ios
+/android
+
+# Certificates & signing keys
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Metro
+.metro-health-check*
+
+# Debug logs
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# TypeScript
+*.tsbuildinfo
+
+# macOS
+.DS_Store
+
+# Misc
+*.orig.*
