@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.schemas.chat import ChatRequest
 from app.agents.graph import chat_graph
 from app.state.memory import GROUP_MEMORY
+from app.data.mock_users import MOCK_USERS
 
 
 app = FastAPI(title="SeatAll POC API")
@@ -23,6 +24,15 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+@app.get("/users")
+def list_users():
+    return list(MOCK_USERS.values())
+
+
+@app.get("/users/{user_id}")
+def get_user(user_id: str):
+    return MOCK_USERS.get(user_id, {"error": "user_not_found"})
 
 
 @app.post("/chat")

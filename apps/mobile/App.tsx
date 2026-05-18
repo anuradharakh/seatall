@@ -24,7 +24,7 @@ export default function App() {
     {
       id: "welcome",
       sender: "agent",
-      text: "Hi, I’m SeatAll. Ask me to find restaurants for your group.",
+      text: "Hey 👋 I’m SeatAll — I can help your group discover restaurants, events, and plans together."
     },
   ]);
 

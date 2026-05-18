@@ -60,7 +60,7 @@ GOOGLE_PLACES_API_KEY=YOUR_API_KEY
 Run API:
 
 ```bash
-uvicorn main:app --host 0.0.0.0 --port 8080
+uvicorn main:app --reload --host 0.0.0.0 --port 8080
 ```
 
 ---
