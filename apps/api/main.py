@@ -47,6 +47,7 @@ def chat(req: ChatRequest):
         "group_id": req.group_id,
         "user_id": req.user_id,
         "message": req.message,
+        "user_profile": {},
         "preferences": {},
         "places": [],
         "reply": "",
