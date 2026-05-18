@@ -100,13 +100,13 @@ export default function ChatScreen({
 
   return (
     <>
-      <View style={styles.chatHeader}>
+      {/* <View style={styles.chatHeader}>
         <Text style={styles.kicker}>FRIENDS CHAT</Text>
 
         <Text style={styles.chatTitle}>
           Planning as {selectedUser.name}
         </Text>
-      </View>
+      </View> */}
 
       <FlatList
         style={styles.chat}
@@ -155,12 +155,15 @@ export default function ChatScreen({
       )}
 
       <View style={styles.inputRow}>
-        <TextInput
+       <TextInput
           style={styles.input}
           placeholder="Ask SeatAll..."
           value={text}
           onChangeText={setText}
           placeholderTextColor="#9CA3AF"
+          onSubmitEditing={sendMessage}
+          returnKeyType="send"
+          blurOnSubmit={false}
         />
 
         <Pressable

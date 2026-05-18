@@ -9,6 +9,7 @@ import BottomTabs from "./src/components/BottomTabs";
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
 import { User } from "./src/types";
+import ProfileMenu from "./src/components/ProfileMenu";
 
 type Tab = "home" | "chat";
 
@@ -17,6 +18,7 @@ export default function App() {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [starterText, setStarterText] = useState<string>("");
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/users`)
@@ -45,7 +47,7 @@ export default function App() {
         <Text style={styles.brand}>SeatAll</Text>
 
         <Pressable
-          onPress={() => setSelectedUser(null)}
+          onPress={() => setShowProfileMenu((prev) => !prev)}
           style={styles.profileDot}
         >
           <Text style={styles.profileText}>
@@ -53,6 +55,21 @@ export default function App() {
           </Text>
         </Pressable>
       </View>
+
+      {selectedUser && (
+        <ProfileMenu
+          user={selectedUser}
+          visible={showProfileMenu}
+          onSwitchAccount={() => {
+            setShowProfileMenu(false);
+            setSelectedUser(null);
+          }}
+          onLogout={() => {
+            setShowProfileMenu(false);
+            setSelectedUser(null);
+          }}
+        />
+      )}
 
       {activeTab === "home" ? (
         <HomeScreen
