@@ -19,10 +19,10 @@ builder = StateGraph(ChatState)
 builder.add_node("load_profile", profile_node)
 builder.add_node("intent_router", intent_node)
 
-builder.add_node("availability_agent", availability_node)
-builder.add_node("planning_agent", places_node)
+builder.add_node("availability_node", availability_node)
+builder.add_node("planning_node", places_node)
 
-builder.add_node("consensus_agent", consensus_node)
+builder.add_node("consensus_node", consensus_node)
 
 builder.add_node("generate_reply", reply_node)
 builder.add_node("general_reply", general_reply_node)
@@ -35,19 +35,19 @@ builder.add_conditional_edges(
     "intent_router",
     route_after_intent,
     {
-        "search_places": "planning_agent",
+        "search_places": "planning_node",
         "general_reply": "general_reply",
     },
 )
 
 # parallel-style fan out
-builder.add_edge("intent_router", "availability_agent")
+builder.add_edge("intent_router", "availability_node")
 
 # merge
-builder.add_edge("availability_agent", "consensus_agent")
-builder.add_edge("planning_agent", "consensus_agent")
+builder.add_edge("availability_node", "consensus_node")
+builder.add_edge("planning_node", "consensus_node")
 
-builder.add_edge("consensus_agent", "generate_reply")
+builder.add_edge("consensus_node", "generate_reply")
 
 builder.add_edge("generate_reply", END)
 builder.add_edge("general_reply", END)
