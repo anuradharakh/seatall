@@ -5,3 +5,4 @@ requests
 pydantic
 langgraph
 google-genai
+langsmith
