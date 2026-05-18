@@ -11,7 +11,9 @@ def reply_node(state: ChatState):
         preferences=state["preferences"],
         places=state["consensus"]["top_matches"],
     )
-    return state
+    return {
+    "reply": state["reply"]
+}
 
 
 def general_reply_node(state: ChatState):
@@ -20,4 +22,6 @@ def general_reply_node(state: ChatState):
         "I can help you plan restaurants, events, and group outings. "
         "Try asking: 'Find casual Japanese restaurants in Chicago tonight.'"
     )
-    return state
+    return {
+    "reply": state["reply"]
+}

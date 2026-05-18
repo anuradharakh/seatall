@@ -18,4 +18,8 @@ def consensus_node(state: ChatState):
         "top_matches": ranked_places
     }
 
-    return state
+    return {
+    "consensus": {
+        "top_matches": ranked_places
+    }
+}

@@ -10,4 +10,9 @@ def availability_node(state: ChatState):
         "busy_slots": calendar.get("mock_busy_slots", []),
     }
 
-    return state
+    return {
+    "availability": {
+        "connected": calendar.get("connected", False),
+        "busy_slots": calendar.get("mock_busy_slots", []),
+    }
+}

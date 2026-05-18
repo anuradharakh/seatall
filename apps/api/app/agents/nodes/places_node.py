@@ -38,10 +38,13 @@ def places_node(state: ChatState):
     query = " ".join(query_parts)
     city = preferences.get("city") or "Chicago"
 
-    state["places"] = places.search_restaurants(
+    results = places.search_restaurants(
         query=query,
         city=city,
         max_results=5,
     )
 
-    return state
+    return {
+        "preferences": preferences,
+        "places": results,
+    }
