@@ -9,7 +9,7 @@ def reply_node(state: ChatState):
     state["reply"] = gemini.write_reply(
         message=state["message"],
         preferences=state["preferences"],
-        places=state["places"],
+        places=state["consensus"]["top_matches"],
     )
     return state
 

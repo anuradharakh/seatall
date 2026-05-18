@@ -48,14 +48,21 @@ def chat(req: ChatRequest):
         "user_id": req.user_id,
         "message": req.message,
         "user_profile": {},
+        "intent": "",
+        "should_search_places": False,
         "preferences": {},
+        "availability": {},
         "places": [],
+        "consensus": {},
         "reply": "",
     })
 
     return {
         "reply": result["reply"],
+        "intent": result["intent"],
         "extracted_preferences": result["preferences"],
+        "availability": result["availability"],
+        "consensus": result["consensus"],
         "places": result["places"],
         "group_memory": group,
     }
