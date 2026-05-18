@@ -1,55 +1,46 @@
-from typing import TypedDict, List, Dict, Any
 from langgraph.graph import StateGraph, END
 
-from app.services.gemini_service import GeminiService
-from app.services.places_service import PlacesService
+from app.agents.state import ChatState
+from app.agents.router import route_after_intent
 
-
-gemini = GeminiService()
-places = PlacesService()
-
-
-class ChatState(TypedDict):
-    group_id: str
-    user_id: str
-    message: str
-    preferences: Dict[str, Any]
-    places: List[Dict[str, Any]]
-    reply: str
-
-
-def extract_node(state: ChatState):
-    state["preferences"] = gemini.extract_preferences(state["message"])
-    return state
-
-
-def places_node(state: ChatState):
-    prefs = state["preferences"]
-    query = prefs.get("search_query") or prefs.get("cuisine") or state["message"]
-    city = prefs.get("city") or "Chicago"
-
-    state["places"] = places.search_restaurants(query=query, city=city, max_results=5)
-    return state
-
-
-def reply_node(state: ChatState):
-    state["reply"] = gemini.write_reply(
-        message=state["message"],
-        preferences=state["preferences"],
-        places=state["places"],
-    )
-    return state
+from app.agents.nodes.profile_node import profile_node
+from app.agents.nodes.intent_node import intent_node
+from app.agents.nodes.availability_node import availability_node
+from app.agents.nodes.places_node import places_node
+from app.agents.nodes.consensus_node import consensus_node
+from app.agents.nodes.reply_node import reply_node, general_reply_node
 
 
 builder = StateGraph(ChatState)
 
-builder.add_node("extract_preferences", extract_node)
-builder.add_node("search_places", places_node)
-builder.add_node("generate_reply", reply_node)
+builder.add_node("load_profile", profile_node)
+builder.add_node("intent_router", intent_node)
+builder.add_node("availability_node", availability_node)
+builder.add_node("planning_node", places_node)
+builder.add_node("consensus_node", consensus_node)
+builder.add_node("response_node", reply_node)
+builder.add_node("general_reply", general_reply_node)
 
-builder.set_entry_point("extract_preferences")
-builder.add_edge("extract_preferences", "search_places")
-builder.add_edge("search_places", "generate_reply")
-builder.add_edge("generate_reply", END)
+builder.set_entry_point("load_profile")
+
+builder.add_edge("load_profile", "intent_router")
+
+builder.add_conditional_edges(
+    "intent_router",
+    route_after_intent,
+    {
+        "restaurant_flow": "availability_node",
+        "general_reply": "general_reply",
+    },
+)
+
+# Restaurant branch
+builder.add_edge("availability_node", "planning_node")
+builder.add_edge("planning_node", "consensus_node")
+builder.add_edge("consensus_node", "response_node")
+
+# End branches
+builder.add_edge("response_node", END)
+builder.add_edge("general_reply", END)
 
 chat_graph = builder.compile()

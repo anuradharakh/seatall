@@ -1,151 +1,92 @@
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  FlatList,
-  SafeAreaView,
-  StyleSheet,
-  ScrollView,
-} from "react-native";
+import React, { useEffect, useState } from "react";
+import { SafeAreaView, StyleSheet, View, Text, Pressable } from "react-native";
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
+import UserSelectScreen from "./src/components/UserSelectScreen";
+import ChatScreen from "./src/components/ChatScreen";
+import HomeScreen from "./src/components/HomeScreen";
+import BottomTabs from "./src/components/BottomTabs";
 
-type Message = {
-  id: string;
-  sender: "user" | "agent";
-  text: string;
-};
+import { API_BASE_URL } from "./src/constants/api";
+import { COLORS } from "./src/constants/colors";
+import { User } from "./src/types";
+import ProfileMenu from "./src/components/ProfileMenu";
+
+type Tab = "home" | "chat";
 
 export default function App() {
-  const [text, setText] = useState("");
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome",
-      sender: "agent",
-      text: "Hi, I’m SeatAll. Ask me to find restaurants for your group.",
-    },
-  ]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [activeTab, setActiveTab] = useState<Tab>("home");
+  const [starterText, setStarterText] = useState<string>("");
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
 
-  const [places, setPlaces] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/users`)
+      .then((res) => res.json())
+      .then(setUsers)
+      .catch(() => console.log("Could not load users"));
+  }, []);
 
-  const sendMessage = async () => {
-    if (!text.trim()) return;
-
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      sender: "user",
-      text,
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
-
-    setText("");
-    setLoading(true);
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          group_id: "demo_group",
-          user_id: "friend_1",
-          message: userMessage.text,
-        }),
-      });
-
-      const data = await res.json();
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}_agent`,
-          sender: "agent",
-          text: data.reply,
-        },
-      ]);
-
-      setPlaces(data.places || []);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}_error`,
-          sender: "agent",
-          text: "Could not reach the backend. Check API URL and server.",
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  if (!selectedUser) {
+    return (
+      <UserSelectScreen
+        users={users}
+        onSelectUser={(user) => {
+          setSelectedUser(user);
+          setActiveTab("home");
+        }}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.header}>SeatAll Chat POC</Text>
+      <View style={styles.appHeader}>
+        <Text style={styles.menuIcon}>☰</Text>
 
-      <FlatList
-        style={styles.chat}
-        data={messages}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <View
-            style={[
-              styles.bubble,
-              item.sender === "user"
-                ? styles.userBubble
-                : styles.agentBubble,
-            ]}
-          >
-            <Text style={styles.bubbleText}>{item.text}</Text>
-          </View>
-        )}
-      />
-
-      {places.length > 0 && (
-        <ScrollView horizontal style={styles.carousel}>
-          {places.slice(0, 5).map((p) => (
-            <View key={p.place_id} style={styles.card}>
-              <Text style={styles.cardTitle}>{p.name}</Text>
-
-              <Text>
-                {p.rating ? `⭐ ${p.rating}` : "No rating"}
-              </Text>
-
-              <Text>
-                {p.price_level || "Price unknown"}
-              </Text>
-
-              <Text numberOfLines={2}>
-                {p.address}
-              </Text>
-            </View>
-          ))}
-        </ScrollView>
-      )}
-
-      <View style={styles.inputRow}>
-        <TextInput
-          style={styles.input}
-          placeholder="Ask for restaurants..."
-          value={text}
-          onChangeText={setText}
-        />
+        <Text style={styles.brand}>SeatAll</Text>
 
         <Pressable
-          style={styles.button}
-          onPress={sendMessage}
-          disabled={loading}
+          onPress={() => setShowProfileMenu((prev) => !prev)}
+          style={styles.profileDot}
         >
-          <Text style={styles.buttonText}>
-            {loading ? "..." : "Send"}
+          <Text style={styles.profileText}>
+            {selectedUser.name.charAt(0)}
           </Text>
         </Pressable>
       </View>
+
+      {selectedUser && (
+        <ProfileMenu
+          user={selectedUser}
+          visible={showProfileMenu}
+          onSwitchAccount={() => {
+            setShowProfileMenu(false);
+            setSelectedUser(null);
+          }}
+          onLogout={() => {
+            setShowProfileMenu(false);
+            setSelectedUser(null);
+          }}
+        />
+      )}
+
+      {activeTab === "home" ? (
+        <HomeScreen
+          onStartChat={(text) => {
+            setStarterText(text || "");
+            setActiveTab("chat");
+          }}
+        />
+      ) : (
+        <ChatScreen
+          selectedUser={selectedUser}
+          starterText={starterText}
+          onStarterTextConsumed={() => setStarterText("")}
+        />
+      )}
+
+      <BottomTabs activeTab={activeTab} onChangeTab={setActiveTab} />
     </SafeAreaView>
   );
 }
@@ -153,85 +94,36 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 16,
-    backgroundColor: "#fff",
+    backgroundColor: COLORS.bg,
+    padding: 24,
   },
-
-  header: {
-    fontSize: 22,
-    fontWeight: "700",
-    marginBottom: 12,
-  },
-
-  chat: {
-    flex: 1,
-  },
-
-  bubble: {
-    padding: 12,
-    marginVertical: 6,
-    borderRadius: 14,
-    maxWidth: "85%",
-  },
-
-  userBubble: {
-    backgroundColor: "#DCFCE7",
-    alignSelf: "flex-end",
-  },
-
-  agentBubble: {
-    backgroundColor: "#F3F4F6",
-    alignSelf: "flex-start",
-  },
-
-  bubbleText: {
-    fontSize: 15,
-  },
-
-  inputRow: {
+  appHeader: {
     flexDirection: "row",
-    gap: 8,
     alignItems: "center",
-    marginTop: 8,
+    marginBottom: 18,
   },
-
-  input: {
+  menuIcon: {
+    color: COLORS.primary,
+    fontSize: 24,
+    marginRight: 14,
+  },
+  brand: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: "#D1D5DB",
-    borderRadius: 12,
-    padding: 12,
+    color: COLORS.primary,
+    fontSize: 24,
+    fontWeight: "800",
+    fontFamily: "Georgia",
   },
-
-  button: {
-    backgroundColor: "#111827",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
+  profileDot: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORS.text,
+    alignItems: "center",
+    justifyContent: "center",
   },
-
-  buttonText: {
+  profileText: {
     color: "#fff",
-    fontWeight: "600",
-  },
-
-  carousel: {
-    maxHeight: 150,
-    marginVertical: 8,
-  },
-
-  card: {
-    width: 220,
-    padding: 12,
-    marginRight: 10,
-    borderRadius: 14,
-    backgroundColor: "#F9FAFB",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-  },
-
-  cardTitle: {
-    fontWeight: "700",
-    marginBottom: 6,
+    fontWeight: "800",
   },
 });
