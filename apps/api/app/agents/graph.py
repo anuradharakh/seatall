@@ -20,7 +20,7 @@ builder.add_node("load_profile", profile_node)
 builder.add_node("intent_router", intent_node)
 
 builder.add_node("availability_agent", availability_node)
-builder.add_node("places_agent", places_node)
+builder.add_node("planning_agent", places_node)
 
 builder.add_node("consensus_agent", consensus_node)
 
@@ -35,7 +35,7 @@ builder.add_conditional_edges(
     "intent_router",
     route_after_intent,
     {
-        "search_places": "places_agent",
+        "search_places": "planning_agent",
         "general_reply": "general_reply",
     },
 )
@@ -45,7 +45,7 @@ builder.add_edge("intent_router", "availability_agent")
 
 # merge
 builder.add_edge("availability_agent", "consensus_agent")
-builder.add_edge("places_agent", "consensus_agent")
+builder.add_edge("planning_agent", "consensus_agent")
 
 builder.add_edge("consensus_agent", "generate_reply")
 
