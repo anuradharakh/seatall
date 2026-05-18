@@ -6,22 +6,24 @@ gemini = GeminiService()
 
 
 def reply_node(state: ChatState):
-    state["reply"] = gemini.write_reply(
+    top_matches = state.get("consensus", {}).get("top_matches", [])
+
+    reply = gemini.write_reply(
         message=state["message"],
         preferences=state["preferences"],
-        places=state["consensus"]["top_matches"],
+        places=top_matches,
     )
+
     return {
-    "reply": state["reply"]
-}
+        "reply": reply
+    }
 
 
 def general_reply_node(state: ChatState):
-    state["places"] = []
-    state["reply"] = (
-        "I can help you plan restaurants, events, and group outings. "
-        "Try asking: 'Find casual Japanese restaurants in Chicago tonight.'"
-    )
     return {
-    "reply": state["reply"]
-}
+        "places": [],
+        "reply": (
+            "I can help you plan restaurants, events, and group outings. "
+            "Try asking: 'Find casual Japanese restaurants in Chicago tonight.'"
+        )
+    }

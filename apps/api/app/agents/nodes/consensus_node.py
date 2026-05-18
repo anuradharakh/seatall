@@ -14,12 +14,8 @@ def consensus_node(state: ChatState):
             "group_match_score": score,
         })
 
-    state["consensus"] = {
-        "top_matches": ranked_places
-    }
-
     return {
-    "consensus": {
-        "top_matches": ranked_places
+        "consensus": {
+            "top_matches": ranked_places
+        }
     }
-}
