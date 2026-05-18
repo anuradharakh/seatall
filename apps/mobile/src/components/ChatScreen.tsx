@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -15,9 +15,15 @@ import { Message, Place, User } from "../types";
 
 type Props = {
   selectedUser: User;
+  starterText?: string;
+  onStarterTextConsumed?: () => void;
 };
 
-export default function ChatScreen({ selectedUser }: Props) {
+export default function ChatScreen({
+  selectedUser,
+  starterText,
+  onStarterTextConsumed,
+}: Props) {
   const [text, setText] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
@@ -30,6 +36,13 @@ export default function ChatScreen({ selectedUser }: Props) {
     },
   ]);
 
+  useEffect(() => {
+    if (starterText) {
+      setText(starterText);
+      onStarterTextConsumed?.();
+    }
+  }, [starterText]);
+
   const sendMessage = async () => {
     if (!text.trim()) return;
 
@@ -40,17 +53,22 @@ export default function ChatScreen({ selectedUser }: Props) {
     };
 
     setMessages((prev) => [...prev, userMessage]);
+
+    const currentText = text;
+
     setText("");
     setLoading(true);
 
     try {
       const res = await fetch(`${API_BASE_URL}/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           group_id: "demo_group",
           user_id: selectedUser.user_id,
-          message: userMessage.text,
+          message: currentText,
         }),
       });
 
@@ -84,18 +102,24 @@ export default function ChatScreen({ selectedUser }: Props) {
     <>
       <View style={styles.chatHeader}>
         <Text style={styles.kicker}>FRIENDS CHAT</Text>
-        <Text style={styles.chatTitle}>Planning as {selectedUser.name}</Text>
+
+        <Text style={styles.chatTitle}>
+          Planning as {selectedUser.name}
+        </Text>
       </View>
 
       <FlatList
         style={styles.chat}
         data={messages}
         keyExtractor={(item) => item.id}
+        contentContainerStyle={{ paddingBottom: 12 }}
         renderItem={({ item }) => (
           <View
             style={[
               styles.bubble,
-              item.sender === "user" ? styles.userBubble : styles.agentBubble,
+              item.sender === "user"
+                ? styles.userBubble
+                : styles.agentBubble,
             ]}
           >
             <Text style={styles.bubbleText}>{item.text}</Text>
@@ -104,7 +128,11 @@ export default function ChatScreen({ selectedUser }: Props) {
       />
 
       {places.length > 0 && (
-        <ScrollView horizontal style={styles.carousel}>
+        <ScrollView
+          horizontal
+          style={styles.carousel}
+          showsHorizontalScrollIndicator={false}
+        >
           {places.slice(0, 5).map((p) => (
             <View key={p.place_id} style={styles.placeCard}>
               <View style={styles.matchBadge}>
@@ -132,10 +160,17 @@ export default function ChatScreen({ selectedUser }: Props) {
           placeholder="Ask SeatAll..."
           value={text}
           onChangeText={setText}
+          placeholderTextColor="#9CA3AF"
         />
 
-        <Pressable style={styles.button} onPress={sendMessage} disabled={loading}>
-          <Text style={styles.buttonText}>{loading ? "..." : "Send"}</Text>
+        <Pressable
+          style={styles.button}
+          onPress={sendMessage}
+          disabled={loading}
+        >
+          <Text style={styles.buttonText}>
+            {loading ? "..." : "Send"}
+          </Text>
         </Pressable>
       </View>
     </>
@@ -187,10 +222,11 @@ const styles = StyleSheet.create({
   bubbleText: {
     fontSize: 15,
     color: COLORS.text,
+    lineHeight: 22,
   },
 
   carousel: {
-    maxHeight: 155,
+    maxHeight: 165,
     marginVertical: 10,
   },
 
@@ -234,6 +270,7 @@ const styles = StyleSheet.create({
 
   cardAddress: {
     color: COLORS.muted,
+    lineHeight: 20,
   },
 
   inputRow: {
@@ -251,6 +288,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: 16,
     padding: 14,
+    fontSize: 15,
+    color: COLORS.text,
   },
 
   button: {
