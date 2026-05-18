@@ -195,3 +195,11 @@ Find casual Japanese restaurants in Chicago for 3 people tonight with a moderate
  │ Push + reminders    │
  └─────────────────────┘
 ```
+
+when we try to open it another time:
+
+```bash
+npx expo start --web -c
+
+uvicorn main:app --reload --host 0.0.0.0 --port 8080
+```
