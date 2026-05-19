@@ -88,3 +88,22 @@ MOCK_USERS = {
         },
     },
 }
+
+
+MOCK_GROUPS = {
+    "seatall_team": {
+        "group_id": "seatall_team",
+        "name": "SeatAll Team",
+        "member_ids": ["user_001", "user_002", "user_003", "user_004"],
+    },
+    "dinner_duo": {
+        "group_id": "dinner_duo",
+        "name": "Dinner Duo",
+        "member_ids": ["user_001", "user_002"],
+    },
+    "veg_friends": {
+        "group_id": "veg_friends",
+        "name": "Veg Friends",
+        "member_ids": ["user_001", "user_003", "user_004"],
+    },
+}
