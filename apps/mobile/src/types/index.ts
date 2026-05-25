@@ -13,6 +13,19 @@ export type User = {
   };
 };
 
+export type GroupMember = {
+  user_id: string;
+  name: string;
+};
+
+export type Group = {
+  group_id: string;
+  name: string;
+  member_ids: string[];
+  member_count: number;
+  members: GroupMember[];
+};
+
 export type Message = {
   id: string;
   sender: "user" | "agent";
@@ -25,4 +38,5 @@ export type Place = {
   rating?: number;
   price_level?: string;
   address?: string;
+  group_match_score?: number;
 };

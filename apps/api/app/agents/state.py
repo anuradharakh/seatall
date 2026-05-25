@@ -7,12 +7,25 @@ class ChatState(TypedDict):
     user_id: str
     message: str
 
+    # ── Conversation memory (prior turns + last recommendation) ──
+    history: List[Dict[str, Any]]
+    last_places: List[Dict[str, Any]]
+
     # ── Profile ──
     user_profile: Dict[str, Any]
 
     # ── Intent ──
     intent: str
     should_search_places: bool
+
+    # ── Structured booking request (parsed by IntentParser) ──
+    booking: Dict[str, Any]
+
+    # ── Clarification dialog ──
+    needs_clarification: bool
+    missing_slots: List[str]
+    pending_booking: Dict[str, Any]
+    awaiting_clarification: bool
 
     # ── Preferences (extracted from message + profile fallback) ──
     preferences: Dict[str, Any]

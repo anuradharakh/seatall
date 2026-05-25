@@ -1,24 +1,28 @@
 import React, { useEffect, useState } from "react";
-import { SafeAreaView, StyleSheet, View, Text, Pressable } from "react-native";
+import { SafeAreaView, StyleSheet, View, Pressable } from "react-native";
+import { StatusBar } from "expo-status-bar";
 
 import UserSelectScreen from "./src/components/UserSelectScreen";
 import ChatScreen from "./src/components/ChatScreen";
 import HomeScreen from "./src/components/HomeScreen";
-import BottomTabs from "./src/components/BottomTabs";
+import FriendsScreen from "./src/components/FriendsScreen";
+import ProfileScreen from "./src/components/ProfileScreen";
+import BottomTabs, { Tab } from "./src/components/BottomTabs";
+import Wordmark from "./src/components/Wordmark";
+import { BellIcon } from "./src/components/Icons";
 
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
+import { useFontsReady } from "./src/constants/typography";
 import { User } from "./src/types";
-import ProfileMenu from "./src/components/ProfileMenu";
-
-type Tab = "home" | "chat";
 
 export default function App() {
+  const fontsReady = useFontsReady();
+
   const [users, setUsers] = useState<User[]>([]);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [starterText, setStarterText] = useState<string>("");
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/users`)
@@ -26,6 +30,10 @@ export default function App() {
       .then(setUsers)
       .catch(() => console.log("Could not load users"));
   }, []);
+
+  if (!fontsReady) {
+    return <View style={styles.splash} />;
+  }
 
   if (!selectedUser) {
     return (
@@ -39,52 +47,58 @@ export default function App() {
     );
   }
 
+  const goToPlan = (text?: string) => {
+    setStarterText(text || "");
+    setActiveTab("plans");
+  };
+
+  const signOut = () => {
+    setSelectedUser(null);
+    setActiveTab("home");
+  };
+
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.appHeader}>
-        <Text style={styles.menuIcon}>☰</Text>
+      <StatusBar style="dark" />
 
-        <Text style={styles.brand}>SeatAll</Text>
-
-        <Pressable
-          onPress={() => setShowProfileMenu((prev) => !prev)}
-          style={styles.profileDot}
-        >
-          <Text style={styles.profileText}>
-            {selectedUser.name.charAt(0)}
-          </Text>
+      {/* App header */}
+      <View style={styles.header}>
+        <Wordmark />
+        <Pressable style={styles.bell}>
+          <BellIcon color={COLORS.inkSoft} size={20} />
+          <View style={styles.bellDot} />
         </Pressable>
       </View>
 
-      {selectedUser && (
-        <ProfileMenu
-          user={selectedUser}
-          visible={showProfileMenu}
-          onSwitchAccount={() => {
-            setShowProfileMenu(false);
-            setSelectedUser(null);
-          }}
-          onLogout={() => {
-            setShowProfileMenu(false);
-            setSelectedUser(null);
-          }}
-        />
-      )}
+      <View style={styles.body}>
+        {activeTab === "home" && (
+          <HomeScreen
+            userId={selectedUser.user_id}
+            userName={selectedUser.name}
+            onStartChat={goToPlan}
+          />
+        )}
 
-      {activeTab === "home" ? (
-        <HomeScreen
-          onStartChat={(text) => {
-            setStarterText(text || "");
-            setActiveTab("chat");
-          }}
-        />
-      ) : (
-        <ChatScreen
-          selectedUser={selectedUser}
-          starterText={starterText}
-          onStarterTextConsumed={() => setStarterText("")}
-        />
-      )}
+        {activeTab === "plans" && (
+          <ChatScreen
+            selectedUser={selectedUser}
+            starterText={starterText}
+            onStarterTextConsumed={() => setStarterText("")}
+          />
+        )}
+
+        {activeTab === "friends" && (
+          <FriendsScreen user={selectedUser} onStartChat={goToPlan} />
+        )}
+
+        {activeTab === "profile" && (
+          <ProfileScreen
+            user={selectedUser}
+            onSwitchAccount={signOut}
+            onLogout={signOut}
+          />
+        )}
+      </View>
 
       <BottomTabs activeTab={activeTab} onChangeTab={setActiveTab} />
     </SafeAreaView>
@@ -92,38 +106,36 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    padding: 24,
-  },
-  appHeader: {
+  splash: { flex: 1, backgroundColor: COLORS.bg },
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  header: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 18,
+    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.hairSoft,
   },
-  menuIcon: {
-    color: COLORS.primary,
-    fontSize: 24,
-    marginRight: 14,
-  },
-  brand: {
-    flex: 1,
-    color: COLORS.primary,
-    fontSize: 24,
-    fontWeight: "800",
-    fontFamily: "Georgia",
-  },
-  profileDot: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: COLORS.text,
+  bell: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.paperDeep,
     alignItems: "center",
     justifyContent: "center",
   },
-  profileText: {
-    color: "#fff",
-    fontWeight: "800",
+  bellDot: {
+    position: "absolute",
+    top: 6,
+    right: 7,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.primary,
+    borderWidth: 1.5,
+    borderColor: COLORS.bg,
   },
+  body: { flex: 1 },
 });

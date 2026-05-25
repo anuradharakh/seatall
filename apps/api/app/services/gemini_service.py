@@ -1,16 +1,13 @@
 import os
 import json
-from datetime import datetime
 
 from google import genai
 from google.genai.types import HttpOptions
-from langchain.chat_models import init_chat_model
-from langchain_core.prompts import PromptTemplate
-
-from app.schemas.chat import BookingRequest
 
 
 class GeminiService:
+    """Free-text generation (replies). Structured intent parsing lives in intent_parser.py."""
+
     def __init__(self):
         self.client = genai.Client(
             vertexai=True,
@@ -19,79 +16,6 @@ class GeminiService:
             http_options=HttpOptions(api_version="v1"),
         )
         self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-
-        # LangChain model for structured output (intent parsing)
-        self.langchain_model = init_chat_model(
-            model=self.model,
-            model_provider="google_vertexai",
-            project=os.getenv("GCP_PROJECT_ID"),
-            location=os.getenv("GCP_LOCATION", "us-central1"),
-            temperature=0,
-        )
-        self.structured_llm = self.langchain_model.with_structured_output(BookingRequest)
-
-    # ── Raw Gemini calls (existing) ───────────────────────────────────────────
-
-    def extract_preferences(self, message: str, profile_defaults: dict = None):
-        defaults_text = ""
-        if profile_defaults:
-            vp = profile_defaults.get("venue_preferences", {})
-            parts = []
-            if vp.get("cuisine"):
-                parts.append(f"Preferred cuisine: {vp['cuisine']}")
-            if vp.get("atmosphere"):
-                parts.append(f"Preferred vibe: {vp['atmosphere']}")
-            if vp.get("budget_min"):
-                parts.append(f"Budget: ${vp['budget_min']}-${vp['budget_max']}/person")
-            if profile_defaults.get("special_requests"):
-                parts.append(f"Dietary/needs: {profile_defaults['special_requests']}")
-            if parts:
-                defaults_text = "\n\nUser profile defaults (use if not specified in message):\n" + "\n".join(parts)
-
-        prompt = f"""
-Extract restaurant booking preferences from this message.
-{defaults_text}
-
-Return ONLY valid JSON:
-{{
-  "city": "Chicago",
-  "cuisine": string or null,
-  "budget": string or null,
-  "date_time": string or null,
-  "group_size": number or null,
-  "dietary": list of strings,
-  "vibe": string or null,
-  "avoid": list of strings,
-  "search_query": string
-}}
-
-If the user specified something explicitly, use that over the profile defaults.
-
-Message:
-{message}
-"""
-
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-        )
-
-        text = response.text.strip().replace("```json", "").replace("```", "").strip()
-
-        try:
-            return json.loads(text)
-        except Exception:
-            return {
-                "city": "Chicago",
-                "cuisine": None,
-                "budget": None,
-                "date_time": None,
-                "group_size": None,
-                "dietary": [],
-                "vibe": None,
-                "avoid": [],
-                "search_query": message,
-            }
 
     def write_reply(self, message: str, preferences: dict, places: list,
                     group_context: str = None):
@@ -134,68 +58,129 @@ Write a short chat reply:
 
         return response.text
 
-    # ── Structured intent parsing (new) ───────────────────────────────────────
+    def write_conversational_reply(self, message: str, history: list = None,
+                                   last_places: list = None, user_name: str = None):
+        """
+        Free-form conversational reply for anything that isn't a fresh venue search:
+        follow-ups about a previous recommendation ("why that one?"), comparisons,
+        clarifying questions, and general chat. Grounded in the conversation so far
+        and the most recent venues surfaced.
+        """
+        history = history or []
+        last_places = last_places or []
 
-    def parse_intent_structured(self, user_id: str, message: str,
-                                 profile_defaults: dict = None) -> BookingRequest:
-        """
-        Parse a user message into a structured BookingRequest.
-        Profile defaults fill in anything the user didn't specify.
-        """
-        today = datetime.now()
-        defaults_str = _format_defaults(profile_defaults or {})
+        # Keep the last few turns so the model has context without an unbounded prompt.
+        hist_lines = []
+        for turn in history[-8:]:
+            who = "SeatAll" if turn.get("role") == "assistant" else "User"
+            text = (turn.get("text") or "").strip()
+            if text:
+                hist_lines.append(f"{who}: {text}")
+        hist_text = "\n".join(hist_lines) if hist_lines else "(this is the start of the conversation)"
+
+        # Compact, grounded venue facts + an explicit allow-list of names so the
+        # model references real results instead of inventing plausible-sounding ones.
+        allowed_names = []
+        venue_lines = []
+        for p in last_places[:5]:
+            name = p.get("name")
+            if not name:
+                continue
+            allowed_names.append(name)
+            facts = []
+            if p.get("rating") is not None:
+                facts.append(f"rating {p['rating']}")
+            if p.get("price_level"):
+                facts.append(f"price {p['price_level']}")
+            if p.get("address"):
+                facts.append(str(p["address"]))
+            venue_lines.append(f"- {name} ({', '.join(facts)})" if facts else f"- {name}")
+
+        if venue_lines:
+            places_text = "\n".join(venue_lines)
+            allowed_clause = (
+                "You may ONLY mention these venues, by these exact names: "
+                + ", ".join(allowed_names)
+                + ". Do not mention or invent any other venue."
+            )
+        else:
+            places_text = "(no venues have been recommended yet)"
+            allowed_clause = "No venues have been recommended yet, so do not name any specific venue."
+
+        who_str = f" You're talking with {user_name}." if user_name else ""
 
         prompt = f"""
-Today's date is {today.strftime("%Y-%m-%d")} ({today.strftime("%A")}).
+You are SeatAll, a warm, friendly group dining and outing planning assistant.{who_str}
+Hold a natural back-and-forth conversation. Answer follow-up questions, explain your
+previous recommendations, compare options, and chat like a helpful friend.
 
-Given the following message from a user, extract booking intent.
+Conversation so far:
+{hist_text}
 
-User profile defaults (use ONLY if the user did not specify something):
-{defaults_str}
+Most recent venues you recommended (use these to answer follow-ups such as
+"why did you pick that?", "tell me more", or "anything cheaper/closer?"):
+{places_text}
 
-User message:
+User's latest message:
 {message}
 
-Extract:
-- party_size: number of people (count names if listed)
-- date_and_time: resolve to YYYY-MM-DD if possible
-- booking_type: restaurant, cinema, event, nightlife, home_event
-- venue_preferences: cuisine, atmosphere, budget_min, budget_max
-- location_area: neighborhood or area
-- friend_names: names mentioned
-- time_flexibility: exact, flexible, or the window
-- special_requests: dietary, wheelchair, dog, children
-- occasion: birthday, anniversary, date_night, work_meetup, etc.
-
-Rules:
-- If user overrides a profile default, use what the user said.
-- Do NOT guess. If truly unknown, leave null.
+Guidelines:
+- Reply conversationally in 1-4 short sentences. No headers or bullet lists.
+- If they ask why a venue was chosen, explain using its name, rating, price level, and how it fits.
+- If they want something different (cheaper, closer, a new cuisine, a new time/group), say you can
+  find options and ask for the one detail you still need.
+- {allowed_clause}
+- If there are no venues yet and they sound like they want to plan an outing, ask a friendly
+  question about what kind of outing, when, and who's coming.
 """
 
-        try:
-            result = self.structured_llm.invoke(prompt)
-            result.user_id = user_id
-            return result
-        except Exception as e:
-            print(f"Intent parser error: {e}")
-            return BookingRequest(user_id=user_id)
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=prompt,
+        )
 
+        return response.text
 
-def _format_defaults(defaults: dict) -> str:
-    if not defaults:
-        return "No profile defaults available."
+    def write_clarifying_question(self, message: str, booking: dict = None,
+                                  missing: list = None, user_name: str = None):
+        """Ask one warm, focused question to gather the missing planning essentials."""
+        booking = booking or {}
+        missing = missing or []
 
-    lines = []
-    venue = defaults.get("venue_preferences", {}) or {}
-    if defaults.get("location_area"):
-        lines.append(f"- Location: {defaults['location_area']}")
-    if venue.get("cuisine"):
-        lines.append(f"- Cuisine: {venue['cuisine']}")
-    if venue.get("atmosphere"):
-        lines.append(f"- Atmosphere: {venue['atmosphere']}")
-    if venue.get("budget_min") and venue.get("budget_max"):
-        lines.append(f"- Budget: ${venue['budget_min']}–${venue['budget_max']}/person")
-    if defaults.get("special_requests"):
-        lines.append(f"- Dietary/needs: {defaults['special_requests']}")
+        slot_desc = {
+            "what": "what kind of outing they want (dinner, drinks, coffee, a movie, etc.)",
+            "when": "when they'd like to go (day and rough time)",
+            "who": "who's coming, or how many people",
+        }
+        asks = [slot_desc[m] for m in missing if m in slot_desc]
 
-    return "\n".join(lines) if lines else "No profile defaults available."
+        vp = booking.get("venue_preferences") or {}
+        known = {
+            "outing": booking.get("booking_type"),
+            "cuisine": vp.get("cuisine"),
+            "when": booking.get("date_and_time"),
+            "party_size": booking.get("party_size"),
+            "area": booking.get("location_area"),
+        }
+        known = {k: v for k, v in known.items() if v}
+
+        who_str = f" The user's name is {user_name}." if user_name else ""
+
+        prompt = f"""
+You are SeatAll, a warm, playful group-outing planner.{who_str}
+The user wants to plan something but hasn't given enough detail yet.
+
+What they just said: "{message}"
+Already known (do NOT ask about these again): {known or "nothing specific yet"}
+Still need to know: {"; ".join(asks)}
+
+Ask ONE short, friendly question (1-2 sentences) that gathers the still-needed info.
+Only ask for what's still needed. No bullet lists.
+"""
+
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=prompt,
+        )
+
+        return response.text
