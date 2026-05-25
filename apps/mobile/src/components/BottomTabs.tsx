@@ -1,65 +1,94 @@
 import React from "react";
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { COLORS } from "../constants/colors";
+import { FONT } from "../constants/typography";
+import {
+  HomeIcon,
+  CalendarIcon,
+  FriendsIcon,
+  ProfileIcon,
+} from "./Icons";
 
-type Tab = "home" | "chat";
+export type Tab = "home" | "plans" | "friends" | "profile";
 
 type Props = {
   activeTab: Tab;
   onChangeTab: (tab: Tab) => void;
 };
 
+const ITEMS: {
+  id: Tab;
+  label: string;
+  Icon: (p: { color: string; size?: number; filled?: boolean }) => JSX.Element;
+}[] = [
+  { id: "home", label: "Home", Icon: HomeIcon },
+  { id: "plans", label: "Plans", Icon: CalendarIcon },
+  { id: "friends", label: "Friends", Icon: FriendsIcon },
+  { id: "profile", label: "Profile", Icon: ProfileIcon },
+];
+
 export default function BottomTabs({ activeTab, onChangeTab }: Props) {
   return (
-    <View style={styles.bottomTabs}>
-      <Pressable style={styles.tab} onPress={() => onChangeTab("home")}>
-        <Text style={[styles.tabIcon, activeTab === "home" && styles.activeTab]}>
-          ⌂
-        </Text>
-        <Text style={[styles.tabText, activeTab === "home" && styles.activeTab]}>
-          Home
-        </Text>
-      </Pressable>
-
-      <Pressable style={styles.tab} onPress={() => onChangeTab("chat")}>
-        <Text style={[styles.tabIcon, activeTab === "chat" && styles.activeTab]}>
-          💬
-        </Text>
-        <Text style={[styles.tabText, activeTab === "chat" && styles.activeTab]}>
-          Friends Chat
-        </Text>
-      </Pressable>
+    <View style={styles.bar}>
+      {ITEMS.map((it) => {
+        const isActive = it.id === activeTab;
+        const color = isActive ? COLORS.primary : COLORS.faint;
+        return (
+          <Pressable
+            key={it.id}
+            style={styles.tab}
+            onPress={() => onChangeTab(it.id)}
+          >
+            <View style={styles.icon}>
+              <it.Icon color={color} size={22} filled={isActive} />
+            </View>
+            <Text
+              style={[
+                styles.label,
+                {
+                  color,
+                  fontFamily: isActive ? FONT.semibold : FONT.medium,
+                },
+              ]}
+            >
+              {it.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bottomTabs: {
+  bar: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "#FFF9F2",
-    borderTopWidth: 1,
+    paddingTop: 8,
+    paddingBottom: 28,
+    backgroundColor: "#FFFDF9",
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: COLORS.border,
     flexDirection: "row",
     justifyContent: "space-around",
-    paddingVertical: 10,
+    zIndex: 10,
   },
   tab: {
+    flex: 1,
     alignItems: "center",
+    gap: 3,
+    paddingVertical: 4,
   },
-  tabIcon: {
-    fontSize: 20,
-    color: "#B8A99B",
+  icon: {
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  tabText: {
-    fontSize: 12,
-    color: "#B8A99B",
-    marginTop: 2,
-  },
-  activeTab: {
-    color: COLORS.primary,
-    fontWeight: "800",
+  label: {
+    fontSize: 10.5,
+    letterSpacing: 0.1,
   },
 });

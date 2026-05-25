@@ -203,3 +203,11 @@ npx expo start --web -c
 
 uvicorn main:app --reload --host 0.0.0.0 --port 8080
 ```
+
+when we try to open the app:
+
+source .venv/bin/activate
+
+uvicorn main:app --reload --port 8080
+
+#npx expo start --ios

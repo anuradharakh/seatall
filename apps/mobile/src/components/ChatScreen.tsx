@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,17 +7,29 @@ import {
   FlatList,
   ScrollView,
   StyleSheet,
+  Animated,
+  Easing,
 } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
+import { FONT } from "../constants/typography";
 import { Message, Place, User } from "../types";
+import Avatar from "./Avatar";
+import Chip from "./Chip";
+import PhotoPlaceholder from "./PhotoPlaceholder";
+import { SparkleIcon, ArrowRightIcon, StarIcon, PinIcon, CheckIcon } from "./Icons";
 
 type Props = {
   selectedUser: User;
   starterText?: string;
   onStarterTextConsumed?: () => void;
 };
+
+type TraceStep = { id: number; text: string };
+
+const SUGGESTIONS = ["Why this pick?", "Cheaper option", "Closer to me"];
+const CARD_TONES = ["sage", "rose", "warm", "clay", "dim"] as const;
 
 export default function ChatScreen({
   selectedUser,
@@ -27,12 +39,13 @@ export default function ChatScreen({
   const [text, setText] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
+  const [steps, setSteps] = useState<TraceStep[]>([]);
 
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome_user",
       sender: "agent",
-      text: `Hi ${selectedUser.name}, I’m SeatAll. What kind of outing should we plan?`,
+      text: `Hi ${selectedUser.name}, I'm SeatAll. What kind of outing should we plan?`,
     },
   ]);
 
@@ -43,47 +56,83 @@ export default function ChatScreen({
     }
   }, [starterText]);
 
-  const sendMessage = async () => {
-    if (!text.trim()) return;
+  // Parse one SSE block ("data: {...}") and apply it.
+  const applyEvent = (block: string) => {
+    const dataLine = block.split("\n").find((l) => l.startsWith("data:"));
+    if (!dataLine) return;
+    const raw = dataLine.slice(5).trim();
+    if (!raw) return;
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      sender: "user",
-      text,
-    };
+    let evt: any;
+    try {
+      evt = JSON.parse(raw);
+    } catch {
+      return;
+    }
 
-    setMessages((prev) => [...prev, userMessage]);
+    if (evt.type === "step") {
+      setSteps((prev) => [...prev, { id: prev.length, text: evt.text }]);
+    } else if (evt.type === "result") {
+      setMessages((prev) => [
+        ...prev,
+        { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply },
+      ]);
+      setPlaces(evt.places || []);
+    } else if (evt.type === "error") {
+      setMessages((prev) => [
+        ...prev,
+        { id: `${Date.now()}_err`, sender: "agent", text: evt.text || "Something went wrong." },
+      ]);
+    }
+  };
 
-    const currentText = text;
+  const sendMessage = async (override?: string) => {
+    const outgoing = (override ?? text).trim();
+    if (!outgoing) return;
 
+    setMessages((prev) => [
+      ...prev,
+      { id: Date.now().toString(), sender: "user", text: outgoing },
+    ]);
     setText("");
+    setSteps([]);
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/chat`, {
+      const res = await fetch(`${API_BASE_URL}/chat/stream`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           group_id: "demo_group",
           user_id: selectedUser.user_id,
-          message: currentText,
+          message: outgoing,
         }),
       });
 
-      const data = await res.json();
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}_agent`,
-          sender: "agent",
-          text: data.reply,
-        },
-      ]);
-
-      setPlaces(data.places || []);
+      // Streaming path (web / any client whose fetch exposes a readable body).
+      const reader = (res as any).body?.getReader?.();
+      if (reader) {
+        const decoder = new TextDecoder();
+        let buffer = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let idx: number;
+          while ((idx = buffer.indexOf("\n\n")) >= 0) {
+            const block = buffer.slice(0, idx);
+            buffer = buffer.slice(idx + 2);
+            if (block.trim()) applyEvent(block);
+          }
+        }
+        if (buffer.trim()) applyEvent(buffer);
+      } else {
+        // Fallback: read the whole SSE payload at once (steps won't be live).
+        const body = await res.text();
+        body.split("\n\n").forEach((b) => {
+          if (b.trim()) applyEvent(b);
+        });
+      }
     } catch {
       setMessages((prev) => [
         ...prev,
@@ -95,215 +144,376 @@ export default function ChatScreen({
       ]);
     } finally {
       setLoading(false);
+      setSteps([]);
     }
   };
 
   return (
-    <>
-      {/* <View style={styles.chatHeader}>
-        <Text style={styles.kicker}>FRIENDS CHAT</Text>
-
-        <Text style={styles.chatTitle}>
-          Planning as {selectedUser.name}
-        </Text>
-      </View> */}
+    <View style={styles.screen}>
+      {/* Context strip */}
+      <View style={styles.context}>
+        <View>
+          <Text style={styles.contextTitle}>New plan</Text>
+          <Text style={styles.contextSub}>Planning as {selectedUser.name}</Text>
+        </View>
+        <Avatar name={selectedUser.name} size={30} tone="clay" />
+      </View>
 
       <FlatList
-        style={styles.chat}
+        style={styles.thread}
         data={messages}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 12 }}
-        renderItem={({ item }) => (
-          <View
-            style={[
-              styles.bubble,
-              item.sender === "user"
-                ? styles.userBubble
-                : styles.agentBubble,
-            ]}
-          >
-            <Text style={styles.bubbleText}>{item.text}</Text>
-          </View>
-        )}
+        contentContainerStyle={styles.threadContent}
+        renderItem={({ item }) => <Bubble message={item} />}
+        ListFooterComponent={
+          <>
+            {loading && <ThinkingTrace steps={steps} />}
+
+            {places.length > 0 && (
+              <ScrollView
+                horizontal
+                style={styles.carousel}
+                contentContainerStyle={styles.carouselContent}
+                showsHorizontalScrollIndicator={false}
+              >
+                {places.slice(0, 5).map((p, i) => (
+                  <VenueCard key={p.place_id} place={p} index={i} />
+                ))}
+              </ScrollView>
+            )}
+
+            {places.length > 0 && !loading && (
+              <View style={styles.suggestions}>
+                {SUGGESTIONS.map((s) => (
+                  <Pressable key={s} onPress={() => sendMessage(s)}>
+                    <Chip variant="ghost">{s}</Chip>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </>
+        }
       />
 
-      {places.length > 0 && (
-        <ScrollView
-          horizontal
-          style={styles.carousel}
-          showsHorizontalScrollIndicator={false}
-        >
-          {places.slice(0, 5).map((p) => (
-            <View key={p.place_id} style={styles.placeCard}>
-              <View style={styles.matchBadge}>
-                <Text style={styles.matchText}>Match</Text>
-              </View>
-
-              <Text style={styles.cardTitle}>{p.name}</Text>
-
-              <Text style={styles.cardMeta}>
-                {p.rating ? `⭐ ${p.rating}` : "No rating"} •{" "}
-                {p.price_level || "Price unknown"}
-              </Text>
-
-              <Text numberOfLines={2} style={styles.cardAddress}>
-                {p.address}
-              </Text>
-            </View>
-          ))}
-        </ScrollView>
-      )}
-
-      <View style={styles.inputRow}>
-       <TextInput
-          style={styles.input}
-          placeholder="Ask SeatAll..."
-          value={text}
-          onChangeText={setText}
-          placeholderTextColor="#9CA3AF"
-          onSubmitEditing={sendMessage}
-          returnKeyType="send"
-          blurOnSubmit={false}
-        />
-
-        <Pressable
-          style={styles.button}
-          onPress={sendMessage}
-          disabled={loading}
-        >
-          <Text style={styles.buttonText}>
-            {loading ? "..." : "Send"}
-          </Text>
-        </Pressable>
+      {/* Input pill */}
+      <View style={styles.inputWrap}>
+        <View style={styles.inputPill}>
+          <TextInput
+            style={styles.input}
+            placeholder="Ask SeatAll…"
+            value={text}
+            onChangeText={setText}
+            placeholderTextColor={COLORS.faint}
+            onSubmitEditing={() => sendMessage()}
+            returnKeyType="send"
+            blurOnSubmit={false}
+            editable={!loading}
+          />
+          <Pressable
+            style={styles.sendBtn}
+            onPress={() => sendMessage()}
+            disabled={loading}
+          >
+            <ArrowRightIcon color="#fff" size={16} />
+          </Pressable>
+        </View>
       </View>
-    </>
+    </View>
+  );
+}
+
+function Bubble({ message }: { message: Message }) {
+  const isUser = message.sender === "user";
+  return (
+    <View
+      style={[
+        styles.bubble,
+        isUser ? styles.userBubble : styles.agentBubble,
+      ]}
+    >
+      {!isUser && (
+        <View style={styles.bubbleBrand}>
+          <SparkleIcon color={COLORS.primary} size={12} />
+          <Text style={styles.bubbleBrandText}>SeatAll</Text>
+        </View>
+      )}
+      <Text style={[styles.bubbleText, isUser && styles.userBubbleText]}>
+        {message.text}
+      </Text>
+    </View>
+  );
+}
+
+function ThinkingTrace({ steps }: { steps: TraceStep[] }) {
+  const pulse = useRef(new Animated.Value(0.3)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.3,
+          duration: 600,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  // Real steps stream in from the backend; show a placeholder until the first lands.
+  const shown: TraceStep[] = steps.length
+    ? steps
+    : [{ id: -1, text: "Getting started…" }];
+
+  return (
+    <View style={styles.trace}>
+      <View style={styles.bubbleBrand}>
+        <SparkleIcon color={COLORS.primary} size={12} />
+        <Text style={styles.bubbleBrandText}>SeatAll is thinking…</Text>
+      </View>
+      {shown.map((s, i) => {
+        const isActive = i === shown.length - 1;
+        return (
+          <View key={s.id} style={styles.traceRow}>
+            <View style={[styles.traceDotWrap, !isActive && styles.traceDotWrapDone]}>
+              {isActive ? (
+                <Animated.View style={[styles.traceDot, { opacity: pulse }]} />
+              ) : (
+                <CheckIcon color={COLORS.good} size={10} />
+              )}
+            </View>
+            <Text style={[styles.traceText, !isActive && styles.traceTextDone]}>
+              {s.text}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function VenueCard({ place, index }: { place: Place; index: number }) {
+  const isTop = index === 0;
+  const tone = CARD_TONES[index % CARD_TONES.length];
+  return (
+    <View style={[styles.card, isTop && styles.cardTop]}>
+      <PhotoPlaceholder label="venue" tone={tone} radius={0} style={styles.cardPhoto} />
+      <View style={styles.cardBody}>
+        <View style={styles.cardChipRow}>
+          <Chip variant={isTop ? "clay" : "solid"} size="sm">
+            {place.group_match_score != null
+              ? `${place.group_match_score}% match`
+              : isTop
+              ? "Top pick"
+              : "Match"}
+          </Chip>
+        </View>
+        <Text style={styles.cardTitle} numberOfLines={1}>
+          {place.name}
+        </Text>
+        <View style={styles.cardMeta}>
+          {place.rating != null && (
+            <>
+              <StarIcon color={COLORS.amber} size={12} />
+              <Text style={styles.cardMetaText}> {place.rating} · </Text>
+            </>
+          )}
+          <Text style={styles.cardMetaText}>{place.price_level || "Price n/a"}</Text>
+        </View>
+        {!!place.address && (
+          <View style={styles.cardAddr}>
+            <PinIcon color={COLORS.faint} size={11} />
+            <Text style={styles.cardAddrText} numberOfLines={1}>
+              {" "}
+              {place.address}
+            </Text>
+          </View>
+        )}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  chatHeader: {
-    marginBottom: 8,
-  },
+  screen: { flex: 1 },
 
-  kicker: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: COLORS.primary,
-    letterSpacing: 1.2,
-    marginBottom: 12,
+  context: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.hairSoft,
   },
+  contextTitle: { fontFamily: FONT.semibold, fontSize: 14, color: COLORS.text },
+  contextSub: { fontFamily: FONT.regular, fontSize: 11, color: COLORS.muted, marginTop: 1 },
 
-  chatTitle: {
-    fontSize: 28,
-    color: COLORS.text,
-    fontFamily: "Georgia",
-  },
-
-  chat: {
-    flex: 1,
-  },
+  thread: { flex: 1 },
+  threadContent: { padding: 16, paddingBottom: 12, gap: 10 },
 
   bubble: {
-    padding: 14,
-    marginVertical: 6,
+    maxWidth: "88%",
     borderRadius: 18,
-    maxWidth: "84%",
+    paddingVertical: 11,
+    paddingHorizontal: 14,
   },
-
-  userBubble: {
-    backgroundColor: "#E8F8E8",
-    alignSelf: "flex-end",
-  },
-
   agentBubble: {
-    backgroundColor: "#FFFFFF",
     alignSelf: "flex-start",
+    backgroundColor: COLORS.card,
     borderWidth: 1,
     borderColor: COLORS.border,
+    borderBottomLeftRadius: 6,
   },
-
-  bubbleText: {
-    fontSize: 15,
-    color: COLORS.text,
-    lineHeight: 22,
-  },
-
-  carousel: {
-    maxHeight: 165,
-    marginVertical: 10,
-  },
-
-  placeCard: {
-    width: 240,
-    backgroundColor: "#fff",
-    borderRadius: 22,
-    padding: 16,
-    marginRight: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-
-  matchBadge: {
-    alignSelf: "flex-start",
+  userBubble: {
+    alignSelf: "flex-end",
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    marginBottom: 10,
+    borderBottomRightRadius: 6,
   },
-
-  matchText: {
-    color: "#fff",
-    fontWeight: "700",
-    fontSize: 12,
-  },
-
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: COLORS.text,
-    marginBottom: 6,
-  },
-
-  cardMeta: {
-    color: COLORS.primary,
-    fontWeight: "700",
-    marginBottom: 6,
-  },
-
-  cardAddress: {
-    color: COLORS.muted,
-    lineHeight: 20,
-  },
-
-  inputRow: {
+  bubbleBrand: {
     flexDirection: "row",
-    gap: 8,
     alignItems: "center",
-    marginTop: 8,
-    marginBottom: 72,
+    gap: 6,
+    marginBottom: 4,
   },
+  bubbleBrandText: {
+    fontFamily: FONT.bold,
+    fontSize: 10.5,
+    color: COLORS.primary,
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  bubbleText: {
+    fontFamily: FONT.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.text,
+    letterSpacing: -0.1,
+  },
+  userBubbleText: { color: "#fff" },
 
+  // Thinking trace
+  trace: {
+    alignSelf: "flex-start",
+    maxWidth: "88%",
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    borderBottomLeftRadius: 6,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginTop: 10,
+  },
+  traceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+  },
+  traceDotWrap: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.cream,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  traceDotWrapDone: { backgroundColor: COLORS.goodSoft },
+  traceDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.amber,
+  },
+  traceText: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted },
+  traceTextDone: { color: COLORS.inkSoft },
+
+  // Carousel
+  carousel: { marginTop: 14, marginHorizontal: -16 },
+  carouselContent: { paddingHorizontal: 16, gap: 10 },
+  card: {
+    width: 200,
+    backgroundColor: COLORS.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+  },
+  cardTop: {
+    borderColor: COLORS.primary,
+    borderWidth: 2,
+    shadowColor: COLORS.primary,
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
+  },
+  cardPhoto: { height: 96, width: "100%" },
+  cardBody: { padding: 12 },
+  cardChipRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  cardTitle: {
+    fontFamily: FONT.display,
+    fontSize: 17,
+    color: COLORS.text,
+    marginTop: 8,
+    letterSpacing: -0.2,
+  },
+  cardMeta: { flexDirection: "row", alignItems: "center", marginTop: 4 },
+  cardMetaText: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted },
+  cardAddr: { flexDirection: "row", alignItems: "center", marginTop: 4 },
+  cardAddrText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.faint, flex: 1 },
+
+  // Suggestions
+  suggestions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
+
+  // Input
+  inputWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 84,
+    backgroundColor: COLORS.bg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.hairSoft,
+  },
+  inputPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: COLORS.card,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+    paddingLeft: 16,
+    paddingRight: 6,
+    paddingVertical: 6,
+  },
   input: {
     flex: 1,
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 16,
-    padding: 14,
-    fontSize: 15,
+    fontFamily: FONT.regular,
+    fontSize: 14,
     color: COLORS.text,
+    paddingVertical: 6,
   },
-
-  button: {
+  sendBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: 16,
-  },
-
-  buttonText: {
-    color: "#fff",
-    fontWeight: "800",
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

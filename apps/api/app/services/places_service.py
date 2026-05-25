@@ -31,7 +31,9 @@ class PlacesService:
         }
 
         payload = {
-            "textQuery": f"{query} restaurants in {city}",
+            # The query already carries the venue type (bars, restaurants, cafes…),
+            # so we don't force "restaurants" here.
+            "textQuery": f"{query} in {city}",
             "maxResultCount": max_results,
         }
 

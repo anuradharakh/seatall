@@ -9,6 +9,7 @@ from app.agents.nodes.availability_node import availability_node
 from app.agents.nodes.places_node import places_node
 from app.agents.nodes.consensus_node import consensus_node
 from app.agents.nodes.reply_node import reply_node, general_reply_node
+from app.agents.nodes.clarify_node import clarify_node
 
 
 builder = StateGraph(ChatState)
@@ -20,6 +21,7 @@ builder.add_node("planning_node", places_node)
 builder.add_node("consensus_node", consensus_node)
 builder.add_node("response_node", reply_node)
 builder.add_node("general_reply", general_reply_node)
+builder.add_node("clarify", clarify_node)
 
 builder.set_entry_point("load_profile")
 
@@ -31,6 +33,7 @@ builder.add_conditional_edges(
     {
         "restaurant_flow": "availability_node",
         "general_reply": "general_reply",
+        "clarify": "clarify",
     },
 )
 
@@ -42,5 +45,6 @@ builder.add_edge("consensus_node", "response_node")
 # End branches
 builder.add_edge("response_node", END)
 builder.add_edge("general_reply", END)
+builder.add_edge("clarify", END)
 
 chat_graph = builder.compile()

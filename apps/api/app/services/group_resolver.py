@@ -28,14 +28,14 @@ def resolve_group_name(user_id: str, message: str) -> dict | None:
         name_lower = g["name"].lower()
         name_words = name_lower.split()
 
-        # Count how many words from the group name appear in the message
-        score = sum(1 for word in name_words if word in message_lower)
+        # Require the FULL group name to appear (every word), so a generic word like
+        # "dinner" in "dinner this Saturday" doesn't accidentally match "Dinner Duo".
+        if all(word in message_lower for word in name_words):
+            if len(name_words) > best_score:
+                best_score = len(name_words)
+                best_match = g
 
-        if score > best_score:
-            best_score = score
-            best_match = g
-
-    return best_match if best_score > 0 else None
+    return best_match
 
 
 def get_user_groups(user_id: str) -> list[dict]:
