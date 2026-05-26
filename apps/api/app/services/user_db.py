@@ -82,18 +82,19 @@ def build_profile_defaults(user_id: str) -> dict:
         return {}
 
     prefs = profile.get("preferences", {})
-    cuisines = prefs.get("cuisines", [])
-    vibes = prefs.get("vibe", [])
     dietary = prefs.get("dietary", [])
+    vibes = prefs.get("vibe", [])
     budget = prefs.get("budget_per_person")
 
     special_requests = ", ".join(dietary) if dietary else None
 
+    # Keep atmosphere/budget/diet (soft narrowing + hard constraints), but NOT a
+    # single favorite cuisine — cuisines are ranked across ALL of them in scoring,
+    # otherwise every search would collapse to the user's first cuisine.
     return {
         "user_id": user_id,
         "location_area": "Chicago",
         "venue_preferences": {
-            "cuisine": cuisines[0] if cuisines else None,
             "atmosphere": vibes[0] if vibes else None,
             "budget_min": budget,
             "budget_max": budget,

@@ -5,11 +5,13 @@ import json
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, HTMLResponse
 
 from app.schemas.chat import ChatRequest
 from app.agents.graph import chat_graph
-from app.state.memory import GROUP_MEMORY
+from app.state.memory import GROUP_MEMORY, CALENDAR_TOKENS
+from app.services import google_calendar
+from app.services.availability_service import get_availability
 from app.services.user_db import (
     get_user_profile,
     get_user_groups_list,
@@ -73,6 +75,80 @@ def recent_contacts(user_id: str, limit: int = 8):
     return get_recent_contacts(user_id, limit=limit)
 
 
+# ── Google Calendar sync ──────────────────────────────────────────────────────
+
+def _callback_html(message: str, ok: bool = True) -> str:
+    color = "#2F7A4D" if ok else "#B33405"
+    return f"""<!doctype html><html><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>SeatAll · Calendar</title></head>
+<body style="font-family:-apple-system,system-ui,sans-serif;background:#FAF3EA;color:#241F1B;
+display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center">
+<div style="max-width:340px;padding:24px">
+<div style="font-size:42px;margin-bottom:8px">{'✅' if ok else '⚠️'}</div>
+<h2 style="color:{color};margin:0 0 8px">{'Calendar connected' if ok else 'Not connected'}</h2>
+<p style="color:#7A6D63;line-height:1.5">{message}</p>
+</div>
+<script>setTimeout(function(){{window.close();}},2500);</script>
+</body></html>"""
+
+
+@app.get("/calendar/google/connect")
+def calendar_connect(user_id: str):
+    """Return the Google consent URL for this user to start the OAuth flow."""
+    if not google_calendar.is_configured():
+        return {
+            "configured": False,
+            "auth_url": None,
+            "error": "Set GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET in apps/api/.env",
+        }
+    login_hint = (get_user_profile(user_id) or {}).get("email")
+    return {
+        "configured": True,
+        "auth_url": google_calendar.build_auth_url(state=user_id, login_hint=login_hint),
+    }
+
+
+@app.get("/calendar/google/callback")
+def calendar_callback(code: str = None, state: str = None, error: str = None):
+    """OAuth redirect target: exchange the code and store the token for the user."""
+    if error or not code or not state:
+        return HTMLResponse(_callback_html("Connection was cancelled.", ok=False))
+    try:
+        tok = google_calendar.exchange_code(code)
+        CALENDAR_TOKENS[state] = tok
+        email = tok.get("email") or "your account"
+        return HTMLResponse(
+            _callback_html(f"Connected {email}. You can close this tab and return to SeatAll.")
+        )
+    except Exception as e:
+        return HTMLResponse(_callback_html(f"Couldn't connect: {e}", ok=False))
+
+
+@app.get("/users/{user_id}/calendar/status")
+def calendar_status(user_id: str):
+    tok = CALENDAR_TOKENS.get(user_id)
+    return {
+        "connected": bool(tok),
+        "provider": "google" if tok else None,
+        "email": tok.get("email") if tok else None,
+        "configured": google_calendar.is_configured(),
+    }
+
+
+@app.post("/users/{user_id}/calendar/disconnect")
+def calendar_disconnect(user_id: str):
+    CALENDAR_TOKENS.pop(user_id, None)
+    return {"connected": False}
+
+
+@app.get("/availability")
+def availability(user_ids: str, days_ahead: int = 7):
+    """Generic availability for one or many users (comma-separated user_ids)."""
+    ids = [u.strip() for u in user_ids.split(",") if u.strip()]
+    return get_availability(ids, days_ahead=days_ahead)
+
+
 @app.post("/chat")
 def chat(req: ChatRequest):
     # Track group conversation memory
@@ -102,8 +178,7 @@ def chat(req: ChatRequest):
         "booking": {},
         "needs_clarification": False,
         "missing_slots": [],
-        "pending_booking": group.get("pending_booking", {}),
-        "awaiting_clarification": group.get("awaiting_clarification", False),
+        "last_search_signature": group.get("last_search_signature", ""),
         "group_info": {},
         "availability": {},
         "places": [],
@@ -122,8 +197,7 @@ def chat(req: ChatRequest):
 
     _record_plan_participants(req.user_id, req.message, result.get("group_info", {}))
 
-    group["pending_booking"] = result.get("pending_booking", {})
-    group["awaiting_clarification"] = result.get("awaiting_clarification", False)
+    group["last_search_signature"] = result.get("last_search_signature", "")
 
     return {
         "reply": result["reply"],
@@ -223,8 +297,7 @@ def chat_stream(req: ChatRequest):
         "booking": {},
         "needs_clarification": False,
         "missing_slots": [],
-        "pending_booking": group.get("pending_booking", {}),
-        "awaiting_clarification": group.get("awaiting_clarification", False),
+        "last_search_signature": group.get("last_search_signature", ""),
         "group_info": {},
         "availability": {},
         "places": [],
@@ -252,8 +325,7 @@ def chat_stream(req: ChatRequest):
 
             _record_plan_participants(req.user_id, req.message, acc.get("group_info", {}))
 
-            group["pending_booking"] = acc.get("pending_booking", {})
-            group["awaiting_clarification"] = acc.get("awaiting_clarification", False)
+            group["last_search_signature"] = acc.get("last_search_signature", "")
 
             yield _sse({
                 "type": "result",

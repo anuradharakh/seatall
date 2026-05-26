@@ -1,31 +1,43 @@
 # app/agents/nodes/intent_node.py
-# Parses ONLY what the user actually said into a BookingRequest (profile/group
-# defaults are applied later in search + scoring, not here — so we can tell when
-# the user has actually given us enough to act on).
-#
-# Decides between three routes:
-#   - clarify       : user wants to plan but key slots (what/when/who) are missing
-#   - restaurant_flow (search) : enough info to recommend
-#   - general_reply : greeting / question about a previous result / small talk
-#
-# Supports a simple multi-turn clarification dialog: while we're waiting on the
-# user to fill in details, their answers accumulate into a pending booking.
+# Parses the WHOLE conversation (not just the latest message) into a structured
+# BookingRequest, so details given earlier (who, when, cuisine…) are never
+# forgotten. Routing:
+#   - clarify        : planning, but an essential slot (what/when/who) is missing
+#   - search         : a new or *changed* plan that's complete enough to recommend
+#   - general_reply  : greeting, small talk, or a follow-up about the SAME plan
+#                      already recommended (compared via a search signature)
 
 from app.agents.state import ChatState
+from app.schemas.chat import BookingRequest
 from app.services.intent_parser import (
     IntentParser,
     booking_to_preferences,
     has_booking_intent,
     missing_slots,
-    merge_booking_dicts,
 )
-from app.schemas.chat import BookingRequest
+from app.services.user_db import build_profile_defaults
+from app.services.group_resolver import format_group_defaults_for_parser
 
 parser = IntentParser()
 
 
-def _booking_dict(booking: BookingRequest) -> dict:
-    return booking.model_dump() if hasattr(booking, "model_dump") else booking.dict()
+def _conversation_text(state: ChatState) -> str:
+    lines = []
+    for turn in (state.get("history") or []):
+        text = (turn.get("text") or "").strip()
+        if not text:
+            continue
+        who = "User" if turn.get("role") == "user" else "Assistant"
+        lines.append(f"{who}: {text}")
+    lines.append(f"User: {state.get('message', '')}")
+    return "\n".join(lines)
+
+
+def _signature(prefs: dict) -> str:
+    return "|".join(
+        str(prefs.get(k) or "")
+        for k in ("search_query", "city", "date_time", "group_size", "budget")
+    )
 
 
 def _intent_label(booking: BookingRequest, group_resolved: bool) -> str:
@@ -40,56 +52,28 @@ def _intent_label(booking: BookingRequest, group_resolved: bool) -> str:
 
 
 def intent_node(state: ChatState):
-    message = state["message"]
     user_id = state["user_id"]
     group_info = state.get("group_info", {}) or {}
     group_resolved = bool(group_info.get("resolved"))
+    last_sig = state.get("last_search_signature") or ""
 
-    awaiting = bool(state.get("awaiting_clarification"))
-    pending = state.get("pending_booking") or {}
+    # Parser defaults: group common ground when friends/group are present, else profile.
+    if group_resolved:
+        defaults = format_group_defaults_for_parser(group_info["preferences"])
+    else:
+        defaults = build_profile_defaults(user_id)
 
-    # Parse ONLY the user's message — no profile defaults — so the booking reflects
-    # what they actually told us. (Defaults still inform the search + scoring.)
-    current = parser.parse(user_id=user_id, conversation=message, profile_defaults=None)
+    booking = parser.parse(
+        user_id=user_id,
+        conversation=_conversation_text(state),
+        profile_defaults=defaults,
+    )
 
-    # Is this a planning turn? Either the message expresses booking intent, we're
-    # mid-clarification, or it named a group.
-    planning = has_booking_intent(current) or awaiting or group_resolved
+    preferences = booking_to_preferences(booking)
 
-    if not planning:
-        # Greeting / follow-up question / small talk → conversational path.
-        return {
-            "intent": "general_chat",
-            "should_search_places": False,
-            "needs_clarification": False,
-            "missing_slots": [],
-            "preferences": booking_to_preferences(current),
-            "booking": _booking_dict(current),
-            "pending_booking": {},
-            "awaiting_clarification": False,
-        }
-
-    # Accumulate this turn's answers onto anything we were already waiting on.
-    merged_dict = merge_booking_dicts(pending, _booking_dict(current))
-    merged = BookingRequest(**merged_dict)
-
-    missing = missing_slots(merged, group_resolved)
-    preferences = booking_to_preferences(merged)
-
-    if missing:
-        # Not enough yet — ask for the missing essentials and remember progress.
-        return {
-            "intent": "clarify",
-            "should_search_places": False,
-            "needs_clarification": True,
-            "missing_slots": missing,
-            "preferences": preferences,
-            "booking": merged_dict,
-            "pending_booking": merged_dict,
-            "awaiting_clarification": True,
-        }
-
-    # Enough to recommend. Fill group size + dietary/avoid from the aggregate.
+    # Fill participants' size + dietary/avoid from the resolved group/friends,
+    # or from the user's own profile when planning solo — so dietary needs are
+    # always applied (search + scoring), not dependent on the LLM restating them.
     if group_resolved:
         cg = group_info["preferences"].get("common_ground", {})
         if not preferences.get("group_size"):
@@ -98,14 +82,47 @@ def intent_node(state: ChatState):
             preferences["dietary"] = cg.get("dietary_restrictions", [])
         if not preferences.get("avoid"):
             preferences["avoid"] = cg.get("avoid", [])
+    else:
+        prof_prefs = (state.get("user_profile") or {}).get("preferences", {}) or {}
+        if not preferences.get("dietary"):
+            preferences["dietary"] = prof_prefs.get("dietary", []) or []
+        if not preferences.get("avoid"):
+            preferences["avoid"] = prof_prefs.get("avoid", []) or []
 
-    return {
-        "intent": _intent_label(merged, group_resolved),
-        "should_search_places": True,
+    planning = has_booking_intent(booking) or group_resolved
+    missing = missing_slots(booking, group_resolved)
+    sig = _signature(preferences)
+
+    base = {
+        "preferences": preferences,
+        "booking": booking.model_dump() if hasattr(booking, "model_dump") else booking.dict(),
         "needs_clarification": False,
         "missing_slots": [],
-        "preferences": preferences,
-        "booking": merged_dict,
-        "pending_booking": {},
-        "awaiting_clarification": False,
+        "last_search_signature": last_sig,
+    }
+
+    # No planning intent at all -> conversational (greeting / follow-up question).
+    if not planning:
+        return {**base, "intent": "general_chat", "should_search_places": False}
+
+    # Planning, but still missing an essential -> ask for it.
+    if missing:
+        return {
+            **base,
+            "intent": "clarify",
+            "should_search_places": False,
+            "needs_clarification": True,
+            "missing_slots": missing,
+        }
+
+    # Complete. Re-search only when the plan is new or changed; an unchanged plan
+    # means this is a follow-up about it -> keep it conversational.
+    if sig and sig == last_sig:
+        return {**base, "intent": "general_chat", "should_search_places": False}
+
+    return {
+        **base,
+        "intent": _intent_label(booking, group_resolved),
+        "should_search_places": True,
+        "last_search_signature": sig,
     }

@@ -1,12 +1,21 @@
-import React from "react";
-import { View, Text, ScrollView, StyleSheet } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text, ScrollView, Pressable, Linking, StyleSheet } from "react-native";
 
+import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
 import { User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import { PrimaryButton, GhostButton } from "./Buttons";
+import { CalendarIcon } from "./Icons";
+
+type CalendarStatus = {
+  connected: boolean;
+  email?: string | null;
+  provider?: string | null;
+  configured?: boolean;
+};
 
 type Props = {
   user: User;
@@ -40,6 +49,45 @@ function PrefSection({
 
 export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props) {
   const p = user.preferences;
+
+  const [cal, setCal] = useState<CalendarStatus | null>(null);
+  const [calError, setCalError] = useState<string>("");
+
+  const fetchStatus = () => {
+    fetch(`${API_BASE_URL}/users/${user.user_id}/calendar/status`)
+      .then((r) => r.json())
+      .then(setCal)
+      .catch(() => {});
+  };
+
+  useEffect(fetchStatus, [user.user_id]);
+
+  const connect = async () => {
+    setCalError("");
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/calendar/google/connect?user_id=${user.user_id}`
+      );
+      const data = await res.json();
+      if (data.auth_url) {
+        Linking.openURL(data.auth_url);
+      } else {
+        setCalError(data.error || "Calendar sync isn't configured on the server.");
+      }
+    } catch {
+      setCalError("Couldn't reach the server.");
+    }
+  };
+
+  const disconnect = async () => {
+    try {
+      await fetch(`${API_BASE_URL}/users/${user.user_id}/calendar/disconnect`, {
+        method: "POST",
+      });
+    } catch {}
+    fetchStatus();
+  };
+
   return (
     <ScrollView
       style={styles.scroll}
@@ -51,6 +99,48 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props
         <Text style={styles.name}>{user.name}</Text>
         <Text style={styles.memberType}>{user.member_type.replace(/_/g, " ")}</Text>
         {!!user.email && <Text style={styles.email}>{user.email}</Text>}
+      </View>
+
+      {/* Google Calendar */}
+      <View style={styles.calCard}>
+        <View style={styles.calHead}>
+          <CalendarIcon color={COLORS.primary} size={18} />
+          <Text style={styles.calTitle}>Google Calendar</Text>
+        </View>
+
+        {cal?.connected ? (
+          <>
+            <Text style={styles.calConnected}>
+              Connected{cal.email ? ` · ${cal.email}` : ""}
+            </Text>
+            <Text style={styles.calSub}>
+              SeatAll checks your real free/busy when planning.
+            </Text>
+            <GhostButton onPress={disconnect} style={styles.calBtn}>
+              Disconnect
+            </GhostButton>
+          </>
+        ) : (
+          <>
+            <Text style={styles.calSub}>
+              {cal?.configured === false
+                ? "Calendar sync isn't configured on the server yet."
+                : "Connect your calendar so SeatAll can find times that actually work — for you or your whole group."}
+            </Text>
+            <PrimaryButton
+              onPress={connect}
+              disabled={cal?.configured === false}
+              style={styles.calBtn}
+            >
+              Connect Google Calendar
+            </PrimaryButton>
+            <Pressable onPress={fetchStatus} hitSlop={8}>
+              <Text style={styles.calRefresh}>I've connected — refresh</Text>
+            </Pressable>
+          </>
+        )}
+
+        {!!calError && <Text style={styles.calErr}>{calError}</Text>}
       </View>
 
       {p && (
@@ -127,4 +217,43 @@ const styles = StyleSheet.create({
 
   actions: { marginTop: 22, gap: 10 },
   logout: { borderColor: COLORS.border },
+
+  // Google Calendar
+  calCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 18,
+    marginTop: 14,
+  },
+  calHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
+  calTitle: { fontFamily: FONT.semibold, fontSize: 15, color: COLORS.text },
+  calConnected: {
+    fontFamily: FONT.semibold,
+    fontSize: 13,
+    color: COLORS.good,
+    marginBottom: 2,
+  },
+  calSub: {
+    fontFamily: FONT.regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: COLORS.muted,
+    marginBottom: 12,
+  },
+  calBtn: { marginTop: 2 },
+  calRefresh: {
+    fontFamily: FONT.medium,
+    fontSize: 12.5,
+    color: COLORS.primary,
+    textAlign: "center",
+    marginTop: 10,
+  },
+  calErr: {
+    fontFamily: FONT.regular,
+    fontSize: 12.5,
+    color: COLORS.primary,
+    marginTop: 10,
+  },
 });

@@ -258,11 +258,13 @@ def format_group_defaults_for_parser(prefs: dict) -> dict:
     avoid = cg.get("avoid", [])
     special_parts = dietary + [f"avoid {a}" for a in avoid]
 
+    # Keep the group's common atmosphere + budget + everyone's dietary/avoid.
+    # We deliberately omit a single cuisine — cuisines are ranked across ALL
+    # members in scoring, so the search isn't collapsed to one cuisine.
     return {
         "user_id": None,
         "location_area": "Chicago",
         "venue_preferences": {
-            "cuisine": cg["cuisines"][0] if cg["cuisines"] else None,
             "atmosphere": cg["vibes"][0] if cg["vibes"] else None,
             "budget_min": budget["min"] if not budget["has_conflict"] else None,
             "budget_max": budget["max"] if not budget["has_conflict"] else None,

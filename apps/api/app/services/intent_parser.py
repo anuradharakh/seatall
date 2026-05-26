@@ -52,8 +52,9 @@ Fields to extract:
 Important rules:
 - If the user overrides a profile default (e.g. profile says italian but user says mexican), use what the user said.
 - Do NOT guess required fields. If party_size or date_and_time are truly unknown, leave them null.
-- If the message has no booking intent at all (a greeting, a question about a previous
-  suggestion, small talk), return null for ALL fields except user_id.
+- Extract details from the ENTIRE conversation. If the latest message is just a question,
+  a thank-you, or small talk, STILL return every plan detail mentioned earlier in the
+  conversation — only leave a field null if it was never stated anywhere.
 """
 
 
@@ -150,13 +151,19 @@ def extract_dietary(special_requests: Optional[str]) -> list:
 
 
 def build_search_query(booking: BookingRequest) -> str:
-    """Build a Google Maps search phrase: <atmosphere> <cuisine> <venue noun>."""
+    """Build a Google Maps search phrase: <atmosphere> <cuisine> <diet-friendly> <venue noun>.
+
+    Cuisine is included only when the user actually named one — otherwise the
+    search stays broad and scoring ranks across all of the person's cuisines.
+    """
     vp = booking.venue_preferences
     parts = []
     if vp and vp.atmosphere:
         parts.append(vp.atmosphere)
     if vp and vp.cuisine:
         parts.append(vp.cuisine)
+    for d in extract_dietary(booking.special_requests):
+        parts.append(f"{d} friendly")
     parts.append(VENUE_NOUNS.get((booking.booking_type or "").lower(), "restaurants"))
     return " ".join(parts).strip()
 

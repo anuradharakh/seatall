@@ -18,7 +18,7 @@ class GeminiService:
         self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
     def write_reply(self, message: str, preferences: dict, places: list,
-                    group_context: str = None):
+                    group_context: str = None, user_name: str = None):
         group_section = ""
         if group_context:
             group_section = f"""
@@ -32,9 +32,17 @@ Use the group information to personalize your response:
 - If you have availability info, suggest specific times
 """
 
+        speaker_section = ""
+        if user_name:
+            speaker_section = (
+                f"\nThe latest message is from {user_name}. Attribute any request they make "
+                f"(a cuisine, a vibe, a time) to {user_name} — do NOT credit it to anyone else. "
+                f"The other people listed are {user_name}'s companions.\n"
+            )
+
         prompt = f"""
 You are SeatAll, a friendly group booking assistant.
-
+{speaker_section}
 User message:
 {message}
 {group_section}
@@ -45,8 +53,11 @@ Real Google Places results:
 {json.dumps(places, indent=2)}
 
 Write a short chat reply:
+- attribute the request correctly (it came from {user_name or 'the user'}, not from anyone else)
 - mention what you found
 - show top 3 options with why they work for the group
+- if {user_name or 'the user'}'s request doesn't match another member's known preferences,
+  flag it as a friendly heads-up (e.g. "just so you know, that's not usually X's thing")
 - ask the group to vote
 - if there are dietary restrictions, confirm each option accommodates them
 """

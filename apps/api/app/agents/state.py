@@ -24,8 +24,10 @@ class ChatState(TypedDict):
     # ── Clarification dialog ──
     needs_clarification: bool
     missing_slots: List[str]
-    pending_booking: Dict[str, Any]
-    awaiting_clarification: bool
+
+    # Signature of the last plan we searched, so follow-ups about the same plan
+    # stay conversational instead of re-triggering a search.
+    last_search_signature: str
 
     # ── Preferences (extracted from message + profile fallback) ──
     preferences: Dict[str, Any]
