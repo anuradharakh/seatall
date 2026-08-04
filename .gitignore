@@ -55,5 +55,5 @@ credentials*.json
 
 # Moonshot caches
 apps/moonshot_mood_board/cache/
-*.pkl
-*.pickle
+apps/moonshot_mood_board/**/*.pkl
+apps/moonshot_mood_board/**/*.pickle
