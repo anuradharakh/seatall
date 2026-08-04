@@ -6,6 +6,7 @@
 # Python
 __pycache__/
 *.pyc
+.ipynb_checkpoints/
 
 # Dependencies
 node_modules/
@@ -45,3 +46,14 @@ yarn-error.*
 
 # Misc
 *.orig.*
+
+# Secrets
+.env
+*.env
+service-account*.json
+credentials*.json
+
+# Moonshot caches
+apps/moonshot_mood_board/cache/
+*.pkl
+*.pickle
