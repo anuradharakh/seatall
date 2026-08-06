@@ -7,6 +7,7 @@
 # (search query, preferences dict) from a parsed BookingRequest.
 
 import os
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -35,16 +36,23 @@ If they did not mention it, use the profile default if available. If neither exi
 
 Fields to extract:
 - party_size: number of people (count names if listed; infer 2 for "me and my partner/wife/husband")
-- date_and_time: when they want to book (resolve relative dates like "this Sunday" to YYYY-MM-DD using today's date)
+- date_and_time: the DAY they want to book, resolved to YYYY-MM-DD (resolve relative dates like "this Sunday" using today's date). Do NOT put a time here.
+- time_of_day: the TIME they want to go, separate from the day — a clock time ("19:00"), a part of day ("evening", "lunch"), or a window ("7-9pm"). Leave null if they only named a day with no time.
 - booking_type: restaurant, cinema, event, nightlife, home_event, cafe, experience, wellness, active
 - venue_preferences:
     - cuisine: type of food. ONLY set this if the user names a cuisine or a specific food.
       For "drinks", "a bar", "coffee", leave cuisine null (the venue type goes in booking_type).
+      "vegetarian", "vegan", "halal", "gluten-free", etc. are DIETARY needs, not cuisines —
+      never put them in cuisine (they belong in special_requests).
     - atmosphere: vibe (cozy, upscale, lively, intimate, outdoor, family_friendly, etc.)
     - budget_min: minimum budget per person in USD (if only one value given, set both min and max to that value)
     - budget_max: maximum budget per person in USD
 - location_area: neighborhood or area (e.g. "Loop", "River North", "Wicker Park")
 - friend_names: list of names mentioned
+- guest_preferences: for any named person the user states preferences ABOUT (not the
+  user themselves), capture {{name, cuisines, dietary, avoid, budget_per_person}}.
+  e.g. "Jordan is vegan and hates cilantro" -> {{name: "Jordan", dietary: ["vegan"], avoid: ["cilantro"]}}.
+  Only include people whose preferences were actually stated.
 - time_flexibility: "exact", "flexible", or the window like "between 7 and 9pm"
 - special_requests: dietary needs, allergies, wheelchair, dog, children
 - occasion: birthday, anniversary, date_night, work_meetup, celebration, casual, game_night, etc.
@@ -81,6 +89,31 @@ _DIETARY_MAP = [
     ("pescatarian", "pescatarian"),
     ("nut", "nut-free"),
 ]
+
+# Venue types where food is NOT the point, so a person's dietary needs shouldn't
+# silently filter/score the search (e.g. asking for a cocktail bar shouldn't pull
+# in "vegetarian friendly"). Anything not listed here is treated as food-relevant.
+NON_FOOD_VENUE_TYPES = {"nightlife", "cinema", "wellness", "active"}
+
+
+def is_food_context(booking_type) -> bool:
+    """True when the outing is about eating, so dietary preferences are relevant.
+
+    Only silences the *implicit* (profile/group) dietary fallback — a dietary need
+    the user states explicitly still flows through via special_requests.
+    """
+    return (booking_type or "").lower() not in NON_FOOD_VENUE_TYPES
+
+
+def scrub_dietary_from_requests(special_requests: Optional[str]) -> Optional[str]:
+    """Drop dietary clauses from special_requests, keeping non-food needs (wheelchair,
+    dog, kids). Used for non-food outings so a profile diet the parser echoed doesn't
+    resurface in the reply."""
+    if not special_requests:
+        return special_requests
+    clauses = [c.strip() for c in re.split(r"[,;]", special_requests) if c.strip()]
+    kept = [c for c in clauses if not any(k in c.lower() for k, _ in _DIETARY_MAP)]
+    return ", ".join(kept) if kept else None
 
 
 # ── Parser ────────────────────────────────────────────────────────────────────
@@ -162,10 +195,22 @@ def build_search_query(booking: BookingRequest) -> str:
         parts.append(vp.atmosphere)
     if vp and vp.cuisine:
         parts.append(vp.cuisine)
-    for d in extract_dietary(booking.special_requests):
-        parts.append(f"{d} friendly")
+    # Only fold dietary into the query for food outings — a cocktail bar shouldn't
+    # become "vegetarian friendly bars" just because someone's profile is vegetarian.
+    if is_food_context(booking.booking_type):
+        for d in extract_dietary(booking.special_requests):
+            parts.append(f"{d} friendly")
     parts.append(VENUE_NOUNS.get((booking.booking_type or "").lower(), "restaurants"))
-    return " ".join(parts).strip()
+    # Dedupe tokens (case-insensitive) so a cuisine that echoes a dietary word doesn't
+    # produce "vegetarian vegetarian friendly" and destabilize the search signature.
+    seen, deduped = set(), []
+    for tok in " ".join(parts).split():
+        low = tok.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        deduped.append(tok)
+    return " ".join(deduped).strip()
 
 
 def merge_booking_dicts(base: dict, override: dict) -> dict:
@@ -185,10 +230,15 @@ def merge_booking_dicts(base: dict, override: dict) -> dict:
 
 
 def missing_slots(booking: BookingRequest, group_resolved: bool = False) -> list:
-    """Which of the essential planning slots (what / when / who) are still unknown."""
+    """Which of the essential planning slots (what / when / time / who) are still unknown.
+
+    'when' is the day; 'time' is the time of day. A bare day ("Thursday") satisfies
+    'when' but still leaves 'time' missing, so we ask for the time before searching.
+    """
     vp = booking.venue_preferences
     have_what = bool(booking.booking_type or (vp and vp.cuisine))
     have_when = bool(booking.date_and_time)
+    have_time = bool(booking.time_of_day or booking.time_flexibility)
     have_who = bool(booking.party_size or booking.friend_names or group_resolved)
 
     miss = []
@@ -196,6 +246,10 @@ def missing_slots(booking: BookingRequest, group_resolved: bool = False) -> list
         miss.append("what")
     if not have_when:
         miss.append("when")
+    elif not have_time:
+        # Only ask for the time once we at least know the day, so we gather the
+        # day first and the time as a natural follow-up.
+        miss.append("time")
     if not have_who:
         miss.append("who")
     return miss
@@ -223,14 +277,19 @@ def booking_to_preferences(booking: BookingRequest) -> dict:
         hi = vp.budget_max or vp.budget_min
         budget = f"${lo}-${hi}/person"
 
+    # Dietary only carries forward for food outings; the parser sometimes echoes a
+    # profile-default diet into special_requests even for a bar, so gate it here too.
+    dietary = extract_dietary(booking.special_requests) if is_food_context(booking.booking_type) else []
+
     return {
         "city": booking.location_area or "Chicago",
         "cuisine": vp.cuisine if vp else None,
         "vibe": vp.atmosphere if vp else None,
         "budget": budget,
         "date_time": booking.date_and_time,
+        "time_of_day": booking.time_of_day,
         "group_size": booking.party_size,
-        "dietary": extract_dietary(booking.special_requests),
+        "dietary": dietary,
         "avoid": [],
         "search_query": build_search_query(booking),
         "occasion": booking.occasion,

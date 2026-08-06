@@ -2,6 +2,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import json
+import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +10,13 @@ from fastapi.responses import StreamingResponse, HTMLResponse
 
 from app.schemas.chat import ChatRequest
 from app.agents.graph import chat_graph
-from app.state.memory import GROUP_MEMORY, CALENDAR_TOKENS
+
+# Feature flag: when set, /chat and /chat/stream use the new ReAct orchestrator
+# (agent + tools + SQLite persistence) instead of the legacy fixed graph. The old
+# path stays as a safety net until the agent is fully verified.
+USE_AGENT = os.getenv("SEATALL_USE_AGENT", "").lower() in ("1", "true", "yes")
+from app.state.memory import GROUP_MEMORY
+from app.persistence import tokens
 from app.services import google_calendar
 from app.services.availability_service import get_availability
 from app.services.user_db import (
@@ -116,7 +123,7 @@ def calendar_callback(code: str = None, state: str = None, error: str = None):
         return HTMLResponse(_callback_html("Connection was cancelled.", ok=False))
     try:
         tok = google_calendar.exchange_code(code)
-        CALENDAR_TOKENS[state] = tok
+        tokens.save_token(state, tok)
         email = tok.get("email") or "your account"
         return HTMLResponse(
             _callback_html(f"Connected {email}. You can close this tab and return to SeatAll.")
@@ -127,7 +134,7 @@ def calendar_callback(code: str = None, state: str = None, error: str = None):
 
 @app.get("/users/{user_id}/calendar/status")
 def calendar_status(user_id: str):
-    tok = CALENDAR_TOKENS.get(user_id)
+    tok = tokens.get_token(user_id)
     return {
         "connected": bool(tok),
         "provider": "google" if tok else None,
@@ -138,7 +145,7 @@ def calendar_status(user_id: str):
 
 @app.post("/users/{user_id}/calendar/disconnect")
 def calendar_disconnect(user_id: str):
-    CALENDAR_TOKENS.pop(user_id, None)
+    tokens.delete_token(user_id)
     return {"connected": False}
 
 
@@ -151,6 +158,20 @@ def availability(user_ids: str, days_ahead: int = 7):
 
 @app.post("/chat")
 def chat(req: ChatRequest):
+    if USE_AGENT:
+        from app.agents.runner import run_agent
+        result = run_agent(req.user_id, req.group_id, req.message)
+        return {
+            "reply": result.get("reply", ""),
+            "intent": "agent",
+            "booking": {},
+            "extracted_preferences": {},
+            "group_info": {},
+            "availability": {},
+            "consensus": {},
+            "places": result.get("places", []),
+        }
+
     # Track group conversation memory
     group = GROUP_MEMORY.setdefault(req.group_id, {"messages": [], "last_places": []})
 
@@ -178,6 +199,9 @@ def chat(req: ChatRequest):
         "booking": {},
         "needs_clarification": False,
         "missing_slots": [],
+        "asked_participants": group.get("asked_participants", False),
+        "unknown_participants": [],
+        "asked_unknown": group.get("asked_unknown", False),
         "last_search_signature": group.get("last_search_signature", ""),
         "group_info": {},
         "availability": {},
@@ -198,6 +222,8 @@ def chat(req: ChatRequest):
     _record_plan_participants(req.user_id, req.message, result.get("group_info", {}))
 
     group["last_search_signature"] = result.get("last_search_signature", "")
+    group["asked_participants"] = result.get("asked_participants", False)
+    group["asked_unknown"] = result.get("asked_unknown", False)
 
     return {
         "reply": result["reply"],
@@ -216,13 +242,16 @@ def _step_for_node(node: str, update: dict) -> str | None:
     """Turn a graph node's actual output into a human-readable 'thinking' step."""
     update = update or {}
 
+    # Only the group resolution carries signal here; a solo profile load is the same
+    # every turn, so we stay quiet on it (the stream also dedupes this vs last turn).
     if node == "load_profile":
         gi = update.get("group_info", {}) or {}
         if gi.get("resolved"):
             return f"Resolved {gi.get('group_name')} ({gi.get('member_count')} members)"
-        name = (update.get("user_profile") or {}).get("name", "you")
-        return f"Loaded {name}'s profile"
+        return None
 
+    # "Reading your message" ran on literally every turn — drop it and only speak up
+    # when we actually understood a plan to search for.
     if node == "intent_router":
         prefs = update.get("preferences", {}) or {}
         if update.get("should_search_places"):
@@ -232,7 +261,7 @@ def _step_for_node(node: str, update: dict) -> str | None:
             city = prefs.get("city")
             where = f" in {city}" if city else ""
             return f"Understood: find {what}{where}"
-        return "Reading your message"
+        return None
 
     if node == "availability_node":
         av = update.get("availability", {}) or {}
@@ -249,15 +278,18 @@ def _step_for_node(node: str, update: dict) -> str | None:
         n = len(update.get("places", []) or [])
         return f"Ranked {n} option{'' if n == 1 else 's'} by group fit"
 
-    if node == "response_node":
-        return "Writing your recommendation"
+    if node == "reservation_node":
+        matches = (update.get("consensus", {}) or {}).get("top_matches", []) or []
+        bookable = sum(1 for m in matches if m.get("reservation", {}).get("status") == "reservable")
+        if matches:
+            return f"Checked reservations ({bookable} of {len(matches)} bookable online)"
+        return None
 
     if node == "clarify":
         return "Asking for a few details"
 
-    if node == "general_reply":
-        return "Thinking it over"
-
+    # response_node ("Writing your recommendation") and general_reply ("Thinking it
+    # over") were pure filler shown every turn — the reply itself is the signal.
     return None
 
 
@@ -273,6 +305,22 @@ def chat_stream(req: ChatRequest):
     and venues. Falls back gracefully: a client that can't read the stream
     incrementally still receives every event once the response completes.
     """
+    if USE_AGENT:
+        from app.agents.runner import run_agent_stream
+
+        def agent_events():
+            try:
+                for _etype, payload in run_agent_stream(req.user_id, req.group_id, req.message):
+                    yield _sse(payload)
+            except Exception as e:
+                yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
+
+        return StreamingResponse(
+            agent_events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
     group = GROUP_MEMORY.setdefault(req.group_id, {"messages": [], "last_places": []})
 
     history = list(group.get("messages", []))
@@ -297,6 +345,9 @@ def chat_stream(req: ChatRequest):
         "booking": {},
         "needs_clarification": False,
         "missing_slots": [],
+        "asked_participants": group.get("asked_participants", False),
+        "unknown_participants": [],
+        "asked_unknown": group.get("asked_unknown", False),
         "last_search_signature": group.get("last_search_signature", ""),
         "group_info": {},
         "availability": {},
@@ -305,16 +356,29 @@ def chat_stream(req: ChatRequest):
         "reply": "",
     }
 
+    # Steps that stay identical turn-to-turn (group resolution, calendar check) are
+    # only worth showing when they change; the rest of the pipeline always shows.
+    DEDUP_NODES = {"load_profile", "availability_node"}
+    prev_steps = group.get("last_step_texts", {})
+
     def event_stream():
         acc = dict(initial_state)
+        step_texts = {}
         try:
             for chunk in chat_graph.stream(initial_state, stream_mode="updates"):
                 for node, update in chunk.items():
                     if isinstance(update, dict):
                         acc.update(update)
                     text = _step_for_node(node, update if isinstance(update, dict) else {})
-                    if text:
-                        yield _sse({"type": "step", "text": text})
+                    if not text:
+                        continue
+                    step_texts[node] = text
+                    # Skip a sticky step if it's unchanged from last turn.
+                    if node in DEDUP_NODES and prev_steps.get(node) == text:
+                        continue
+                    yield _sse({"type": "step", "text": text})
+
+            group["last_step_texts"] = step_texts
 
             reply = acc.get("reply", "")
             places = acc.get("places", []) or []
@@ -326,6 +390,8 @@ def chat_stream(req: ChatRequest):
             _record_plan_participants(req.user_id, req.message, acc.get("group_info", {}))
 
             group["last_search_signature"] = acc.get("last_search_signature", "")
+            group["asked_participants"] = acc.get("asked_participants", False)
+            group["asked_unknown"] = acc.get("asked_unknown", False)
 
             yield _sse({
                 "type": "result",

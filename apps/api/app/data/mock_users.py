@@ -21,7 +21,7 @@ MOCK_USERS = {
     "user_002": {
         "user_id": "user_002",
         "name": "Beste",
-        "email": "bestekarnibat@gmail.com",
+        "email": "bestekarnibat@uchicago.edu",
         "member_type": "seatall_member",
         "preferences": {
             "dietary": [],

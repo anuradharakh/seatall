@@ -25,6 +25,18 @@ class ChatState(TypedDict):
     needs_clarification: bool
     missing_slots: List[str]
 
+    # Whether we've already asked who's joining (party > 1). Asked once, then we
+    # stop pestering and plan with whatever we know.
+    asked_participants: bool
+
+    # Names in the plan that aren't on SeatAll (so we have no preferences for them).
+    # We still plan with who we know and, once, offer to add their prefs / invite them.
+    unknown_participants: List[str]
+
+    # Whether we've already offered to add/invite the unknown participants, so the
+    # offer is made once instead of on every follow-up turn.
+    asked_unknown: bool
+
     # Signature of the last plan we searched, so follow-ups about the same plan
     # stay conversational instead of re-triggering a search.
     last_search_signature: str

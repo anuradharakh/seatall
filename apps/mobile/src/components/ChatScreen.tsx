@@ -9,12 +9,13 @@ import {
   StyleSheet,
   Animated,
   Easing,
+  Linking,
 } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { Message, Place, User } from "../types";
+import { Message, Place, Reservation, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import PhotoPlaceholder from "./PhotoPlaceholder";
@@ -31,6 +32,12 @@ type TraceStep = { id: number; text: string };
 const SUGGESTIONS = ["Why this pick?", "Cheaper option", "Closer to me"];
 const CARD_TONES = ["sage", "rose", "warm", "clay", "dim"] as const;
 
+// Each chat is its own conversation on the backend. A fresh id per chat means old
+// chats never bleed into new ones — SeatAll still knows your saved profile, but it
+// doesn't assume you're continuing a previous conversation.
+const newConversationId = () =>
+  `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
 export default function ChatScreen({
   selectedUser,
   starterText,
@@ -41,13 +48,25 @@ export default function ChatScreen({
   const [loading, setLoading] = useState(false);
   const [steps, setSteps] = useState<TraceStep[]>([]);
 
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome_user",
-      sender: "agent",
-      text: `Hi ${selectedUser.name}, I'm SeatAll. What kind of outing should we plan?`,
-    },
-  ]);
+  // One id per chat; regenerated whenever the user starts a new chat.
+  const [conversationId, setConversationId] = useState<string>(newConversationId);
+
+  const welcome = (): Message => ({
+    id: "welcome_user",
+    sender: "agent",
+    text: `Hi ${selectedUser.name}, I'm SeatAll. What kind of outing should we plan?`,
+  });
+
+  const [messages, setMessages] = useState<Message[]>([welcome()]);
+
+  // Wipe this conversation and start a clean one (new backend thread, empty UI).
+  const startNewChat = () => {
+    setConversationId(newConversationId());
+    setMessages([welcome()]);
+    setPlaces([]);
+    setSteps([]);
+    setText("");
+  };
 
   useEffect(() => {
     if (starterText) {
@@ -77,7 +96,9 @@ export default function ChatScreen({
         ...prev,
         { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply },
       ]);
-      setPlaces(evt.places || []);
+      // Only replace the carousel when this turn actually returned venues.
+      // Follow-ups ("why this one?") return none — keep the cards on screen.
+      if (evt.places && evt.places.length) setPlaces(evt.places);
     } else if (evt.type === "error") {
       setMessages((prev) => [
         ...prev,
@@ -103,7 +124,7 @@ export default function ChatScreen({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          group_id: "demo_group",
+          group_id: conversationId,
           user_id: selectedUser.user_id,
           message: outgoing,
         }),
@@ -156,7 +177,16 @@ export default function ChatScreen({
           <Text style={styles.contextTitle}>New plan</Text>
           <Text style={styles.contextSub}>Planning as {selectedUser.name}</Text>
         </View>
-        <Avatar name={selectedUser.name} size={30} tone="clay" />
+        <View style={styles.contextRight}>
+          <Pressable
+            onPress={startNewChat}
+            disabled={loading}
+            style={[styles.newChatBtn, loading && styles.newChatBtnDisabled]}
+          >
+            <Text style={styles.newChatText}>New chat</Text>
+          </Pressable>
+          <Avatar name={selectedUser.name} size={30} tone="clay" />
+        </View>
       </View>
 
       <FlatList
@@ -337,7 +367,42 @@ function VenueCard({ place, index }: { place: Place; index: number }) {
             </Text>
           </View>
         )}
+        {!!place.reservation && <ReservationRow reservation={place.reservation} />}
       </View>
+    </View>
+  );
+}
+
+function ReservationRow({ reservation }: { reservation: Reservation }) {
+  const { status, for_time, opentable_search_url } = reservation;
+  const label =
+    status === "reservable"
+      ? for_time
+        ? `Reservable · ${for_time}`
+        : "Reservable"
+      : status === "walk_in_only"
+      ? "Walk-in only"
+      : "Check availability";
+  const canBook = status !== "walk_in_only" && !!opentable_search_url;
+  const dotColor =
+    status === "reservable"
+      ? COLORS.primary
+      : status === "walk_in_only"
+      ? COLORS.faint
+      : COLORS.amber;
+
+  return (
+    <View style={styles.resvRow}>
+      <View style={[styles.resvDot, { backgroundColor: dotColor }]} />
+      <Text style={styles.resvText}>{label}</Text>
+      {canBook && (
+        <Pressable
+          onPress={() => Linking.openURL(opentable_search_url!)}
+          style={styles.resvBtn}
+        >
+          <Text style={styles.resvBtnText}>Book on OpenTable</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -357,6 +422,17 @@ const styles = StyleSheet.create({
   },
   contextTitle: { fontFamily: FONT.semibold, fontSize: 14, color: COLORS.text },
   contextSub: { fontFamily: FONT.regular, fontSize: 11, color: COLORS.muted, marginTop: 1 },
+  contextRight: { flexDirection: "row", alignItems: "center", gap: 10 },
+  newChatBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.card,
+  },
+  newChatBtnDisabled: { opacity: 0.5 },
+  newChatText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.primary },
 
   thread: { flex: 1 },
   threadContent: { padding: 16, paddingBottom: 12, gap: 10 },
@@ -476,6 +552,18 @@ const styles = StyleSheet.create({
   cardMetaText: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted },
   cardAddr: { flexDirection: "row", alignItems: "center", marginTop: 4 },
   cardAddrText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.faint, flex: 1 },
+  resvRow: { flexDirection: "row", alignItems: "center", marginTop: 8, gap: 6 },
+  resvDot: { width: 7, height: 7, borderRadius: 999 },
+  resvText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.muted },
+  resvBtn: {
+    marginLeft: "auto",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  resvBtnText: { fontFamily: FONT.semibold, fontSize: 11, color: COLORS.primary },
 
   // Suggestions
   suggestions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },

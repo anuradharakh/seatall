@@ -1,0 +1,344 @@
+# app/agents/tools.py
+# The tools the ReAct orchestrator can call. Each is a THIN wrapper over an
+# existing deterministic service — the agent decides *when* to call them (that's
+# the agentic part); the tools themselves are predictable code (that's the
+# reliable part). user_id / group_id are injected from the run config, never
+# provided by the model.
+
+from datetime import date as _date
+from typing import Optional
+
+from langchain_core.tools import tool
+from langchain_core.runnables import RunnableConfig
+
+from app.agents.context import current_ids
+from app.registry import loader as registry
+from app.services.user_db import (
+    get_user_profile,
+    find_mentioned_users,
+    unknown_participant_names,
+    store_guest_prefs,
+    get_guest_records,
+)
+from app.services.group_resolver import (
+    resolve_group_name,
+    aggregate_group_preferences,
+    build_group_info_with_guests,
+    guest_prefs_to_profile,
+)
+from app.services.availability_service import get_availability
+from app.services.places_service import PlacesService
+from app.services.consensus import score_and_rank
+from app.services.reservation_service import check_reservations
+from app.services import availability_mock
+
+_places = PlacesService()
+
+
+# ── 1. Resolve who is coming ─────────────────────────────────────────────────
+@tool
+def resolve_participants(
+    people_text: str,
+    guest_preferences: Optional[list] = None,
+    config: RunnableConfig = None,
+) -> dict:
+    """Resolve who is joining the outing and aggregate everyone's preferences.
+
+    Call this FIRST whenever the user mentions people, a friend, or a named group
+    (e.g. "dinner with Sarah and Mike", "plan something with my seatall team").
+    Pass the raw text that names them in `people_text`.
+
+    If the user states preferences ABOUT someone who may not be on SeatAll
+    (e.g. "Jordan is vegan and likes Thai"), pass those as guest_preferences:
+    a list of {name, cuisines, dietary, avoid, budget_per_person}.
+
+    Returns the resolved member list, aggregated group preferences (cuisines,
+    dietary UNION, budget range, vibes), any CONFLICTS to reconcile, and the
+    names of people who aren't on SeatAll (plan provisionally around them).
+    """
+    user_id, group_id = current_ids(config)
+
+    # Persist any stated guest preferences, then gather everyone we have prefs for.
+    store_guest_prefs(group_id, guest_preferences or [], user_id)
+
+    group = resolve_group_name(user_id, people_text or "")
+    friends = find_mentioned_users(people_text or "", exclude_user_id=user_id)
+    friend_ids = [u["user_id"] for u in friends]
+
+    member_ids = list(group["member_ids"]) if group else []
+    for fid in friend_ids:
+        if fid not in member_ids:
+            member_ids.append(fid)
+    if user_id not in member_ids:
+        member_ids.insert(0, user_id)
+
+    # Names the user typed that aren't SeatAll users.
+    mentioned_names = [u["name"] for u in friends] + [
+        g.get("name") for g in (guest_preferences or []) if isinstance(g, dict)
+    ]
+    guest_records = get_guest_records(group_id, None)
+    guest_names_with_prefs = {r["name"].strip().lower() for r in guest_records}
+
+    # Fold off-SeatAll guests we have prefs for into the aggregation.
+    guest_profiles = [guest_prefs_to_profile(r) for r in guest_records]
+
+    others = [m for m in member_ids if m != user_id]
+    if not others and not guest_profiles:
+        # Solo plan — just the user.
+        profile = get_user_profile(user_id) or {}
+        return {
+            "resolved": False,
+            "member_ids": [user_id],
+            "members": [{"user_id": user_id, "name": profile.get("name", user_id)}],
+            "note": "Planning solo — no companions resolved yet.",
+        }
+
+    group_name = group["name"] if group else None
+    info = build_group_info_with_guests(
+        user_id=user_id,
+        member_ids=member_ids,
+        guest_profiles=guest_profiles,
+        group_name=group_name,
+        group_id=group["group_id"] if group else "ad_hoc",
+    )
+
+    unknown = [
+        n for n in unknown_participant_names(mentioned_names, user_id)
+        if n.strip().lower() not in guest_names_with_prefs
+    ]
+
+    cg = info["preferences"]["common_ground"]
+    return {
+        "resolved": True,
+        "group_name": info["group_name"],
+        "member_ids": info["member_ids"],
+        "member_count": info["member_count"],
+        "members": info["preferences"]["members"],
+        "common_ground": cg,
+        "conflicts": info["preferences"]["conflicts"],
+        "unknown_participants": unknown,
+        "summary": info["summary"],
+    }
+
+
+# ── 2. Check calendars ───────────────────────────────────────────────────────
+@tool
+def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
+    """Check the group's calendars and return common free time windows.
+
+    IMPORTANT: call this BEFORE asking the user what time they want. Only ask the
+    user for a time if this returns members in `not_connected` (no calendar) and
+    no usable `common_free_windows`. Pass the member_ids from resolve_participants
+    (or just the current user for a solo plan).
+    """
+    user_id, _ = current_ids(config)
+    ids = member_ids or [user_id]
+    avail = get_availability(ids)
+    return {
+        "common_free_windows": [w["label"] for w in avail.get("common_free_windows", [])],
+        "connected": avail.get("connected", []),
+        "not_connected": avail.get("not_connected", []),
+        "note": avail.get("note", ""),
+    }
+
+
+# ── 3. Search venues ─────────────────────────────────────────────────────────
+@tool
+def search_restaurants(
+    name: Optional[str] = None,
+    cuisine: Optional[str] = None,
+    vibe: Optional[str] = None,
+    dietary: Optional[list] = None,
+    config: RunnableConfig = None,
+) -> dict:
+    """Search for candidate restaurants/venues in Chicago (returns up to 5).
+
+    If the user asks for a SPECIFIC restaurant BY NAME (e.g. "Rose Mary",
+    "book Alinea"), pass that in `name` — this looks the place up directly. Google
+    Places matches partial/misspelled names, so pass the name as the user typed it.
+
+    Otherwise keep it BROAD: only pass `cuisine` if the user actually named one —
+    leaving it off lets ranking consider everyone's full range of cuisines. Always
+    pass every dietary need in `dietary` (e.g. ["vegan"]) so the candidate pool
+    fits. `vibe` is an optional atmosphere word (cozy, lively, upscale…).
+
+    The city is always Chicago for this pilot — you never need to ask or pass it.
+    """
+    dietary = [d for d in (dietary or []) if d]
+    if name:
+        # Named-venue lookup: let the name drive the query so Places can match it.
+        query = name
+    else:
+        parts = []
+        if cuisine:
+            parts.append(cuisine)
+        if vibe:
+            parts.append(vibe)
+        parts.extend(f"{d} friendly" for d in dietary)
+        parts.append("restaurants")
+        query = " ".join(parts)
+
+    results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
+    return {"query": query, "city": "Chicago", "count": len(results), "venues": results}
+
+
+# ── 4. Rank venues by group fit ──────────────────────────────────────────────
+@tool
+def rank_venues(
+    venues: list,
+    cuisines: Optional[list] = None,
+    dietary: Optional[list] = None,
+    avoid: Optional[list] = None,
+    budget_target: Optional[int] = None,
+) -> dict:
+    """Rank candidate venues 0–100 by how well they fit the group's preferences.
+
+    Pass the `venues` from search_restaurants and what the group wants: `cuisines`
+    (everyone's, ranked is fine), `dietary` needs (UNION across the group), things
+    to `avoid`, and a `budget_target` per person. Returns venues ordered best-first
+    with a `group_match_score` and human-readable `match_reasons` for each.
+    """
+    wanted = {
+        "cuisines": [str(c).lower() for c in (cuisines or [])],
+        "dietary": [str(d).lower() for d in (dietary or [])],
+        "avoid": [str(a).lower() for a in (avoid or [])],
+        "budget_target": budget_target,
+    }
+    ranked = score_and_rank(venues or [], wanted)
+    return {"count": len(ranked), "ranked_venues": ranked}
+
+
+# ── 5. Check table availability (MOCK backend) ───────────────────────────────
+@tool
+def check_table_availability(
+    venue: dict,
+    date: Optional[str] = None,
+    time_of_day: Optional[str] = None,
+    party_size: Optional[int] = None,
+    category: str = "dining",
+    subcategory: str = "casual_dinner",
+    config: RunnableConfig = None,
+) -> dict:
+    """Check whether a specific venue has a table for this date/time/party size.
+
+    Call this AFTER the user has picked a specific venue and a time, BEFORE you
+    book. It returns a `status`:
+      - "available"       — the table is open; you may proceed to book_reservation.
+      - "slot_full"       — that time is taken; use `alternatives` (a list of nearby
+                            HH:MM times) to propose other times, or suggest another
+                            venue, then re-check.
+      - "party_over_max"  — the group is larger than the venue seats (`max_party`);
+                            suggest splitting or a bigger venue.
+      - "closed"          — the venue is closed that day; pick another day/venue.
+      - "timeout"         — the booking system didn't respond; tell the user and
+                            offer to retry.
+    Don't claim a table is held — this only checks. NOTE: availability is simulated
+    for this pilot, so treat the result as the source of truth for the conversation.
+    """
+    _, group_id = current_ids(config)
+    return availability_mock.check_slot(
+        venue, date, time_of_day, party_size, category, subcategory, group_id
+    )
+
+
+# ── 6. Book (GUARDED) ────────────────────────────────────────────────────────
+@tool
+def book_reservation(
+    venue: dict,
+    date: Optional[str] = None,
+    time_of_day: Optional[str] = None,
+    party_size: Optional[int] = None,
+    category: str = "dining",
+    subcategory: str = "casual_dinner",
+    config: RunnableConfig = None,
+) -> dict:
+    """Book (or produce a confirmable reservation link for) the chosen venue.
+
+    This tool is GUARDED: it will REFUSE unless the required facts for this outing
+    type are present (date, party size, and a resolved group/who). If it refuses,
+    it tells you exactly what's missing — gather that from the user, then retry.
+    Only call this once the user has picked a specific venue and confirmed they
+    want to book it. `venue` is the chosen ranked venue dict.
+    """
+    user_id, group_id = current_ids(config)
+
+    # ── Deterministic gate: enforce the registry's required slots. ──
+    present = {
+        "date": bool(date),
+        "party_size": bool(party_size),
+        "who": bool(user_id),  # at minimum the requester; group already resolved upstream
+    }
+    required = registry.required_slots(category, subcategory)
+    missing = [slot for slot in required if not present.get(slot, False)]
+    if missing:
+        return {
+            "booked": False,
+            "reason": "missing_required_slots",
+            "missing": missing,
+            "message": f"Can't book yet — still need: {', '.join(missing)}.",
+        }
+
+    # Date sanity: no booking in the past.
+    try:
+        if date and _date.fromisoformat(date) < _date.today():
+            return {
+                "booked": False,
+                "reason": "date_in_past",
+                "message": f"{date} is in the past — pick an upcoming date.",
+            }
+    except ValueError:
+        return {
+            "booked": False,
+            "reason": "bad_date_format",
+            "message": "Date must be YYYY-MM-DD.",
+        }
+
+    # ── Final availability confirm (MOCK): the table may have vanished since we
+    # last checked. If it's not available now, REFUSE and hand back the reason +
+    # alternatives so the agent can replan instead of falsely confirming. ──
+    slot = availability_mock.check_slot(
+        venue, date, time_of_day, party_size, category, subcategory, group_id
+    )
+    if slot["status"] != availability_mock.AVAILABLE:
+        return {
+            "booked": False,
+            "reason": slot["status"],
+            "alternatives": slot.get("alternatives", []),
+            "max_party": slot.get("max_party"),
+            "message": slot["message"],
+        }
+
+    # ── Passed every gate: produce the confirmable reservation. ──
+    annotated = check_reservations(
+        [venue],
+        date=date,
+        time_of_day=time_of_day,
+        party_size=party_size,
+        city=None,
+    )
+    res = annotated[0] if annotated else {}
+    reservation = res.get("reservation", {})
+    return {
+        "booked": True,
+        "venue_name": venue.get("name"),
+        "date": date,
+        "time": reservation.get("for_time") or time_of_day,
+        "party_size": party_size,
+        "status": reservation.get("status"),
+        "opentable_url": reservation.get("opentable_search_url"),
+        "message": (
+            f"Reservation prepared for {venue.get('name')} on {date}"
+            f"{(' at ' + str(time_of_day)) if time_of_day else ''} for {party_size}. "
+            f"{reservation.get('note', '')}"
+        ),
+    }
+
+
+ALL_TOOLS = [
+    resolve_participants,
+    check_availability,
+    search_restaurants,
+    rank_venues,
+    check_table_availability,
+    book_reservation,
+]
