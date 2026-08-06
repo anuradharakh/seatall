@@ -79,13 +79,15 @@ export default function App() {
           />
         )}
 
-        {activeTab === "plans" && (
+        {/* Chat stays mounted so the conversation survives tab switches;
+            we just hide it when another tab is active. */}
+        <View style={[styles.fill, activeTab !== "plans" && styles.hidden]}>
           <ChatScreen
             selectedUser={selectedUser}
             starterText={starterText}
             onStarterTextConsumed={() => setStarterText("")}
           />
-        )}
+        </View>
 
         {activeTab === "friends" && (
           <FriendsScreen user={selectedUser} onStartChat={goToPlan} />
@@ -138,4 +140,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.bg,
   },
   body: { flex: 1 },
+  fill: { flex: 1 },
+  hidden: { display: "none" },
 });

@@ -38,6 +38,61 @@ def resolve_group_name(user_id: str, message: str) -> dict | None:
     return best_match
 
 
+def guest_prefs_to_profile(guest: dict) -> dict:
+    """Turn a stored guest-preferences record into a profile-like dict the
+    aggregator understands."""
+    return {
+        "name": guest.get("name"),
+        "preferences": {
+            "cuisines": guest.get("cuisines") or [],
+            "dietary": guest.get("dietary") or [],
+            "avoid": guest.get("avoid") or [],
+            "budget_per_person": guest.get("budget_per_person"),
+            "vibe": [],
+        },
+    }
+
+
+def build_group_info_with_guests(
+    user_id: str,
+    member_ids: list[str],
+    guest_profiles: list[dict],
+    group_name: str = None,
+    group_id: str = "ad_hoc",
+) -> dict:
+    """Build the group_info block for a plan that mixes SeatAll members with
+    off-SeatAll guests (people the user described in chat). member_ids are the
+    SeatAll users; guest_profiles are profile-like dicts for everyone else.
+    Availability covers only the SeatAll members (guests have no calendar)."""
+    prefs = aggregate_group_preferences(member_ids, extra_profiles=guest_profiles)
+    availability = get_group_availability(member_ids)
+
+    others = [MOCK_USERS.get(m, {}).get("name", m) for m in member_ids if m != user_id]
+    guest_names = [g["name"] for g in guest_profiles]
+    all_others = [n for n in (others + guest_names) if n]
+
+    if not group_name:
+        group_name = (
+            " & ".join(all_others) if len(all_others) <= 2
+            else f"{all_others[0]} + {len(all_others) - 1} others"
+        )
+
+    summary = format_group_summary(
+        {"name": group_name, "member_ids": member_ids}, prefs, availability
+    )
+
+    return {
+        "resolved": True,
+        "group_id": group_id,
+        "group_name": group_name,
+        "member_ids": member_ids,
+        "member_count": prefs["member_count"],
+        "preferences": prefs,
+        "availability": availability,
+        "summary": summary,
+    }
+
+
 def get_user_groups(user_id: str) -> list[dict]:
     """Return all groups the user belongs to with member count."""
     result = []
@@ -53,9 +108,12 @@ def get_user_groups(user_id: str) -> list[dict]:
 
 # ── 2. Aggregate group member preferences ────────────────────────────────────
 
-def aggregate_group_preferences(member_ids: list[str]) -> dict:
+def aggregate_group_preferences(member_ids: list[str], extra_profiles: list[dict] = None) -> dict:
     """
     Collect all members' preferences and find common ground + conflicts.
+
+    extra_profiles: profile-like dicts for people not in MOCK_USERS (e.g. off-SeatAll
+    guests the user described in chat). Each is {"user_id"?, "name", "preferences": {...}}.
 
     Returns:
         {
@@ -66,6 +124,7 @@ def aggregate_group_preferences(member_ids: list[str]) -> dict:
         }
     """
     profiles = [MOCK_USERS[uid] for uid in member_ids if uid in MOCK_USERS]
+    profiles = profiles + list(extra_profiles or [])
     if not profiles:
         return {"error": "No valid profiles found."}
 
@@ -121,7 +180,10 @@ def aggregate_group_preferences(member_ids: list[str]) -> dict:
     # ── Build result ──
     result = {
         "member_count": len(profiles),
-        "members": [{"user_id": p["user_id"], "name": p["name"]} for p in profiles],
+        "members": [
+            {"user_id": p.get("user_id", f"guest:{p['name']}"), "name": p["name"]}
+            for p in profiles
+        ],
         "common_ground": {
             "cuisines": common_cuisines,
             "all_cuisines_ranked": [c for c, _ in cuisine_counts.most_common()],

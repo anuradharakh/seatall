@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 
 from app.data.mock_users import MOCK_USERS
-from app.state.memory import CALENDAR_TOKENS
+from app.persistence import tokens
 from app.services import google_calendar
 
 TZ = ZoneInfo("America/Chicago")   # POC is Chicago-based
@@ -92,7 +92,7 @@ def get_availability(user_ids, days_ahead: int = 7) -> dict:
     for uid in user_ids:
         profile = MOCK_USERS.get(uid, {})
         name = profile.get("name", uid)
-        tok = CALENDAR_TOKENS.get(uid)
+        tok = tokens.get_token(uid)
 
         if tok:
             try:

@@ -32,6 +32,16 @@ export type Message = {
   text: string;
 };
 
+export type Reservation = {
+  status: "reservable" | "walk_in_only" | "unknown";
+  for_date?: string;
+  for_time?: string;
+  party_size?: number;
+  opentable_search_url?: string;
+  note?: string;
+  live_checked?: boolean;
+};
+
 export type Place = {
   place_id: string;
   name: string;
@@ -39,4 +49,6 @@ export type Place = {
   price_level?: string;
   address?: string;
   group_match_score?: number;
+  maps_url?: string;
+  reservation?: Reservation;
 };

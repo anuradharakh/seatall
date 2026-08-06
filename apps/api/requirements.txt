@@ -4,5 +4,7 @@ python-dotenv
 requests
 pydantic
 langgraph
+langgraph-checkpoint-sqlite
+pyyaml
 google-genai
 langsmith
