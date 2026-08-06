@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seatall-mcp"
+version = "0.3.1"
+description = "Standalone SeatAll MCP server with seeded API users and demo OAuth login"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp[cli]>=2.0,<3",
+  "pydantic>=2.10,<3",
+  "pydantic-settings>=2.7,<3",
+  "PyJWT[crypto]>=2.10,<3",
+  "email-validator>=2.2,<3",
+  "starlette>=0.46,<1",
+  "uvicorn[standard]>=0.34,<1",
+  "python-dotenv>=1.0,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3,<10",
+  "ruff>=0.9,<1",
+]
+
+[project.scripts]
+seatall-mcp = "seatall_mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["seatall_mcp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

@@ -1,0 +1,2 @@
+[console_scripts]
+seatall-mcp = seatall_mcp.server:main

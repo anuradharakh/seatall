@@ -50,3 +50,28 @@ yarn-error.*
 
 # Misc
 *.orig.*
+
+# SeatAll MCP local runtime
+mcp/data/
+mcp/logs/
+mcp/.pytest_cache/
+mcp/.ruff_cache/
+mcp/.mypy_cache/
+mcp/*.sqlite
+mcp/*.sqlite3
+mcp/**/*.db
+
+# OAuth and local auth runtime files
+mcp/**/*token*
+mcp/**/*secret*
+mcp/**/*credential*
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# IDE settings
+.vscode/
+.idea/
