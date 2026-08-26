@@ -4,5 +4,8 @@ python-dotenv
 requests
 pydantic
 langgraph
+langchain
+langchain-google-vertexai
 google-genai
 langsmith
+tzdata

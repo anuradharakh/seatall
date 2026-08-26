@@ -1,0 +1,174 @@
+import os
+from datetime import date
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, Header, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.errors import BookingError
+from app.schemas import (
+    AvailabilityResponse,
+    HoldCreate,
+    HoldResponse,
+    ReservationCreate,
+    ReservationResponse,
+    StateSummary,
+    Venue,
+)
+from app.store import BookingStore
+
+
+store = BookingStore(
+    hold_minutes=int(os.getenv("FAKE_BOOKING_HOLD_MINUTES", "5")),
+    seed_days=int(os.getenv("FAKE_BOOKING_SEED_DAYS", "14")),
+)
+
+app = FastAPI(
+    title="SeatAll Demo Booking Provider",
+    version="0.1.0",
+    description=(
+        "A standalone, in-memory reservation provider for demonstrating "
+        "availability, expiring holds, confirmations, and cancellations."
+    ),
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(BookingError)
+async def booking_error_handler(_, exc: BookingError):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code, "message": exc.message}},
+    )
+
+
+@app.get("/")
+def root():
+    return {
+        "service": "SeatAll Demo Booking Provider",
+        "version": "0.1.0",
+        "storage": "in-memory pandas DataFrames",
+        "docs": "/docs",
+    }
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/v1/venues", response_model=list[Venue])
+def list_venues():
+    return store.list_venues()
+
+
+@app.get("/v1/venues/by-google-place/{google_place_id}", response_model=Venue)
+def venue_by_google_place_id(google_place_id: str):
+    return store.find_venue_by_google_place_id(google_place_id)
+
+
+@app.get("/v1/venues/{venue_id}", response_model=Venue)
+def get_venue(venue_id: str):
+    return store.get_venue(venue_id)
+
+
+@app.get("/v1/availability", response_model=AvailabilityResponse)
+def availability(
+    venue_id: str,
+    requested_date: Annotated[date, Query(alias="date")],
+    party_size: Annotated[int, Query(ge=1, le=20)],
+):
+    return store.availability(venue_id, requested_date, party_size)
+
+
+@app.post(
+    "/v1/holds",
+    response_model=HoldResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_hold(
+    request: HoldCreate,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
+):
+    return store.create_hold(
+        slot_id=request.slot_id,
+        user_id=request.user_id,
+        party_size=request.party_size,
+        idempotency_key=idempotency_key,
+    )
+
+
+@app.get("/v1/holds/{hold_id}", response_model=HoldResponse)
+def get_hold(hold_id: str):
+    return store.get_hold(hold_id)
+
+
+@app.delete("/v1/holds/{hold_id}", response_model=HoldResponse)
+def release_hold(hold_id: str):
+    return store.release_hold(hold_id)
+
+
+@app.post(
+    "/v1/reservations",
+    response_model=ReservationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def confirm_reservation(
+    request: ReservationCreate,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
+):
+    return store.confirm_reservation(
+        hold_token=request.hold_token,
+        user_id=request.user_id,
+        guest_name=request.guest.name,
+        guest_email=request.guest.email,
+        guest_phone=request.guest.phone,
+        special_requests=request.special_requests,
+        idempotency_key=idempotency_key,
+    )
+
+
+@app.get("/v1/reservations", response_model=list[ReservationResponse])
+def list_reservations(
+    user_id: str | None = None,
+    reservation_status: Annotated[
+        Literal["confirmed", "cancelled"] | None,
+        Query(alias="status"),
+    ] = None,
+):
+    return store.list_reservations(user_id=user_id, status=reservation_status)
+
+
+@app.get("/v1/reservations/{reservation_id}", response_model=ReservationResponse)
+def get_reservation(reservation_id: str):
+    return store.get_reservation(reservation_id)
+
+
+@app.post(
+    "/v1/reservations/{reservation_id}/cancel",
+    response_model=ReservationResponse,
+)
+def cancel_reservation(reservation_id: str):
+    return store.cancel_reservation(reservation_id)
+
+
+@app.get("/v1/debug/state", response_model=StateSummary)
+def debug_state():
+    """Development-only summary of the in-memory DataFrames."""
+    return store.state_summary()
+
+
+@app.post("/v1/debug/reset", response_model=StateSummary)
+def debug_reset():
+    """Development-only reset to the original venues and slot inventory."""
+    store.reset()
+    return store.state_summary()
+

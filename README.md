@@ -8,6 +8,7 @@ Small proof-of-concept for an AI-powered group booking assistant using:
 * Vertex AI (Gemini)
 * Google Places API
 
+
 ---
 
 # Architecture
