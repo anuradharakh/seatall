@@ -7,6 +7,11 @@ class ChatState(TypedDict):
     user_id: str
     message: str
 
+    # IANA zone of the device that sent this message (e.g. "America/New_York").
+    # Decides what "today"/"next Thursday" mean for this user; clock times stay on
+    # the venue's zone. Empty falls back to the venue's.
+    user_timezone: str
+
     # ── Conversation memory (prior turns + last recommendation) ──
     history: List[Dict[str, Any]]
     last_places: List[Dict[str, Any]]

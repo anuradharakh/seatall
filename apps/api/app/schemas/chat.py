@@ -8,6 +8,11 @@ class ChatRequest(BaseModel):
     group_id: str = "demo_group"
     user_id: str = "user_001"
     message: str
+    # The IANA timezone of the device sending this message (e.g. "America/New_York").
+    # Decides what "today"/"tomorrow"/"next Thursday" mean for THIS user — someone
+    # planning a Chicago dinner from Florida has their own calendar date. Optional:
+    # an older client that omits it falls back to the venue's zone.
+    user_timezone: Optional[str] = None
 
 
 class ChatResponse(BaseModel):

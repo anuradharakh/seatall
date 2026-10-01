@@ -8,10 +8,13 @@
 import os
 
 from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt import create_react_agent
 
+from app.agents.context import current_timezones
 from app.agents.tools import ALL_TOOLS
-from app.agents.prompt import SYSTEM_PROMPT
+from app.agents.prompt import build_system_prompt
 from app.persistence.checkpoint import checkpointer
 
 
@@ -25,9 +28,23 @@ def _build_llm():
     )
 
 
+def _prompt(state, config: RunnableConfig = None):
+    """Build the system prompt fresh for every turn.
+
+    It has to be a callable, not a constant: the prompt states today's date and
+    the user's time zone, and both are per-request. As a module-level f-string the
+    date was frozen at import, so a server left running overnight kept telling the
+    model it was still yesterday. LangGraph passes `config` because it's annotated
+    as RunnableConfig, which is how the injected time zones reach us.
+    """
+    user_tz, venue_tz = current_timezones(config)
+    messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
+    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz))] + list(messages)
+
+
 agent = create_react_agent(
     _build_llm(),
     tools=ALL_TOOLS,
-    prompt=SYSTEM_PROMPT,
+    prompt=_prompt,
     checkpointer=checkpointer,
 )

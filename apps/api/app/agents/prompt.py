@@ -3,9 +3,11 @@
 # that routing is decided by the model instead of hardcoded nodes. Keep it tight —
 # every rule here used to be enforced by a node, so don't drop one without a reason.
 
-from datetime import date
+from app.services import clock
 
-SYSTEM_PROMPT = f"""You are SeatAll, a warm, concise social-planning assistant that helps a user plan an outing with friends and books it for them. Today is {date.today().isoformat()}.
+_TEMPLATE = """You are SeatAll, a warm, concise social-planning assistant that helps a user plan an outing with friends and books it for them.
+
+{time_context}
 
 You plan by REASONING and calling TOOLS. Never invent venues, availability, or bookings — always get them from a tool.
 
@@ -42,3 +44,58 @@ You plan by REASONING and calling TOOLS. Never invent venues, availability, or b
 # Tone
 Friendly, natural, brief. Vary your phrasing. No robotic checklists or fixed "vote" templates.
 """
+
+
+def _time_context(user_tz: str, venue_tz: str) -> str:
+    """The clock facts for this turn.
+
+    Computed per request, never at import — a long-running server must not keep
+    telling the model the date it booted on.
+    """
+    user_day = clock.describe_day(user_tz)
+    venue_day = clock.describe_day(venue_tz)
+    venue_label = clock.abbrev(venue_tz)
+
+    lines = [
+        "# Today and time zones",
+        f"- Today is {user_day} where the user is ({user_tz}).",
+    ]
+
+    if user_tz != venue_tz:
+        lines.append(
+            f"- The outing is in Chicago ({venue_tz}), where it is currently "
+            f"{venue_day}. The user is NOT in the venue's time zone right now."
+        )
+        lines.append(
+            f"- A CLOCK TIME the user gives (\"7pm\", \"at 8\") means that time AT THE "
+            f"VENUE ({venue_label}) — they will be there in person. Never convert it "
+            f"to their current local time, and never re-state it as a different number."
+        )
+        lines.append(
+            f"- A DAY WORD (\"today\", \"tomorrow\", \"this Friday\", \"next Thursday\") "
+            f"means the day on the USER'S calendar ({user_tz}) — resolve it from the "
+            f"user's date above, not the venue's."
+        )
+        if not clock.same_calendar_day(user_tz, venue_tz):
+            lines.append(
+                f"- CAUTION: the user's calendar and the venue's calendar are on "
+                f"DIFFERENT DAYS at this moment. A bare \"today\"/\"tomorrow\" is "
+                f"ambiguous — confirm the explicit date (e.g. \"Thursday the 2nd?\") "
+                f"before you check availability or book."
+            )
+        lines.append(
+            f"- When you state a time back to the user, name the zone "
+            f"(\"7:00 PM {venue_label}\") so there is no doubt which clock you mean."
+        )
+    else:
+        lines.append(
+            f"- The outing is in Chicago ({venue_tz}), the same zone the user is in, "
+            f"so times need no conversion. Clock times mean venue local time."
+        )
+
+    return "\n".join(lines)
+
+
+def build_system_prompt(user_tz: str, venue_tz: str) -> str:
+    """The system prompt for one turn, with that turn's clocks resolved."""
+    return _TEMPLATE.format(time_context=_time_context(user_tz, venue_tz))
