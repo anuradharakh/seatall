@@ -85,6 +85,9 @@ def intent_node(state: ChatState):
         user_id=user_id,
         conversation=_conversation_text(state),
         profile_defaults=defaults,
+        # Relative dates ("this Sunday") resolve on the USER's calendar, not the
+        # server's — they may be planning from another time zone.
+        user_tz=state.get("user_timezone"),
     )
 
     # Dietary needs only matter when the outing is about food. For a cocktail bar,

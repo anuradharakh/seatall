@@ -127,6 +127,9 @@ export default function ChatScreen({
           group_id: conversationId,
           user_id: selectedUser.user_id,
           message: outgoing,
+          // Where this device is right now, so "tomorrow" / "next Thursday" resolve
+          // on the user's calendar even when they're planning from another zone.
+          user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
 
