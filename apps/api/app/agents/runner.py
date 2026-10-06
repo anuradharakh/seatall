@@ -7,6 +7,18 @@
 import json
 
 from app.agents.orchestrator import agent
+from app.data.mock_users import USERS
+from app.services.resolution import group_for_chat
+
+
+def _tag_sender(user_id: str, chat_id: str, message: str) -> str:
+    """In a shared group chat, prefix each message with its sender so the agent knows
+    WHO said "I'm vegan this week". Private chats are left untouched."""
+    if not group_for_chat(chat_id):
+        return message
+    u = USERS.get(user_id) or {}
+    label = u.get("name", user_id) + (f" {u['last_name'][0]}." if u.get("last_name") else "")
+    return f"[{label} · {user_id}] {message}"
 
 
 def _msg_text(msg) -> str:
@@ -95,7 +107,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     reply = ""
 
     for chunk in agent.stream(
-        {"messages": [{"role": "user", "content": message}]},
+        {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message)}]},
         config=config,
         stream_mode="updates",
     ):

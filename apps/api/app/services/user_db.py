@@ -17,37 +17,47 @@ def get_user_profile(user_id: str) -> dict | None:
 
 
 def get_user_groups_list(user_id: str) -> list[dict]:
-    """Return all groups the user belongs to, with each member's name resolved."""
+    """Active groups the user is an active member of, with members, role and schedule."""
+    from app.data.mock_users import USERS, GUESTS
+    from app.services.resolution import groups_for
     result = []
-    for g in MOCK_GROUPS.values():
-        if user_id in g["member_ids"]:
-            members = [
-                {"user_id": uid, "name": MOCK_USERS.get(uid, {}).get("name", uid)}
-                for uid in g["member_ids"]
-            ]
-            result.append({
-                "group_id": g["group_id"],
-                "name": g["name"],
-                "member_ids": g["member_ids"],
-                "member_count": len(g["member_ids"]),
-                "members": members,
-            })
+    for g in groups_for(user_id):
+        active = [m for m in g["members"] if m["status"] == "active"]
+        my_role = next(m["role"] for m in g["members"] if m["user_id"] == user_id)
+        result.append({
+            "group_id": g["group_id"],
+            "name": g["name"],
+            "type": g["type"],
+            "aliases": g["aliases"],
+            "recurring": g["recurring"],
+            "chat_id": g["chat_id"],
+            "my_role": my_role,
+            "member_ids": [m["user_id"] for m in active],
+            "member_count": len(active),
+            "members": [
+                {"user_id": m["user_id"], "role": m["role"],
+                 "name": (USERS.get(m["user_id"]) or GUESTS.get(m["user_id"]) or {}).get("name", m["user_id"])}
+                for m in active
+            ],
+            "pending_ids": [m["user_id"] for m in g["members"] if m["status"] == "invited"],
+        })
     return result
 
 
 def find_mentioned_users(message: str, exclude_user_id: str | None = None) -> list[dict]:
-    """Match known users whose name is mentioned in the message (word-boundary)."""
-    msg = message or ""
-    found = []
-    for uid, u in MOCK_USERS.items():
-        if uid == exclude_user_id:
-            continue
-        name = (u.get("name") or "").strip()
-        if not name or name.lower() == "guest":
-            continue
-        if re.search(rf"\b{re.escape(name)}\b", msg, flags=re.IGNORECASE):
-            found.append({"user_id": uid, "name": name})
-    return found
+    """SeatAll friends of `exclude_user_id` clearly mentioned in the message.
+
+    Resolves by id within the user's friends (handles, full names, unique first
+    names). A first name shared by two friends is NOT guessed — the ReAct tool asks.
+    """
+    from app.services.resolution import resolve_people
+    if not exclude_user_id:
+        return []
+    r = resolve_people(exclude_user_id, message or "")
+    return [
+        {"user_id": uid, "name": MOCK_USERS[uid]["name"]}
+        for uid in r["matched"] if uid in MOCK_USERS
+    ]
 
 
 def unknown_participant_names(names: list[str], user_id: str | None = None) -> list[str]:
@@ -97,7 +107,16 @@ def store_guest_prefs(group_id: str, guests: list, user_id: str | None = None) -
         g = g if isinstance(g, dict) else (g.model_dump() if hasattr(g, "model_dump") else dict(g))
         name = (g.get("name") or "").strip()
         key = name.lower()
-        if not name or _is_seatall_name(name):
+        if not name:
+            continue
+        # Skip only people this user actually knows on SeatAll (they carry their own
+        # profile). A stranger who happens to share a SeatAll user's name is a guest.
+        if user_id:
+            from app.services.resolution import resolve_people
+            r = resolve_people(user_id, name)
+            if r["matched"] or r["ambiguous"]:
+                continue
+        elif _is_seatall_name(name):
             continue
         rec = store.setdefault(
             key,

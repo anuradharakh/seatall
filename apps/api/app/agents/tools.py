@@ -32,93 +32,149 @@ from app.services.places_service import PlacesService
 from app.services.consensus import score_and_rank
 from app.services.reservation_service import check_reservations
 from app.services import availability_mock
+from app.services import resolution
 
 _places = PlacesService()
 
 
 # ── 1. Resolve who is coming ─────────────────────────────────────────────────
+def _chat_guest(rec: dict) -> dict:
+    """A person described only in chat (no SeatAll id) in the new profile shape."""
+    return {
+        "user_id": f"chat_guest:{rec['name'].strip().lower()}",
+        "name": rec["name"],
+        "member_type": "guest",
+        "preferences": {
+            "dietary": rec.get("dietary") or None,
+            "cuisines_like": rec.get("cuisines") or None,
+            "cuisines_dislike": rec.get("avoid") or None,
+            "budget_tier": _dollars_to_tier(rec.get("budget_per_person")),
+        },
+        "meta": {"declined": [], "source": {"dietary": "stated_by_friend"}},
+    }
+
+
+def _dollars_to_tier(amount):
+    if not amount:
+        return None
+    return 1 if amount <= 20 else 2 if amount <= 40 else 3 if amount <= 70 else 4
+
+
+def _clarify(kind: str, question: str, options: list) -> dict:
+    return {
+        "resolved": False,
+        "status": "needs_clarification",
+        "clarify": {"about": kind, "question": question, "options": options},
+        "note": "Ask the user this, then call resolve_participants again with the chosen "
+                "group_id / member_ids. Never guess between the options.",
+    }
+
+
 @tool
 def resolve_participants(
-    people_text: str,
+    people_text: str = "",
+    person_names: Optional[list] = None,
+    exclude_names: Optional[list] = None,
+    group_id: Optional[str] = None,
+    member_ids: Optional[list] = None,
     guest_preferences: Optional[list] = None,
+    food_outing: bool = True,
     config: RunnableConfig = None,
 ) -> dict:
-    """Resolve who is joining the outing and aggregate everyone's preferences.
+    """Resolve WHO is joining (by id) and combine everyone's preferences.
 
-    Call this FIRST whenever the user mentions people, a friend, or a named group
-    (e.g. "dinner with Sarah and Mike", "plan something with my seatall team").
-    Pass the raw text that names them in `people_text`.
+    Call this FIRST whenever the user mentions people, a friend, or a group
+    ("dinner with my wine thursday group", "Sam and Minhae", "the team minus Anu").
+      - people_text: the raw words that name the people/group.
+      - person_names: every individual person name you heard (["Sam", "Kai"]).
+      - exclude_names: people to leave out ("everyone except Minhae" -> ["Minhae"]).
+      - group_id / member_ids: pass these ONLY after the user picked from a
+        clarification you were given (never invent ids).
+      - guest_preferences: preferences the user stated about someone NOT on SeatAll
+        ("Jordan is vegan") as [{name, cuisines, dietary, avoid, budget_per_person}].
+      - food_outing: False for coffee/drinks/non-food plans (no dietary questions).
 
-    If the user states preferences ABOUT someone who may not be on SeatAll
-    (e.g. "Jordan is vegan and likes Thai"), pass those as guest_preferences:
-    a list of {name, cuisines, dietary, avoid, budget_per_person}.
-
-    Returns the resolved member list, aggregated group preferences (cuisines,
-    dietary UNION, budget range, vibes), any CONFLICTS to reconcile, and the
-    names of people who aren't on SeatAll (plan provisionally around them).
+    May return status "needs_clarification" (which group? which Sam?) — ask exactly
+    that and call again. Otherwise returns members, pending invitees, combined
+    preferences with fallbacks, conflicts, and data_gaps telling you who to ask
+    about dietary ONCE, who must NEVER be asked, and what to confirm.
     """
-    user_id, group_id = current_ids(config)
+    user_id, chat_id = current_ids(config)
+    store_guest_prefs(chat_id, guest_preferences or [], user_id)
+    visible = {p["user_id"] for p in resolution.visible_people(user_id)}
 
-    # Persist any stated guest preferences, then gather everyone we have prefs for.
-    store_guest_prefs(group_id, guest_preferences or [], user_id)
+    # ── Group: explicit pick > this chat's group > mentioned in text ──
+    group, group_note = None, None
+    if group_id:
+        group = next((g for g in resolution.groups_for(user_id, include_archived=True)
+                      if g["group_id"] == group_id), None)
+        if not group:
+            return {"resolved": False, "status": "error",
+                    "message": f"{group_id} is not one of this user's groups."}
+    else:
+        chat_group = resolution.group_for_chat(chat_id)
+        r = resolution.resolve_group(user_id, people_text or "")
+        if r["status"] == "matched":
+            group = r["group"]
+            if r.get("archived"):
+                group_note = f"{group['name']} is an archived/past group — confirm they want the same people again."
+        elif r["status"] in ("ambiguous", "unsure"):
+            return _clarify("group", r["question"], r["options"])
+        elif r["status"] == "not_found" and not chat_group:
+            return _clarify("group", r["question"], r["your_groups"])
+        if not group and chat_group and user_id in resolution.active_member_ids(chat_group):
+            group = chat_group  # planning inside a group chat defaults to that group
 
-    group = resolve_group_name(user_id, people_text or "")
-    friends = find_mentioned_users(people_text or "", exclude_user_id=user_id)
-    friend_ids = [u["user_id"] for u in friends]
+    # ── People ──
+    people = resolution.resolve_people(user_id, people_text or "", names=person_names)
+    if people["ambiguous"] and not member_ids:
+        first, opts = next(iter(people["ambiguous"].items()))
+        labels = " or ".join(o["label"] for o in opts)
+        return _clarify("person", f"Which {first.title()} do you mean: {labels}?", opts)
 
-    member_ids = list(group["member_ids"]) if group else []
-    for fid in friend_ids:
-        if fid not in member_ids:
-            member_ids.append(fid)
-    if user_id not in member_ids:
-        member_ids.insert(0, user_id)
+    chosen = [m for m in (member_ids or []) if m in visible or m == user_id]
 
-    # Names the user typed that aren't SeatAll users.
-    mentioned_names = [u["name"] for u in friends] + [
-        g.get("name") for g in (guest_preferences or []) if isinstance(g, dict)
-    ]
-    guest_records = get_guest_records(group_id, None)
-    guest_names_with_prefs = {r["name"].strip().lower() for r in guest_records}
+    ids: list[str] = [user_id]
+    pending: list[str] = []
+    if group:
+        ids += [m["user_id"] for m in group["members"] if m["status"] == "active"]
+        pending = [m["user_id"] for m in group["members"] if m["status"] == "invited"]
+    ids += people["matched"] + chosen
 
-    # Fold off-SeatAll guests we have prefs for into the aggregation.
-    guest_profiles = [guest_prefs_to_profile(r) for r in guest_records]
+    if exclude_names:
+        ex = resolution.resolve_people(user_id, " ".join(exclude_names))
+        if ex["ambiguous"]:
+            first, opts = next(iter(ex["ambiguous"].items()))
+            return _clarify("person", f"Which {first.title()} should I leave out?", opts)
+        ids = [i for i in ids if i not in set(ex["matched"])]
 
-    others = [m for m in member_ids if m != user_id]
-    if not others and not guest_profiles:
-        # Solo plan — just the user.
-        profile = get_user_profile(user_id) or {}
-        return {
-            "resolved": False,
-            "member_ids": [user_id],
-            "members": [{"user_id": user_id, "name": profile.get("name", user_id)}],
-            "note": "Planning solo — no companions resolved yet.",
-        }
+    ids = list(dict.fromkeys(ids))  # dedupe, keep order
+    member_ids_out = [i for i in ids if i in resolution.USERS]
+    guest_ids = [i for i in ids if i in resolution.GUESTS]
 
-    group_name = group["name"] if group else None
-    info = build_group_info_with_guests(
-        user_id=user_id,
-        member_ids=member_ids,
-        guest_profiles=guest_profiles,
-        group_name=group_name,
-        group_id=group["group_id"] if group else "ad_hoc",
+    # People described only in chat (no id) — fold in unless they're already known.
+    known_names = {resolution._norm(resolution._person(i)["name"]) for i in ids}
+    extra = [_chat_guest(r) for r in get_guest_records(chat_id, None)
+             if resolution._norm(r["name"]) not in known_names]
+    described = {resolution._norm(e["name"]) for e in extra}
+    unknown = [n for n in people["unknown"] if resolution._norm(n) not in described]
+
+    plan = resolution.build_plan_profile(
+        user_id, member_ids_out, guest_ids, extra_guests=extra, group=group,
+        food=food_outing, pending_ids=pending,
     )
-
-    unknown = [
-        n for n in unknown_participant_names(mentioned_names, user_id)
-        if n.strip().lower() not in guest_names_with_prefs
-    ]
-
-    cg = info["preferences"]["common_ground"]
+    solo = plan["member_count"] == 1 and not unknown
     return {
-        "resolved": True,
-        "group_name": info["group_name"],
-        "member_ids": info["member_ids"],
-        "member_count": info["member_count"],
-        "members": info["preferences"]["members"],
-        "common_ground": cg,
-        "conflicts": info["preferences"]["conflicts"],
-        "unknown_participants": unknown,
-        "summary": info["summary"],
+        "resolved": not solo,
+        "status": "solo" if solo else "resolved",
+        "group_id": group["group_id"] if group else None,
+        "group_name": group["name"] if group else None,
+        "group_note": group_note,
+        "member_ids": member_ids_out,          # SeatAll users -> pass to check_availability
+        "guest_ids": guest_ids,
+        "member_count": plan["member_count"],  # party size (pending members NOT included)
+        "unknown_participants": unknown,       # not on SeatAll / not this user's contacts
+        **plan,
     }
 
 
@@ -192,19 +248,21 @@ def rank_venues(
     dietary: Optional[list] = None,
     avoid: Optional[list] = None,
     budget_target: Optional[int] = None,
+    budget_tier: Optional[int] = None,
 ) -> dict:
     """Rank candidate venues 0–100 by how well they fit the group's preferences.
 
     Pass the `venues` from search_restaurants and what the group wants: `cuisines`
     (everyone's, ranked is fine), `dietary` needs (UNION across the group), things
-    to `avoid`, and a `budget_target` per person. Returns venues ordered best-first
+    to `avoid`, and a budget: `budget_tier` (1–4, from resolve_participants'
+    budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
     with a `group_match_score` and human-readable `match_reasons` for each.
     """
     wanted = {
         "cuisines": [str(c).lower() for c in (cuisines or [])],
         "dietary": [str(d).lower() for d in (dietary or [])],
         "avoid": [str(a).lower() for a in (avoid or [])],
-        "budget_target": budget_target,
+        "budget_target": budget_target or {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier),
     }
     ranked = score_and_rank(venues or [], wanted)
     return {"count": len(ranked), "ranked_venues": ranked}
