@@ -11,7 +11,8 @@ from typing import Optional
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.context import current_ids
+from app.agents.context import current_ids, current_timezones
+from app.services import clock
 from app.registry import loader as registry
 from app.services.user_db import (
     get_user_profile,
@@ -188,8 +189,9 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
     (or just the current user for a solo plan).
     """
     user_id, _ = current_ids(config)
+    _, venue_tz = current_timezones(config)
     ids = member_ids or [user_id]
-    avail = get_availability(ids)
+    avail = get_availability(ids, venue_tz=venue_tz)
     return {
         "common_free_windows": [w["label"] for w in avail.get("common_free_windows", [])],
         "connected": avail.get("connected", []),
@@ -319,6 +321,7 @@ def book_reservation(
     want to book it. `venue` is the chosen ranked venue dict.
     """
     user_id, group_id = current_ids(config)
+    _, venue_tz = current_timezones(config)
 
     # ── Deterministic gate: enforce the registry's required slots. ──
     present = {
@@ -336,13 +339,15 @@ def book_reservation(
             "message": f"Can't book yet — still need: {', '.join(missing)}.",
         }
 
-    # Date sanity: no booking in the past.
+    # Date sanity: no booking in the past. "Past" is judged on the VENUE's clock —
+    # a 7pm Chicago dinner is still bookable at 5pm Chicago even when the server
+    # (or the user, planning from another zone) has already rolled over to tomorrow.
     try:
-        if date and _date.fromisoformat(date) < _date.today():
+        if date and _date.fromisoformat(date) < clock.today_in(venue_tz):
             return {
                 "booked": False,
                 "reason": "date_in_past",
-                "message": f"{date} is in the past — pick an upcoming date.",
+                "message": f"{date} is already past in {clock.abbrev(venue_tz)} — pick an upcoming date.",
             }
     except ValueError:
         return {
@@ -376,17 +381,22 @@ def book_reservation(
     )
     res = annotated[0] if annotated else {}
     reservation = res.get("reservation", {})
+    # The time is venue-local — say so, so a user booking from another zone can't
+    # read "7:00 PM" as their own clock.
+    tz_label = clock.abbrev(venue_tz)
+    when = reservation.get("for_time") or time_of_day
     return {
         "booked": True,
         "venue_name": venue.get("name"),
         "date": date,
-        "time": reservation.get("for_time") or time_of_day,
+        "time": when,
+        "timezone": tz_label,
         "party_size": party_size,
         "status": reservation.get("status"),
         "opentable_url": reservation.get("opentable_search_url"),
         "message": (
             f"Reservation prepared for {venue.get('name')} on {date}"
-            f"{(' at ' + str(time_of_day)) if time_of_day else ''} for {party_size}. "
+            f"{(f' at {when} {tz_label}') if when else ''} for {party_size}. "
             f"{reservation.get('note', '')}"
         ),
     }

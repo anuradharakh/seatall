@@ -88,14 +88,19 @@ def _places_from_tool(name: str, result: dict) -> list | None:
     return None
 
 
-def run_agent_stream(user_id: str, group_id: str, message: str):
+def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None):
     """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
     final ('result', {...}) with the reply and venues. The checkpointer persists
-    conversation state by thread_id — no manual history handling needed."""
+    conversation state by thread_id — no manual history handling needed.
+
+    `user_timezone` is where the sender's device is right now. Injected like the
+    ids so day words resolve on the user's calendar while clock times stay on the
+    venue's; the model can't override it."""
     config = {"configurable": {
         "thread_id": group_id,       # per-conversation session id (per-chat isolation)
         "group_id": group_id,
         "user_id": user_id,
+        "user_timezone": user_timezone,
     }}
 
     places: list = []
@@ -131,10 +136,10 @@ def run_agent_stream(user_id: str, group_id: str, message: str):
     }
 
 
-def run_agent(user_id: str, group_id: str, message: str) -> dict:
+def run_agent(user_id: str, group_id: str, message: str, user_timezone: str = None) -> dict:
     """Non-streaming convenience: run the agent and return the final result dict."""
     final = {"reply": "", "places": []}
-    for event_type, payload in run_agent_stream(user_id, group_id, message):
+    for event_type, payload in run_agent_stream(user_id, group_id, message, user_timezone):
         if event_type == "result":
             final = payload
     return final

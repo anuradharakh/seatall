@@ -8,7 +8,6 @@
 
 import os
 import re
-from datetime import datetime
 from typing import Optional
 
 from langchain.chat_models import init_chat_model
@@ -16,6 +15,7 @@ from langchain_core.prompts import PromptTemplate
 
 # Reuse the canonical schema instead of redefining the models here.
 from app.schemas.chat import BookingRequest
+from app.services import clock
 
 
 # ── Prompt template ───────────────────────────────────────────────────────────
@@ -130,11 +130,22 @@ class IntentParser:
         self.structured_llm = model.with_structured_output(BookingRequest)
         self.prompt_template = PromptTemplate.from_template(PROMPT_TEMPLATE_STR)
 
-    def parse(self, user_id: str, conversation: str, profile_defaults: dict = None) -> BookingRequest:
-        """Parse a conversation into a BookingRequest (conversation fields beat defaults)."""
+    def parse(
+        self,
+        user_id: str,
+        conversation: str,
+        profile_defaults: dict = None,
+        user_tz: str = None,
+    ) -> BookingRequest:
+        """Parse a conversation into a BookingRequest (conversation fields beat defaults).
+
+        `user_tz` is the IANA zone of the person typing — "this Thursday" has to be
+        resolved against THEIR calendar, not the server's. It previously used a naive
+        datetime.now(), which silently meant "wherever this process happens to run".
+        """
         defaults_str = _format_defaults(profile_defaults or {})
         prompt = self.prompt_template.format(
-            today=datetime.now().strftime("%A, %Y-%m-%d"),
+            today=clock.describe_day(clock.normalize_tz(user_tz, clock.VENUE_TZ)),
             profile_defaults=defaults_str,
             conversation=conversation,
         )

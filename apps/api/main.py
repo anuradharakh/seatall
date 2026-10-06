@@ -160,7 +160,7 @@ def availability(user_ids: str, days_ahead: int = 7):
 def chat(req: ChatRequest):
     if USE_AGENT:
         from app.agents.runner import run_agent
-        result = run_agent(req.user_id, req.group_id, req.message)
+        result = run_agent(req.user_id, req.group_id, req.message, req.user_timezone)
         return {
             "reply": result.get("reply", ""),
             "intent": "agent",
@@ -190,6 +190,7 @@ def chat(req: ChatRequest):
         "group_id": req.group_id,
         "user_id": req.user_id,
         "message": req.message,
+        "user_timezone": req.user_timezone,
         "history": history,
         "last_places": last_places,
         "user_profile": {},
@@ -310,7 +311,9 @@ def chat_stream(req: ChatRequest):
 
         def agent_events():
             try:
-                for _etype, payload in run_agent_stream(req.user_id, req.group_id, req.message):
+                for _etype, payload in run_agent_stream(
+                    req.user_id, req.group_id, req.message, req.user_timezone
+                ):
                     yield _sse(payload)
             except Exception as e:
                 yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
@@ -336,6 +339,7 @@ def chat_stream(req: ChatRequest):
         "group_id": req.group_id,
         "user_id": req.user_id,
         "message": req.message,
+        "user_timezone": req.user_timezone,
         "history": history,
         "last_places": last_places,
         "user_profile": {},
