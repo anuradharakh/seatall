@@ -9,33 +9,17 @@ from typing import Optional
 # ── 1. Resolve group name from natural language ──────────────────────────────
 
 def resolve_group_name(user_id: str, message: str) -> dict | None:
+    """Legacy wrapper: the user's group a message clearly refers to, else None.
+
+    Delegates to resolution.resolve_group (names, aliases, recurring day, emoji-safe,
+    membership-scoped). Ambiguous/unsure matches return None here — the ReAct tool
+    surfaces those as clarification questions instead.
     """
-    Match a natural language message to an actual group.
-    Only returns groups the user belongs to.
-
-    Example: "plan dinner with my seatall team" → seatall_team group
-    """
-    message_lower = message.lower()
-
-    best_match = None
-    best_score = 0
-
-    for g in MOCK_GROUPS.values():
-        # Only groups the user belongs to
-        if user_id not in g["member_ids"]:
-            continue
-
-        name_lower = g["name"].lower()
-        name_words = name_lower.split()
-
-        # Require the FULL group name to appear (every word), so a generic word like
-        # "dinner" in "dinner this Saturday" doesn't accidentally match "Dinner Duo".
-        if all(word in message_lower for word in name_words):
-            if len(name_words) > best_score:
-                best_score = len(name_words)
-                best_match = g
-
-    return best_match
+    from app.services.resolution import resolve_group
+    r = resolve_group(user_id, message or "")
+    if r["status"] != "matched" or r.get("archived"):
+        return None
+    return MOCK_GROUPS.get(r["group"]["group_id"])
 
 
 def guest_prefs_to_profile(guest: dict) -> dict:
@@ -237,7 +221,8 @@ def get_group_availability(member_ids: list[str]) -> dict:
         busy = calendar.get("mock_busy_slots", [])
         connected = calendar.get("connected", False)
 
-        per_member[name] = {
+        per_member[uid] = {
+            "name": name,
             "connected": connected,
             "busy_slots": busy,
         }
@@ -245,7 +230,7 @@ def get_group_availability(member_ids: list[str]) -> dict:
 
     # Members without calendar connected
     not_connected = [
-        name for name, info in per_member.items()
+        info["name"] for info in per_member.values()
         if not info["connected"]
     ]
 

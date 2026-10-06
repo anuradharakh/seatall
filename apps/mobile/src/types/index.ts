@@ -16,14 +16,21 @@ export type User = {
 export type GroupMember = {
   user_id: string;
   name: string;
+  role?: "owner" | "admin" | "member";
 };
 
 export type Group = {
   group_id: string;
   name: string;
+  type?: "friends" | "recurring" | "one_off";
+  aliases?: string[];
+  recurring?: { day: string; time: string; frequency: string } | null;
+  chat_id?: string;
+  my_role?: "owner" | "admin" | "member";
   member_ids: string[];
   member_count: number;
   members: GroupMember[];
+  pending_ids?: string[];
 };
 
 export type Message = {
