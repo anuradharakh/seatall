@@ -1,13 +1,18 @@
 fastapi
-uvicorn
+uvicorn[standard]
 python-dotenv
 requests
 pydantic
+# LangGraph + LangChain
 langgraph
-langchain
-langchain-google-vertexai
 langgraph-checkpoint-sqlite
-pyyaml
-google-genai
+langchain
+langchain-core
+langchain-google-vertexai
 langsmith
+# Google
+google-genai
+google-auth
+# Utilities
+pyyaml
 tzdata
