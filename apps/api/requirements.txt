@@ -6,6 +6,8 @@ pydantic
 langgraph
 langchain
 langchain-google-vertexai
+langgraph-checkpoint-sqlite
+pyyaml
 google-genai
 langsmith
 tzdata

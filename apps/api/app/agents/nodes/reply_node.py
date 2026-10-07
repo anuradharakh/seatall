@@ -55,6 +55,21 @@ def reply_node(state: ChatState):
             f"{', '.join(mismatches)}'s usual cuisine preferences — mention this gently."
         )
 
+    # Someone in the plan isn't on SeatAll, so we planned without their tastes.
+    # Offer — once — to fold them in: either the user tells us their preferences,
+    # or we send them a quick form. Make clear this is a provisional plan.
+    unknown = state.get("unknown_participants") or []
+    offer_unknown = bool(unknown) and not state.get("asked_unknown")
+    if offer_unknown:
+        who = " and ".join(unknown)
+        parts.append(
+            f"Note: {who} {'is' if len(unknown) == 1 else 'are'} not on SeatAll, so this "
+            f"plan doesn't factor in their tastes yet. In ONE short line, tell the user "
+            f"these picks are provisional and invite them to share {who}'s preferences "
+            f"(what they like to eat, any dietary needs, budget) right here in chat so you "
+            f"can refine the picks. Do NOT promise to send a form or a link."
+        )
+
     group_context = "\n".join(parts) if parts else None
     user_name = (state.get("user_profile") or {}).get("name")
 
@@ -66,9 +81,11 @@ def reply_node(state: ChatState):
         user_name=user_name,
     )
 
-    return {
-        "reply": reply
-    }
+    out = {"reply": reply}
+    if offer_unknown:
+        # Don't make the same offer again on later turns.
+        out["asked_unknown"] = True
+    return out
 
 
 def general_reply_node(state: ChatState):

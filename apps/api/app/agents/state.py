@@ -7,6 +7,11 @@ class ChatState(TypedDict):
     user_id: str
     message: str
 
+    # IANA zone of the device that sent this message (e.g. "America/New_York").
+    # Decides what "today"/"next Thursday" mean for this user; clock times stay on
+    # the venue's zone. Empty falls back to the venue's.
+    user_timezone: str
+
     # ── Conversation memory (prior turns + last recommendation) ──
     history: List[Dict[str, Any]]
     last_places: List[Dict[str, Any]]
@@ -24,6 +29,18 @@ class ChatState(TypedDict):
     # ── Clarification dialog ──
     needs_clarification: bool
     missing_slots: List[str]
+
+    # Whether we've already asked who's joining (party > 1). Asked once, then we
+    # stop pestering and plan with whatever we know.
+    asked_participants: bool
+
+    # Names in the plan that aren't on SeatAll (so we have no preferences for them).
+    # We still plan with who we know and, once, offer to add their prefs / invite them.
+    unknown_participants: List[str]
+
+    # Whether we've already offered to add/invite the unknown participants, so the
+    # offer is made once instead of on every follow-up turn.
+    asked_unknown: bool
 
     # Signature of the last plan we searched, so follow-ups about the same plan
     # stay conversational instead of re-triggering a search.

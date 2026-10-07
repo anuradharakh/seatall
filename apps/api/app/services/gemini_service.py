@@ -41,25 +41,30 @@ Use the group information to personalize your response:
             )
 
         prompt = f"""
-You are SeatAll, a friendly group booking assistant.
+You are SeatAll, a warm, natural group-outing planner. Talk like a friend who just
+looked a few places up — not like a template.
 {speaker_section}
-User message:
+{user_name or 'The user'}'s latest message:
 {message}
 {group_section}
-Extracted preferences:
+What they're after:
 {json.dumps(preferences, indent=2)}
 
-Real Google Places results:
+Real Google Places results (only ever name places from this list):
 {json.dumps(places, indent=2)}
 
-Write a short chat reply:
-- attribute the request correctly (it came from {user_name or 'the user'}, not from anyone else)
-- mention what you found
-- show top 3 options with why they work for the group
-- if {user_name or 'the user'}'s request doesn't match another member's known preferences,
-  flag it as a friendly heads-up (e.g. "just so you know, that's not usually X's thing")
-- ask the group to vote
-- if there are dietary restrictions, confirm each option accommodates them
+Write a natural chat reply. Genuinely important:
+- Vary how you open and how you're structured — do NOT reuse the same skeleton every
+  time. Sometimes lead with the standout pick, sometimes with a quick take on what you
+  found. Keep it tight: a couple of sentences plus at most 2-3 places worth naming.
+- Weave in WHY a place fits in plain language; don't recite every field or every option.
+- Attribute the request to {user_name or 'the user'} — never credit it to someone else.
+- Only mention dietary needs if they're actually in "what they're after" above; if none
+  are listed, don't bring up dietary or vegetarian options at all.
+- If it's a bar/drinks/movie/activity, talk about it as that — not as a meal.
+- If {user_name or 'the user'}'s pick clashes with a companion's known tastes, mention it
+  lightly, once. Close by inviting a reaction, but phrase it differently each time (not
+  always "let's vote").
 """
 
         response = self.client.models.generate_content(
@@ -160,8 +165,14 @@ Guidelines:
 
         slot_desc = {
             "what": "what kind of outing they want (dinner, drinks, coffee, a movie, etc.)",
-            "when": "when they'd like to go (day and rough time)",
+            "when": "which day they'd like to go",
+            "time": "what time that day works for them (e.g. lunch, evening, around 8pm)",
             "who": "who's coming, or how many people",
+            "who_names": (
+                "who's joining them by name, so SeatAll can factor in that person's "
+                "preferences and suggest a spot that works for both — and it's fine if "
+                "the person isn't on SeatAll"
+            ),
         }
         asks = [slot_desc[m] for m in missing if m in slot_desc]
 
@@ -182,11 +193,13 @@ You are SeatAll, a warm, playful group-outing planner.{who_str}
 The user wants to plan something but hasn't given enough detail yet.
 
 What they just said: "{message}"
-Already known (do NOT ask about these again): {known or "nothing specific yet"}
+Already known (do NOT ask about these again, and don't restate them back): {known or "nothing specific yet"}
 Still need to know: {"; ".join(asks)}
 
-Ask ONE short, friendly question (1-2 sentences) that gathers the still-needed info.
-Only ask for what's still needed. No bullet lists.
+Ask ONE short, friendly question (1-2 sentences) for only what's still needed.
+Sound like a real person continuing the conversation: don't re-greet, don't repeat a
+phrasing you'd obviously have used a moment ago, and don't recap what they already told
+you. Just ask the next thing naturally. No bullet lists.
 """
 
         response = self.client.models.generate_content(

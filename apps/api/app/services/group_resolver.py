@@ -9,33 +9,72 @@ from typing import Optional
 # ── 1. Resolve group name from natural language ──────────────────────────────
 
 def resolve_group_name(user_id: str, message: str) -> dict | None:
+    """Legacy wrapper: the user's group a message clearly refers to, else None.
+
+    Delegates to resolution.resolve_group (names, aliases, recurring day, emoji-safe,
+    membership-scoped). Ambiguous/unsure matches return None here — the ReAct tool
+    surfaces those as clarification questions instead.
     """
-    Match a natural language message to an actual group.
-    Only returns groups the user belongs to.
+    from app.services.resolution import resolve_group
+    r = resolve_group(user_id, message or "")
+    if r["status"] != "matched" or r.get("archived"):
+        return None
+    return MOCK_GROUPS.get(r["group"]["group_id"])
 
-    Example: "plan dinner with my seatall team" → seatall_team group
-    """
-    message_lower = message.lower()
 
-    best_match = None
-    best_score = 0
+def guest_prefs_to_profile(guest: dict) -> dict:
+    """Turn a stored guest-preferences record into a profile-like dict the
+    aggregator understands."""
+    return {
+        "name": guest.get("name"),
+        "preferences": {
+            "cuisines": guest.get("cuisines") or [],
+            "dietary": guest.get("dietary") or [],
+            "avoid": guest.get("avoid") or [],
+            "budget_per_person": guest.get("budget_per_person"),
+            "vibe": [],
+        },
+    }
 
-    for g in MOCK_GROUPS.values():
-        # Only groups the user belongs to
-        if user_id not in g["member_ids"]:
-            continue
 
-        name_lower = g["name"].lower()
-        name_words = name_lower.split()
+def build_group_info_with_guests(
+    user_id: str,
+    member_ids: list[str],
+    guest_profiles: list[dict],
+    group_name: str = None,
+    group_id: str = "ad_hoc",
+) -> dict:
+    """Build the group_info block for a plan that mixes SeatAll members with
+    off-SeatAll guests (people the user described in chat). member_ids are the
+    SeatAll users; guest_profiles are profile-like dicts for everyone else.
+    Availability covers only the SeatAll members (guests have no calendar)."""
+    prefs = aggregate_group_preferences(member_ids, extra_profiles=guest_profiles)
+    availability = get_group_availability(member_ids)
 
-        # Require the FULL group name to appear (every word), so a generic word like
-        # "dinner" in "dinner this Saturday" doesn't accidentally match "Dinner Duo".
-        if all(word in message_lower for word in name_words):
-            if len(name_words) > best_score:
-                best_score = len(name_words)
-                best_match = g
+    others = [MOCK_USERS.get(m, {}).get("name", m) for m in member_ids if m != user_id]
+    guest_names = [g["name"] for g in guest_profiles]
+    all_others = [n for n in (others + guest_names) if n]
 
-    return best_match
+    if not group_name:
+        group_name = (
+            " & ".join(all_others) if len(all_others) <= 2
+            else f"{all_others[0]} + {len(all_others) - 1} others"
+        )
+
+    summary = format_group_summary(
+        {"name": group_name, "member_ids": member_ids}, prefs, availability
+    )
+
+    return {
+        "resolved": True,
+        "group_id": group_id,
+        "group_name": group_name,
+        "member_ids": member_ids,
+        "member_count": prefs["member_count"],
+        "preferences": prefs,
+        "availability": availability,
+        "summary": summary,
+    }
 
 
 def get_user_groups(user_id: str) -> list[dict]:
@@ -53,9 +92,12 @@ def get_user_groups(user_id: str) -> list[dict]:
 
 # ── 2. Aggregate group member preferences ────────────────────────────────────
 
-def aggregate_group_preferences(member_ids: list[str]) -> dict:
+def aggregate_group_preferences(member_ids: list[str], extra_profiles: list[dict] = None) -> dict:
     """
     Collect all members' preferences and find common ground + conflicts.
+
+    extra_profiles: profile-like dicts for people not in MOCK_USERS (e.g. off-SeatAll
+    guests the user described in chat). Each is {"user_id"?, "name", "preferences": {...}}.
 
     Returns:
         {
@@ -66,6 +108,7 @@ def aggregate_group_preferences(member_ids: list[str]) -> dict:
         }
     """
     profiles = [MOCK_USERS[uid] for uid in member_ids if uid in MOCK_USERS]
+    profiles = profiles + list(extra_profiles or [])
     if not profiles:
         return {"error": "No valid profiles found."}
 
@@ -121,7 +164,10 @@ def aggregate_group_preferences(member_ids: list[str]) -> dict:
     # ── Build result ──
     result = {
         "member_count": len(profiles),
-        "members": [{"user_id": p["user_id"], "name": p["name"]} for p in profiles],
+        "members": [
+            {"user_id": p.get("user_id", f"guest:{p['name']}"), "name": p["name"]}
+            for p in profiles
+        ],
         "common_ground": {
             "cuisines": common_cuisines,
             "all_cuisines_ranked": [c for c, _ in cuisine_counts.most_common()],
@@ -175,7 +221,8 @@ def get_group_availability(member_ids: list[str]) -> dict:
         busy = calendar.get("mock_busy_slots", [])
         connected = calendar.get("connected", False)
 
-        per_member[name] = {
+        per_member[uid] = {
+            "name": name,
             "connected": connected,
             "busy_slots": busy,
         }
@@ -183,7 +230,7 @@ def get_group_availability(member_ids: list[str]) -> dict:
 
     # Members without calendar connected
     not_connected = [
-        name for name, info in per_member.items()
+        info["name"] for info in per_member.values()
         if not info["connected"]
     ]
 

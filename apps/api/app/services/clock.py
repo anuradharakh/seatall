@@ -1,0 +1,84 @@
+# app/services/clock.py
+# The app's single answer to "what time is it, and for whom".
+#
+# SeatAll deals with two clocks at once and they are NOT interchangeable:
+#
+#   VENUE clock  — where the outing happens. A user who says "7pm" means 7pm at
+#                  the restaurant; they'll be sitting in it. Clock times, opening
+#                  hours and the day boundaries for free/busy all live here.
+#   USER clock   — where the person's phone is right now. Relative day words
+#                  ("today", "tomorrow", "next Thursday") and "is this date in
+#                  the past?" live here. Someone planning a Chicago dinner from
+#                  Florida has a different calendar date than the venue does.
+#
+# Everything is stored/compared in UTC; these helpers only decide how a moment is
+# *read* and *displayed*. Nothing in here calls datetime.now() without a zone —
+# the server's own clock is never the right answer, since it depends on where the
+# process happens to be deployed.
+
+from datetime import date, datetime
+from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+# The pilot books in Chicago only. When other cities land, this becomes a lookup
+# on the plan's city (Google Places exposes utcOffsetMinutes, but an offset can't
+# do DST arithmetic for a future date — keep resolving to IANA names like this).
+VENUE_TZ = "America/Chicago"
+
+
+@lru_cache(maxsize=64)
+def zone(tz_name: str) -> ZoneInfo:
+    """ZoneInfo for an already-validated IANA name."""
+    return ZoneInfo(tz_name)
+
+
+def normalize_tz(tz_name, fallback: str = VENUE_TZ) -> str:
+    """Return a usable IANA timezone name, falling back when it isn't one.
+
+    `tz_name` arrives from the client, so it is untrusted: anything unknown,
+    empty, or path-like is discarded rather than raising mid-conversation.
+    """
+    if not tz_name or not isinstance(tz_name, str):
+        return fallback
+    candidate = tz_name.strip()
+    # ZoneInfo keys are relative names like "America/Chicago" — reject anything
+    # that looks like a filesystem path before it reaches the tzdata lookup.
+    if not candidate or candidate.startswith("/") or ".." in candidate:
+        return fallback
+    try:
+        zone(candidate)
+        return candidate
+    except (ZoneInfoNotFoundError, ValueError):
+        return fallback
+
+
+def now_in(tz_name: str) -> datetime:
+    """The current moment, read on `tz_name`'s clock."""
+    return datetime.now(tz=zone(normalize_tz(tz_name)))
+
+
+def today_in(tz_name: str) -> date:
+    """Today's calendar date on `tz_name`'s clock."""
+    return now_in(tz_name).date()
+
+
+def describe_day(tz_name: str) -> str:
+    """Human/LLM-readable current day, e.g. "Monday, 2026-09-28"."""
+    return now_in(tz_name).strftime("%A, %Y-%m-%d")
+
+
+def abbrev(tz_name: str, at: datetime | None = None) -> str:
+    """Short zone name for display, e.g. "CDT". DST-correct, so it needs the
+    moment being displayed — not just the zone."""
+    tz = zone(normalize_tz(tz_name))
+    moment = at.astimezone(tz) if at else datetime.now(tz=tz)
+    return moment.strftime("%Z")
+
+
+def same_calendar_day(tz_a: str, tz_b: str) -> bool:
+    """Whether two zones currently agree on what day it is.
+
+    When they disagree, a bare "tomorrow" is genuinely ambiguous and the agent
+    should confirm an explicit date instead of guessing.
+    """
+    return today_in(tz_a) == today_in(tz_b)

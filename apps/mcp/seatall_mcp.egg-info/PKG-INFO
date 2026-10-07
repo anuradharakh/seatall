@@ -1,0 +1,16 @@
+Metadata-Version: 2.4
+Name: seatall-mcp
+Version: 0.3.1
+Summary: Standalone SeatAll MCP server with seeded API users and demo OAuth login
+Requires-Python: >=3.11
+Requires-Dist: mcp[cli]<3,>=2.0
+Requires-Dist: pydantic<3,>=2.10
+Requires-Dist: pydantic-settings<3,>=2.7
+Requires-Dist: PyJWT[crypto]<3,>=2.10
+Requires-Dist: email-validator<3,>=2.2
+Requires-Dist: starlette<1,>=0.46
+Requires-Dist: uvicorn[standard]<1,>=0.34
+Requires-Dist: python-dotenv<2,>=1.0
+Provides-Extra: dev
+Requires-Dist: pytest<10,>=8.3; extra == "dev"
+Requires-Dist: ruff<1,>=0.9; extra == "dev"

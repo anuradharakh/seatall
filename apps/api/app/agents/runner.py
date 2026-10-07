@@ -1,0 +1,145 @@
+# app/agents/runner.py
+# Drives the ReAct orchestrator for the HTTP layer and translates its live tool
+# activity into the same {step}/{result} shape the frontend already consumes. Each
+# tool the agent calls becomes a real "thinking" step (not hand-authored filler),
+# and the venue cards are pulled from the search/rank tool outputs.
+
+import json
+
+from app.agents.orchestrator import agent
+from app.data.mock_users import USERS
+from app.services.resolution import group_for_chat
+
+
+def _tag_sender(user_id: str, chat_id: str, message: str) -> str:
+    """In a shared group chat, prefix each message with its sender so the agent knows
+    WHO said "I'm vegan this week". Private chats are left untouched."""
+    if not group_for_chat(chat_id):
+        return message
+    u = USERS.get(user_id) or {}
+    label = u.get("name", user_id) + (f" {u['last_name'][0]}." if u.get("last_name") else "")
+    return f"[{label} · {user_id}] {message}"
+
+
+def _msg_text(msg) -> str:
+    """Extract plain text from a message whose content may be a string or a list
+    of Gemini content parts."""
+    c = getattr(msg, "content", "")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "".join(
+            p.get("text", "") for p in c
+            if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return str(c or "")
+
+
+def _parse_tool_result(msg):
+    """A ToolMessage's content is the JSON-serialized dict the tool returned."""
+    raw = getattr(msg, "content", None)
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+
+
+def _step_for_tool(name: str, result: dict) -> str | None:
+    """Human-readable step from a tool result (mirrors the old per-node steps)."""
+    if name == "resolve_participants":
+        if result.get("resolved"):
+            return f"Resolved {result.get('group_name')} ({result.get('member_count')} members)"
+        return None  # solo — no signal, stay quiet
+    if name == "check_availability":
+        nc = result.get("not_connected") or []
+        if nc:
+            return f"Checked calendars ({len(nc)} without one connected)"
+        return "Checked everyone's calendars"
+    if name == "search_restaurants":
+        n = result.get("count", 0)
+        return f"Found {n} venue{'' if n == 1 else 's'}" if n else None
+    if name == "rank_venues":
+        n = result.get("count", 0)
+        return f"Ranked {n} option{'' if n == 1 else 's'} by group fit" if n else None
+    if name == "check_table_availability":
+        status = result.get("status")
+        venue = result.get("venue_name") or "the venue"
+        labels = {
+            "available": f"{venue} has a table",
+            "slot_full": f"{venue} is full — finding other times",
+            "party_over_max": f"{venue} is too small for the group",
+            "closed": f"{venue} is closed that day",
+            "timeout": f"Couldn't reach {venue}'s booking system",
+        }
+        return labels.get(status, "Checked table availability")
+    if name == "book_reservation":
+        return "Preparing your booking" if result.get("booked") else "Checking booking details"
+    return None
+
+
+def _places_from_tool(name: str, result: dict) -> list | None:
+    """Venue cards for the UI: prefer ranked venues, fall back to raw search."""
+    if name == "rank_venues":
+        return result.get("ranked_venues")
+    if name == "search_restaurants":
+        return result.get("venues")
+    return None
+
+
+def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None):
+    """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
+    final ('result', {...}) with the reply and venues. The checkpointer persists
+    conversation state by thread_id — no manual history handling needed.
+
+    `user_timezone` is where the sender's device is right now. Injected like the
+    ids so day words resolve on the user's calendar while clock times stay on the
+    venue's; the model can't override it."""
+    config = {"configurable": {
+        "thread_id": group_id,       # per-conversation session id (per-chat isolation)
+        "group_id": group_id,
+        "user_id": user_id,
+        "user_timezone": user_timezone,
+    }}
+
+    places: list = []
+    reply = ""
+
+    for chunk in agent.stream(
+        {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message)}]},
+        config=config,
+        stream_mode="updates",
+    ):
+        for node, update in chunk.items():
+            for msg in (update or {}).get("messages", []) or []:
+                kind = msg.__class__.__name__
+                if kind == "ToolMessage":
+                    result = _parse_tool_result(msg)
+                    step = _step_for_tool(getattr(msg, "name", ""), result)
+                    if step:
+                        yield "step", {"type": "step", "text": step}
+                    got = _places_from_tool(getattr(msg, "name", ""), result)
+                    if got:
+                        places = got
+                elif kind == "AIMessage":
+                    # The final assistant turn has text and no pending tool calls.
+                    if not getattr(msg, "tool_calls", None):
+                        text = _msg_text(msg)
+                        if text.strip():
+                            reply = text
+
+    yield "result", {
+        "type": "result",
+        "reply": reply,
+        "places": places,
+    }
+
+
+def run_agent(user_id: str, group_id: str, message: str, user_timezone: str = None) -> dict:
+    """Non-streaming convenience: run the agent and return the final result dict."""
+    final = {"reply": "", "places": []}
+    for event_type, payload in run_agent_stream(user_id, group_id, message, user_timezone):
+        if event_type == "result":
+            final = payload
+    return final
