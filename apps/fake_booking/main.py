@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.errors import BookingError
 from app.schemas import (
     AvailabilityResponse,
+    GooglePlaceRegistration,
     HoldCreate,
     HoldResponse,
     ReservationCreate,
@@ -26,10 +27,11 @@ store = BookingStore(
 
 app = FastAPI(
     title="SeatAll Demo Booking Provider",
-    version="0.1.0",
+    version="0.2.0",
     description=(
-        "A standalone, in-memory reservation provider for demonstrating "
-        "availability, expiring holds, confirmations, and cancellations."
+        "Register Google Places results to simulate availability, expiring holds, "
+        "confirmations, and cancellations. All bookings are demos; "
+        "no reservation is made with a restaurant."
     ),
 )
 
@@ -54,8 +56,9 @@ async def booking_error_handler(_, exc: BookingError):
 def root():
     return {
         "service": "SeatAll Demo Booking Provider",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "storage": "in-memory pandas DataFrames",
+        "booking_mode": "demo",
         "docs": "/docs",
     }
 
@@ -68,6 +71,22 @@ def health():
 @app.get("/v1/venues", response_model=list[Venue])
 def list_venues():
     return store.list_venues()
+
+
+@app.post("/v1/demo/venues", response_model=Venue)
+def register_google_place(request: GooglePlaceRegistration):
+    """Register a normalized Google Places result, or return its existing venue.
+
+    This demo endpoint trusts the supplied metadata; it does not call Google.
+    Repeated registration never resets slots, holds, or reservations.
+    """
+    return store.register_google_place(
+        place_id=request.place_id,
+        name=request.name,
+        address=request.address,
+        venue_timezone=request.timezone,
+        price_level=request.price_level,
+    )
 
 
 @app.get("/v1/venues/by-google-place/{google_place_id}", response_model=Venue)
@@ -133,6 +152,7 @@ def confirm_reservation(
         guest_phone=request.guest.phone,
         special_requests=request.special_requests,
         idempotency_key=idempotency_key,
+        accept_cancellation_policy=request.accept_cancellation_policy,
     )
 
 
@@ -168,7 +188,12 @@ def debug_state():
 
 @app.post("/v1/debug/reset", response_model=StateSummary)
 def debug_reset():
-    """Development-only reset to the original venues and slot inventory."""
+    """Development-only reset: remove all registered venues and booking state."""
     store.reset()
     return store.state_summary()
 
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8090)

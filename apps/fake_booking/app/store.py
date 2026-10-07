@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from threading import RLock
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -12,6 +12,21 @@ from app.errors import BookingError
 
 
 CHICAGO = ZoneInfo("America/Chicago")
+
+# Google Places priceLevel names, indexed by their numeric tier.
+PRICE_LEVELS = [
+    "PRICE_LEVEL_FREE",
+    "PRICE_LEVEL_INEXPENSIVE",
+    "PRICE_LEVEL_MODERATE",
+    "PRICE_LEVEL_EXPENSIVE",
+    "PRICE_LEVEL_VERY_EXPENSIVE",
+]
+CANCELLATION_POLICY_PRICE_LEVELS = {
+    "PRICE_LEVEL_EXPENSIVE",
+    "PRICE_LEVEL_VERY_EXPENSIVE",
+}
+CANCELLATION_FEE_CENTS = 2000
+FREE_CANCELLATION_HOURS = 24
 
 
 VENUE_COLUMNS = [
@@ -23,6 +38,9 @@ VENUE_COLUMNS = [
     "min_party_size",
     "max_party_size",
     "booking_enabled",
+    "price_level",
+    "cancellation_fee_cents",
+    "free_cancellation_hours",
 ]
 
 SLOT_COLUMNS = [
@@ -69,62 +87,29 @@ RESERVATION_COLUMNS = [
     "status",
     "created_at",
     "cancelled_at",
+    "cancellation_fee_cents",
+    "free_cancellation_hours",
+    "free_cancellation_until",
+    "cancellation_fee_charged_cents",
 ]
 
 
-def _seed_venues() -> list[dict]:
-    return [
-        {
-            "venue_id": "venue_hearth_vine",
-            "google_place_id": "demo_google_hearth_vine",
-            "name": "The Hearth & Vine",
-            "address": "1847 W Augusta Blvd, Chicago, IL",
-            "timezone": "America/Chicago",
-            "min_party_size": 1,
-            "max_party_size": 8,
-            "booking_enabled": True,
-        },
-        {
-            "venue_id": "venue_mizu_house",
-            "google_place_id": "demo_google_mizu_house",
-            "name": "Mizu House",
-            "address": "945 N Ashland Ave, Chicago, IL",
-            "timezone": "America/Chicago",
-            "min_party_size": 1,
-            "max_party_size": 10,
-            "booking_enabled": True,
-        },
-        {
-            "venue_id": "venue_copper_olive",
-            "google_place_id": "demo_google_copper_olive",
-            "name": "Copper & Olive",
-            "address": "712 W Randolph St, Chicago, IL",
-            "timezone": "America/Chicago",
-            "min_party_size": 2,
-            "max_party_size": 8,
-            "booking_enabled": True,
-        },
-        {
-            "venue_id": "venue_saffron_table",
-            "google_place_id": "demo_google_saffron_table",
-            "name": "Saffron Table",
-            "address": "1532 N Milwaukee Ave, Chicago, IL",
-            "timezone": "America/Chicago",
-            "min_party_size": 1,
-            "max_party_size": 12,
-            "booking_enabled": True,
-        },
-        {
-            "venue_id": "venue_luna_roja",
-            "google_place_id": "demo_google_luna_roja",
-            "name": "Luna Roja",
-            "address": "2214 W North Ave, Chicago, IL",
-            "timezone": "America/Chicago",
-            "min_party_size": 1,
-            "max_party_size": 8,
-            "booking_enabled": True,
-        },
-    ]
+def normalize_price_level(value: str | int | None) -> str | None:
+    """Map a Places priceLevel (enum name or 0-4) to its enum name."""
+    if value is None or value == "PRICE_LEVEL_UNSPECIFIED":
+        return None
+    if isinstance(value, int):
+        return PRICE_LEVELS[value] if 0 <= value < len(PRICE_LEVELS) else None
+    return value
+
+
+def cancellation_policy_fields(price_level: str | None) -> dict:
+    if price_level in CANCELLATION_POLICY_PRICE_LEVELS:
+        return {
+            "cancellation_fee_cents": CANCELLATION_FEE_CENTS,
+            "free_cancellation_hours": FREE_CANCELLATION_HOURS,
+        }
+    return {"cancellation_fee_cents": None, "free_cancellation_hours": None}
 
 
 class BookingStore:
@@ -136,6 +121,8 @@ class BookingStore:
         seed_days: int = 14,
         now_fn: Callable[[], datetime] | None = None,
     ):
+        if seed_days < 1:
+            raise ValueError("seed_days must be at least 1")
         self.hold_minutes = hold_minutes
         self.seed_days = seed_days
         self._now_fn = now_fn
@@ -150,43 +137,92 @@ class BookingStore:
 
     def reset(self) -> None:
         with self._lock:
-            venues = _seed_venues()
-            self.venues_df = pd.DataFrame(venues, columns=VENUE_COLUMNS)
-            self.slots_df = pd.DataFrame(
-                self._seed_slots(venues), columns=SLOT_COLUMNS
-            )
+            self.venues_df = pd.DataFrame(columns=VENUE_COLUMNS)
+            self.slots_df = pd.DataFrame(columns=SLOT_COLUMNS)
             self.holds_df = pd.DataFrame(columns=HOLD_COLUMNS)
             self.reservations_df = pd.DataFrame(columns=RESERVATION_COLUMNS)
 
-    def _seed_slots(self, venues: list[dict]) -> list[dict]:
+    def register_google_place(
+        self, *, place_id: str, name: str, address: str,
+        venue_timezone: str = "America/Chicago",
+        price_level: str | int | None = None,
+    ) -> dict:
+        """Create demo inventory once per Place ID, preserving all booking state.
+
+        A repeat registration only backfills a price level that was unknown;
+        a known price level (and so the cancellation policy) never changes.
+        """
+        price_level = normalize_price_level(price_level)
+        with self._lock:
+            matches = self.venues_df.index[
+                self.venues_df["google_place_id"] == place_id
+            ].tolist()
+            if matches:
+                index = matches[0]
+                existing = self._one(self.venues_df.loc[[index]])
+                if existing["price_level"] is None and price_level is not None:
+                    fields = {
+                        "price_level": price_level,
+                        **cancellation_policy_fields(price_level),
+                    }
+                    for column, value in fields.items():
+                        self.venues_df.at[index, column] = value
+                    existing = self._one(self.venues_df.loc[[index]])
+                return self._venue_record(existing)
+
+            venue = {
+                "venue_id": f"venue_{uuid5(NAMESPACE_URL, 'google-place:' + place_id).hex}",
+                "google_place_id": place_id,
+                "name": name,
+                "address": address,
+                "timezone": venue_timezone,
+                "min_party_size": 1,
+                "max_party_size": 8,
+                "booking_enabled": True,
+                "price_level": price_level,
+                **cancellation_policy_fields(price_level),
+            }
+            slots = pd.DataFrame(self._seed_slots(venue), columns=SLOT_COLUMNS)
+            venues = pd.DataFrame([venue], columns=VENUE_COLUMNS)
+            self.venues_df = (
+                venues if self.venues_df.empty
+                else pd.concat([self.venues_df, venues], ignore_index=True)
+            )
+            self.slots_df = (
+                slots if self.slots_df.empty
+                else pd.concat([self.slots_df, slots], ignore_index=True)
+            )
+            return self._venue_record(venue)
+
+    def _seed_slots(self, venue: dict) -> list[dict]:
         records = []
-        first_day = self._now().date()
+        venue_tz = ZoneInfo(venue["timezone"])
+        first_day = self._now().astimezone(venue_tz).date()
         service_times = [time(17, 0), time(18, 30), time(20, 0), time(21, 30)]
         seating_types = ["standard", "standard", "counter", "bar"]
 
         for day_offset in range(self.seed_days):
             service_date = first_day + timedelta(days=day_offset)
-            for venue_index, venue in enumerate(venues):
-                for time_index, service_time in enumerate(service_times):
-                    starts_at = datetime.combine(
-                        service_date, service_time, tzinfo=CHICAGO
-                    )
-                    capacity = 12 + ((venue_index + time_index) % 3) * 4
-                    records.append(
-                        {
-                            "slot_id": (
-                                f"slot_{venue['venue_id'].removeprefix('venue_')}_"
-                                f"{service_date:%Y%m%d}_{service_time:%H%M}"
-                            ),
-                            "venue_id": venue["venue_id"],
-                            "starts_at": starts_at,
-                            "ends_at": starts_at + timedelta(minutes=90),
-                            "seating_type": seating_types[time_index],
-                            "total_capacity": capacity,
-                            "remaining_capacity": capacity,
-                            "status": "open",
-                        }
-                    )
+            for time_index, service_time in enumerate(service_times):
+                starts_at = datetime.combine(
+                    service_date, service_time, tzinfo=venue_tz
+                ).astimezone(timezone.utc)
+                capacity = 12 + (time_index % 3) * 4
+                records.append(
+                    {
+                        "slot_id": (
+                            f"slot_{venue['venue_id'].removeprefix('venue_')}_"
+                            f"{service_date:%Y%m%d}_{service_time:%H%M}"
+                        ),
+                        "venue_id": venue["venue_id"],
+                        "starts_at": starts_at,
+                        "ends_at": starts_at + timedelta(minutes=90),
+                        "seating_type": seating_types[time_index],
+                        "total_capacity": capacity,
+                        "remaining_capacity": capacity,
+                        "status": "open",
+                    }
+                )
         return records
 
     @staticmethod
@@ -205,6 +241,27 @@ class BookingStore:
     def _one(frame: pd.DataFrame) -> dict | None:
         records = BookingStore._records(frame.head(1))
         return records[0] if records else None
+
+    @staticmethod
+    def _policy(record: dict) -> dict | None:
+        fee = record.get("cancellation_fee_cents")
+        if fee is None:
+            return None
+        return {
+            "fee_cents": int(fee),
+            "currency": "USD",
+            "free_cancellation_hours": int(record["free_cancellation_hours"]),
+        }
+
+    @staticmethod
+    def _venue_record(record: dict) -> dict:
+        """Return the public venue shape with the cancellation policy nested."""
+        public = {
+            key: value for key, value in record.items()
+            if key not in ("cancellation_fee_cents", "free_cancellation_hours")
+        }
+        public["cancellation_policy"] = BookingStore._policy(record)
+        return public
 
     def _venue_locked(self, venue_id: str) -> dict:
         venue = self._one(self.venues_df[self.venues_df["venue_id"] == venue_id])
@@ -246,11 +303,14 @@ class BookingStore:
 
     def list_venues(self) -> list[dict]:
         with self._lock:
-            return self._records(self.venues_df.sort_values("name"))
+            return [
+                self._venue_record(venue)
+                for venue in self._records(self.venues_df.sort_values("name"))
+            ]
 
     def get_venue(self, venue_id: str) -> dict:
         with self._lock:
-            return self._venue_locked(venue_id)
+            return self._venue_record(self._venue_locked(venue_id))
 
     def find_venue_by_google_place_id(self, google_place_id: str) -> dict:
         with self._lock:
@@ -265,7 +325,7 @@ class BookingStore:
                     "venue_not_bookable",
                     "No demo booking venue is mapped to that Google Place ID.",
                 )
-            return venue
+            return self._venue_record(venue)
 
     def availability(
         self, venue_id: str, requested_date: date, party_size: int
@@ -292,7 +352,11 @@ class BookingStore:
 
             mask = (
                 (self.slots_df["venue_id"] == venue_id)
-                & (self.slots_df["starts_at"].dt.date == requested_date)
+                & (
+                    self.slots_df["starts_at"].dt.tz_convert(venue["timezone"]).dt.date
+                    == requested_date
+                )
+                & (self.slots_df["starts_at"] > self._now())
                 & (self.slots_df["status"] == "open")
                 & (self.slots_df["remaining_capacity"] >= party_size)
             )
@@ -307,7 +371,7 @@ class BookingStore:
                 ],
             ].sort_values("starts_at")
             return {
-                "venue": venue,
+                "venue": self._venue_record(venue),
                 "date": requested_date,
                 "party_size": party_size,
                 "slots": self._records(slots),
@@ -441,6 +505,7 @@ class BookingStore:
         guest_phone: str | None,
         special_requests: str | None,
         idempotency_key: str,
+        accept_cancellation_policy: bool = False,
     ) -> dict:
         with self._lock:
             existing = self._one(
@@ -491,6 +556,23 @@ class BookingStore:
 
             _, slot = self._slot_locked(hold["slot_id"])
             venue = self._venue_locked(hold["venue_id"])
+            policy = self._policy(venue)
+            if policy and not accept_cancellation_policy:
+                raise BookingError(
+                    409,
+                    "cancellation_policy_not_accepted",
+                    (
+                        f"This venue charges ${policy['fee_cents'] / 100:.2f} for "
+                        f"cancellations within {policy['free_cancellation_hours']} "
+                        "hours of the reservation. Set accept_cancellation_policy "
+                        "to true to confirm."
+                    ),
+                )
+            free_cancellation_until = (
+                slot["starts_at"]
+                - timedelta(hours=policy["free_cancellation_hours"])
+                if policy else None
+            )
             now = self._now()
             record = {
                 "reservation_id": f"res_{uuid4().hex[:12]}",
@@ -512,6 +594,10 @@ class BookingStore:
                 "status": "confirmed",
                 "created_at": now,
                 "cancelled_at": None,
+                "cancellation_fee_cents": venue["cancellation_fee_cents"],
+                "free_cancellation_hours": venue["free_cancellation_hours"],
+                "free_cancellation_until": free_cancellation_until,
+                "cancellation_fee_charged_cents": 0,
             }
             self.reservations_df = pd.concat(
                 [self.reservations_df, pd.DataFrame([record])], ignore_index=True
@@ -542,6 +628,11 @@ class BookingStore:
             "status": record["status"],
             "created_at": record["created_at"],
             "cancelled_at": record.get("cancelled_at"),
+            "cancellation_policy": BookingStore._policy(record),
+            "free_cancellation_until": record.get("free_cancellation_until"),
+            "cancellation_fee_charged_cents": int(
+                record.get("cancellation_fee_charged_cents") or 0
+            ),
         }
 
     def get_reservation(self, reservation_id: str) -> dict:
@@ -581,13 +672,20 @@ class BookingStore:
                 )
 
             index = matches[0]
-            reservation = self.reservations_df.loc[index]
+            reservation = self._one(self.reservations_df.loc[[index]])
             if reservation["status"] == "confirmed":
+                now = self._now()
+                deadline = reservation.get("free_cancellation_until")
+                fee = reservation.get("cancellation_fee_cents")
+                charged = int(fee) if fee is not None and now >= deadline else 0
                 self._restore_capacity_locked(
                     reservation["slot_id"], int(reservation["party_size"])
                 )
                 self.reservations_df.at[index, "status"] = "cancelled"
-                self.reservations_df.at[index, "cancelled_at"] = self._now()
+                self.reservations_df.at[index, "cancelled_at"] = now
+                self.reservations_df.at[
+                    index, "cancellation_fee_charged_cents"
+                ] = charged
             return self._reservation_record(
                 self._one(self.reservations_df.loc[[index]])
             )
