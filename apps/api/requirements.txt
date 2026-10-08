@@ -10,6 +10,13 @@ langchain
 langchain-core
 langchain-google-vertexai
 langsmith
+# Database (Postgres: local Docker + Cloud SQL)
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.1
+psycopg-pool>=3.2
+pgvector>=0.3
+langgraph-checkpoint-postgres
 # Google
 google-genai
 google-auth

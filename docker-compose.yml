@@ -1,0 +1,35 @@
+# Local development database for SeatAll.
+# Same engine as prod (Cloud SQL for PostgreSQL 16) plus pgvector for long-term memory.
+#
+#   docker compose up -d        # start
+#   docker compose ps           # check it is healthy
+#   docker compose down         # stop (data is kept in the named volume)
+#   docker compose down -v      # stop AND delete all local data
+#
+# Databases created on first start:
+#   seatall       — the app's local database
+#   seatall_test  — used by the test suite only (tests may wipe it)
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: seatall-postgres
+    environment:
+      POSTGRES_USER: seatall
+      POSTGRES_PASSWORD: seatall     # local only; prod uses Secret Manager
+      POSTGRES_DB: seatall
+      TZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      - seatall_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U seatall -d seatall"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  seatall_pgdata:
