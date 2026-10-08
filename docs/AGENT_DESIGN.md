@@ -2,6 +2,8 @@
 
 **Related:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) §5 (agent graph), [`DATA_MODEL.md`](./DATA_MODEL.md).
 
+> **Team decision (2026-10-07):** SeatAll goes with the **LangGraph ReAct agent** (`create_react_agent`, `orchestrator.py`) as the main path. The fixed node pipeline (`graph.py` + `nodes/`) stays behind a flag (`SEATALL_USE_AGENT=false`) as a fallback. The stage-gated design in §2 below is **not** being built now; its safety rules move **inside the ReAct tools** instead (see §5).
+
 SeatAll uses both styles. The difference is **who decides the next step**:
 
 - **ReAct** — the LLM decides, in a loop: reason → call a tool → read the result → repeat.
@@ -65,6 +67,22 @@ Stages, voting, booking holds, the host-only check and booking are **rules, not 
 | New plan with search | 3–5 (`understand` + 1–3 `explore` rounds + `respond`) |
 | Button tap (vote, confirm) | 1 (`respond`) |
 | Today's pure ReAct agent | 4–7 |
+
+---
+
+## 5. Guardrails inside the ReAct tools (decided path)
+
+With the model choosing the order of steps, the rules that matter are enforced in tool code, so a prompt mistake can't break them:
+
+| Rule | Where it's enforced |
+|---|---|
+| Never invent a venue | `book_reservation` / `check_table_availability` take a `plan_options.id`, not a venue dict |
+| Only the organizer books | `book_reservation` checks the caller is `plans.organizer_id` |
+| Booking needs the user's explicit OK | `book_reservation` requires a confirmed-option flag set by a UI action or explicit "yes" turn |
+| No double booking | `bookings.idempotency_key` + provider idempotency |
+| IDs never come from the model | `user_id`, `plan_id`, `conversation_id` injected from the request config |
+| Bounded cost | Max tool calls per turn (e.g. 8); explore-style searches capped at 3 |
+| Facts come from tables | Tools read RSVPs, preferences and options from Postgres each call; nothing cached in the prompt |
 
 ---
 

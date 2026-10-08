@@ -1,0 +1,220 @@
+# SeatAll — QA Test Plan (Database, Memory, Group Chat)
+
+**Testers:** Beste, Alberto, Minhae. **Builder:** Anu (with Claude).
+**Scope:** the build in [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md), against the model in [`DATA_MODEL.md`](./DATA_MODEL.md).
+**Sources for cases:** v9 Edge Cases tab (66), `User Case Scenarios.xlsx`, and data-integrity / infrastructure cases added here.
+
+**Priority:** **P0** = must pass in local acceptance (S10) and again on prod (S11) · **P1** = needed before real users · **G** = group chat cases (G-07…G-09 are P0 from S8).
+**Type:** Unit (code only) · Integration (API + database) · E2E (UI → API → DB) · Manual · Infra.
+
+---
+
+## 1. How to test
+
+| Item | Detail |
+|---|---|
+| Order | Everything is tested on **local Postgres first** (S10). The same scenarios are re-run on **Cloud SQL** after promotion (S11) |
+| Two users | Open the **same URL** in two browsers (e.g. Chrome + Safari, or Chrome + an incognito window) and sign in as two different users. Two normal tabs in one browser share the login cookie and would be the same user. Until login exists (S12), pick a different user in each window |
+| Local services | API on `localhost:8080`, demo booking provider (`apps/fake_booking`) on `localhost:8090`, Postgres in Docker |
+| Reset (local only) | `alembic downgrade base && alembic upgrade head && python scripts/seed.py` — **never on Cloud SQL** |
+| Seed users | `@anu`, `@beste`, `@minhae`, `@alberto`; groups "SeatAll Team" (all 4, admin Anu), "Dinner Duo", "Veg Friends" |
+| Where to look | Local: TablePlus / DBeaver / `psql`. Prod: Cloud SQL Studio. `GET /api/plans/{id}` for plan state |
+| Logging results | Table in §7 |
+
+---
+
+## 2. Acceptance scenarios (P0, E2E)
+
+Run A → B → C in order, first locally, then on prod. Every step has a database check.
+
+### Scenario A — Group plan to booking (happy path)
+
+Window 1 = **Anu**, Window 2 = **Beste**. Both open the **SeatAll Team** group chat.
+
+| # | Action | Expected in app | Expected in database |
+|---|---|---|---|
+| A1 | Beste types "anyone up for dinner Friday?" | Appears in Anu's window in < 1 s | `messages` row, `sender_type = user`, `conversation` kind `group` |
+| A2 | Anu types "@SeatAll find us dinner Friday 7pm in West Loop" | One SeatAll reply, seen in both windows, may ask what's missing | `plans` (status `planning`, organizer Anu, `start_at` in Chicago time); `plan_participants` for the 4 members (Anu organizer, others `pending`) |
+| A3 | Answer SeatAll's question if any | Venue options with reasons in both windows | `plan_options` with `price_tier` 1–4, `match_score`, `match_reasons` |
+| A4 | **Restart the API**, then Anu asks "@SeatAll what was the second option?" | Correct answer from before the restart | `langgraph.checkpoints` rows for the plan's thread |
+| A5 | Beste tries to book | Refused — only the organizer books | No `bookings` row; 403 in API log |
+| A6 | Anu books option 1 | Hold → cancellation policy shown → confirm → confirmation code (labelled demo) | `bookings`: `status = confirmed`, `confirmation_number`, `idempotency_key`, `booked_by = Anu`; `plans.status = booked` |
+| A7 | Anu double-clicks confirm | Still one booking | One `bookings` row |
+
+### Scenario B — Conflicts, a decline, and memory
+
+Same windows; start a new plan in **SeatAll Team**.
+
+| # | Action | Expected in app | Expected in database |
+|---|---|---|---|
+| B1 | Anu: "@SeatAll brunch Sunday 11am" | Plan started | New `plans` row; previous plan untouched |
+| B2 | Beste: "I'm vegan" | Options fit a vegan diet; group never sees Beste's profile details | Applies to **Beste only** (her `plan_participants.plan_prefs` or profile); no change to others |
+| B3 | Minhae (Window 2, switch user) says "can't make it" | Shown as "Can't make it" | Minhae `response_status = declined`; her preferences no longer in ranking |
+| B4 | Beste: "I hate sushi" | Acknowledged | Beste's `user_preferences.cuisines_dislike` contains `sushi`, removed from `cuisines_like`; `field_meta.cuisines_dislike.source = chat` |
+| B5 | Anu: "Alberto hates spicy food" | Used for this plan | Alberto's profile **unchanged**; `plan_prefs_source = stated_by_friend` |
+| B6 | Anu books an option | Booking confirmed | `bookings` row for this plan |
+| B7 | New plan next day with Beste: "@SeatAll lunch tomorrow" | No sushi venues suggested | Long-term memory applied; new plan row |
+
+### Scenario C — Cancel a booking
+
+Uses the booking from scenario A.
+
+| # | Action | Expected in app | Expected in database |
+|---|---|---|---|
+| C1 | Beste tries to cancel | Refused — only the organizer cancels | Booking unchanged; 403 |
+| C2 | Anu: "@SeatAll cancel Friday's booking" (or Cancel button) | Cancellation policy / fee shown before confirming | — |
+| C3 | Anu confirms | Both windows see a "booking cancelled" message | `bookings.status = cancelled`, `cancelled_reason = by_user`; `plans.status = cancelled`; provider shows the reservation cancelled |
+| C4 | Anu tries to cancel again | "Already cancelled", no error | No duplicate change |
+
+---
+
+## 3. P0 cases — must pass in local acceptance and on prod
+
+| ID | Area | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|---|
+| P0-01 | Migration | Upgrade → downgrade → upgrade on empty DB | No errors, same schema | Alembic | Infra |
+| P0-02 | Migration | Same migrations on Cloud SQL | Identical tables/constraints to local | Alembic | Infra |
+| P0-03 | Seed | Run seed twice | Same row counts, no duplicates | Upsert by handle | Integration |
+| P0-04 | Seed | No real emails in seed | All emails end `@example.com` | Seed script | Manual |
+| P0-05 | Repository swap | All flows that used `mock_users.py` | Same behavior; file deleted | Code review + tests | Integration |
+| P0-06 | Preferences | Brand-new user, empty profile (v9 #6) | Agent uses defaults, asks once | `NULL` = never answered | Integration |
+| P0-07 | Preferences | "No restrictions" vs never answered (v9 #43, #44) | `'{}'` vs `NULL` stored and read correctly | Nullable arrays | Unit |
+| P0-08 | Preferences | User declined a field (v9 #7) | Agent never asks again | `declined_fields` | Integration |
+| P0-09 | Participants | Two friends both called Sam (v9 #1) | Agent asks "which Sam?" using handles | `users.handle` unique | Integration |
+| P0-10 | Short-term memory | Restart mid-conversation | Conversation continues | `PostgresSaver` | E2E |
+| P0-11 | Short-term memory | Two different plans for the same user | No state leaking between plans | `thread_id = plan id` | Integration |
+| P0-12 | Long-term | Permanent dislike (v9 #52) | Saved to profile, source `chat` | `cuisines_dislike`, `field_meta` | Integration |
+| P0-13 | Long-term | One-off ("not sushi tonight") (v9 #52) | Only this plan, profile unchanged | `plan_participants.plan_prefs` | Integration |
+| P0-14 | Long-term | Dislike a previously liked cuisine (v9 #53) | Removed from likes | API rule | Unit |
+| P0-15 | Long-term | User says a friend dislikes something (v9 #55) | Used for this plan; friend's profile untouched | `plan_prefs_source = stated_by_friend` | Integration |
+| P0-16 | Booking | Double-tap "Book" (scenario: duplicate booking) | One booking only | `bookings.idempotency_key` unique | Integration |
+| P0-17 | Booking | Non-organizer tries to book | Refused (403) | `booked_by = organizer_id` check | Integration |
+| P0-18 | Booking | Slot vanishes between suggestion and booking (v9 #17) | Alternatives offered, no false confirmation | Fake provider + hold | E2E |
+| P0-19 | Data integrity | Participant with both / neither user and guest | Rejected | CHECK constraint | Unit |
+| P0-20 | Data integrity | Second admin in a group | Rejected | Partial unique index | Unit |
+| P0-21 | Data integrity | Budget tier 0 or 5 | Rejected | CHECK 1–4 | Unit |
+| P0-22 | Data integrity | `end_at` before `start_at` | Rejected | CHECK | Unit |
+| P0-23 | Privacy | Group sees another member's preferences | Only aggregates ("one vegetarian") | Agent prompt + aggregation code | Manual |
+| P0-24 | Infra | API can't reach the database | Clear error, no crash loop; `/health` still answers | Pool pre-ping, error handler | Infra |
+| P0-25 | Infra | Secrets | No password or key in git or logs | Secret Manager, `.gitignore` | Manual |
+| P0-26 | Booking | Non-organizer tries to cancel | Refused (403) | Organizer check in cancel tool/endpoint | Integration |
+| P0-27 | Booking | Cancel twice | Second call is a no-op | `bookings.status` check + provider idempotency | Integration |
+| P0-28 | Group chat | Two users, two browsers, same thread | Messages in < 1 s both ways | SSE + LISTEN/NOTIFY | E2E |
+| P0-29 | Group chat | Message sent while the other user's connection is on a second server instance (builder check) | Still delivered | LISTEN/NOTIFY | Infra |
+
+---
+
+## 4. P1 cases — before real users
+
+### 4.1 Planning and availability
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-01 | No calendar connected (v9 #10) | Falls back to offered slots → preferred times → proposes 2–3 times | Availability precedence | Integration |
+| P1-02 | Calendar token expired (scenario) | Non-blocking "reconnect" banner; plan continues | `calendar_connections.status = expired` | E2E |
+| P1-03 | Subset free: no day works for all (scenario) | "Friday works for 3 of 4"; organizer decides | Availability code | Integration |
+| P1-04 | Nobody free this week (scenario) | Suggests nearest window next week | Availability code | Integration |
+| P1-05 | Organizer's own calendar full (scenario) | Flags it before checking friends | Availability code | Integration |
+| P1-06 | Cross-timezone member (v9 #11) | Times shown in each viewer's timezone, stored as instants | `timestamptz` + `plans.timezone` | Unit |
+| P1-07 | Multiple calendars on one account (scenario) | Only selected calendars count | `selected_calendar_ids` | Integration |
+| P1-08 | Unresponded member after 2 days (scenario) | Organizer asked: remind / proceed / wait | `last_reminded_at`, notification | Integration |
+| P1-09 | Large party over venue max (v9 #12) | Only venues that fit; warning at 8+ | Registry max + option filter | Integration |
+| P1-10 | Budget conflict (v9 #9, scenario) | Flagged before venues; compromise shown | Min/max of `budget_tier` | Integration |
+| P1-11 | Dietary conflict, no perfect venue (scenario) | Closest matches with trade-offs | `match_reasons` | Integration |
+| P1-12 | Birthday: honoree's preferences win (v9 #27) | Ranking favors honoree | `honoree_user_id` | Integration |
+| P1-13 | Surprise me, brand-new user (v9 #42) | Sensible default, no crash | Defaults when signals empty | Integration |
+| P1-14 | Address outside pilot city (v9 #45) | "Not in your city yet" | `home_city` check | E2E |
+| P1-15 | Venue open now but closed at planned time (v9 #29) | Not suggested | Opening hours in snapshot | Integration |
+
+### 4.2 RSVPs, suggestions, organizer
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-20 | Invitee declines (v9 #38) | Organizer notified; their prefs drop out of ranking | `response_status = declined` | Integration |
+| P1-21 | Accepted, then can't make it | Organizer chooses opt out or reschedule; reschedule bumps `revision` | `plans.revision` | Integration |
+| P1-22 | Two conflicting suggestions at once (v9 #37) | Both shown; organizer decides | `plan_suggestions.status` | Integration |
+| P1-23 | Organizer leaves / can't go (v9 #26) | Organizer handed to an accepted participant | `plans.organizer_id` | Integration |
+| P1-24 | Headcount changes after booking (v9 #23) | Organizer prompted to update booking | `party_size`, `bookings` | E2E |
+| P1-25 | Plan cancelled after booking (v9 #24) | Booking cancelled, everyone notified | `bookings.status`, `notifications` | E2E |
+| P1-26 | Member added mid-planning (scenario) | Constraints re-checked; changes flagged | Re-ranking | Integration |
+| P1-27 | Member removed / left group mid-plan (scenario) | Removed from plan, re-check | `group_members.status = left` | Integration |
+| P1-28 | Chat and wizard edit the plan at the same time (v9 #62) | Last write wins, "updated by SeatAll" shown, no lost update silently | `plans.version` | Integration |
+
+### 4.3 Guests and invites
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-30 | Friend not on SeatAll (v9 #13) | Invite link; RSVP without account | `plan_invites`, `guests` | E2E |
+| P1-31 | Link opened after plan booked/cancelled (v9 #64) | Final state shown, no RSVP | Plan status check | E2E |
+| P1-32 | Link expired after 7 days (scenario) | Organizer told; can resend | `expires_at` | Integration |
+| P1-33 | Guest converts to member (scenario) | Plan prefs prefill the new profile; no re-entry | `converted_user_id` | Integration |
+| P1-34 | Guest data retention | Deleted 30 days after last plan unless converted | Retention job | Infra |
+
+### 4.4 Booking and events
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-40 | Hold expires (5 min) | Back to selection; capacity restored | `hold_expires_at` | Integration |
+| P1-41 | Deposit / cancellation fee (v9 #28) | Shown before confirming | `cancellation_policy` | E2E |
+| P1-42 | Venue doesn't take reservations | Phone number for organizer | `status = not_reservable` | E2E |
+| P1-43 | Venue cancels after booking (scenario) | Group notified, alternatives offered | `cancelled_reason = by_venue` | Integration |
+| P1-44 | Luma event sold out / waitlist (v9 #57) | Flagged before anyone registers | Option snapshot | Integration |
+| P1-45 | Luma approval required (v9 #58) | Flagged before the group commits | `event_registrations.status` | Integration |
+| P1-46 | Some register on Luma, others forget (v9 #59) | Nudge; show who's registered | `event_registrations` | Integration |
+
+### 4.5 Security, privacy, data lifecycle
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-50 | User reads a plan they're not part of | 403 | API membership check | Integration |
+| P1-51 | User not in group asks about it (v9 #5) | Nothing revealed | Membership check | Integration |
+| P1-52 | Calendar details leak in group | Counts only ("4/5 free") | Figma decision #14 | Manual |
+| P1-53 | Home address visible to others | Never; only neighborhood | API serializer | Integration |
+| P1-54 | "Forget that" (v9 #35, #56) | Memory removed; profile updated | `memory_suggestions`, Store delete | Integration |
+| P1-55 | Account deletion | Soft delete → hard delete in 30 days; messages show "Deleted user"; bookings keep anonymized reference | Deletion job | Integration |
+| P1-56 | SQL injection / oversized input in chat | Rejected or escaped | ORM, length checks | Unit |
+| P1-57 | Login lockout after failed attempts | Locked until `locked_until` | `failed_login_count` | Integration |
+
+### 4.6 Memory quality
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-60 | Stale preference (> 3 months) (v9 #8, scenario) | Gentle "still accurate?" prompt | `field_meta.updated_at` | Integration |
+| P1-61 | Dislike said in a group chat (v9 #54) | Applies to the sender only; not revealed | `sender_user_id` | Integration |
+| P1-62 | Declined member's memory | Not used for that plan | Read path filter | Integration |
+| P1-63 | Checkpoint retention | Deleted 30 days after plan closes | Pruning job | Infra |
+| P1-64 | Intent parser eval | ≥ 90% field accuracy, 100% on "don't guess" cases | Eval suite | Unit (eval) |
+
+---
+
+## 5. Group chat cases (in scope now)
+
+| ID | Case | Expected |
+|---|---|---|
+| G-01 | Agent too chatty in group chat (v9 #63) | Replies only when tagged or action needed |
+| G-02 | Two members message at the same moment | Both saved in order; one agent run (advisory lock) |
+| G-03 | Browser reconnects after network drop | Missed messages replayed via `Last-Event-ID` |
+| G-04 | Members ask for different neighborhoods (v9 #66) | Organizer decides; agent may suggest a midpoint |
+| G-05 | Notification fatigue, 12-person plan (scenario) | Batched ("4 people responded") |
+| G-06 | Organizer picks an area far from most (v9 #65) | Travel note shown, not blocked |
+| G-07 | Two windows in the same group thread | Each sees the other's messages in < 1 s |
+| G-08 | Non-member opens a group or plan thread | 403, nothing revealed |
+| G-09 | Same `client_msg_id` sent twice (double-click / retry) | One message saved |
+| G-10 | "I'm vegan" said by Beste in the group | Applies to Beste only; not quoted back to the group |
+| G-11 | Member leaves the group | Can't read new messages; old messages keep their name |
+| G-12 | Plan thread created when a plan has 2+ participants | Participants (incl. guests via link) can read it; others can't |
+| G-13 | Agent reply while another agent run is in progress | Queued, not run twice in parallel |
+
+---
+
+## 6. Not in scope — features the team cut
+
+Allergies, age / 21+, accessibility, max travel, transport mode, voting / deadlines / thresholds, blocked users, favorite venues, mood boards, push notifications, SMS verification (cut in v9; `DATA_MODEL.md` §2.11).
+
+---
+
+## 7. Results log
+
+| Date | Tester | Case ID | Environment | Pass / Fail | Notes / bug link |
+|---|---|---|---|---|---|
+| | | | | | |

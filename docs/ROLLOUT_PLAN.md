@@ -1,0 +1,313 @@
+# SeatAll — End-to-End Build Plan (Database, Memory, Group Chat, Deploy)
+
+**Owner:** Anu, building with Claude. **Testing:** Beste, Alberto, Minhae ([`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md)).
+**Design:** [`DATA_MODEL.md`](./DATA_MODEL.md) v2 · [`AGENT_DESIGN.md`](./AGENT_DESIGN.md) · [`MEMORY.md`](./MEMORY.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+**Checkpoint:** team demo **Friday 2026-10-09** (§5).
+
+---
+
+## 1. Decisions this plan is built on
+
+| # | Decision |
+|---|---|
+| 1 | **LangGraph ReAct agent** is the main path; the fixed node pipeline stays behind `SEATALL_USE_AGENT=false` |
+| 2 | **Group chat is in scope** — 1:1 chat with SeatAll, a group thread per plan, Friends-tab group chats. No MVP / later-phase split; only features the team cut in v9 stay out |
+| 3 | **One environment: GCP prod.** The whole flow is proven on local Postgres first, then promoted to Cloud SQL once |
+| 4 | **Postgres only** (Cloud SQL) — no Firebase, no Firestore. Live chat via SSE + Postgres LISTEN/NOTIFY |
+| 5 | **Web app, serverless where possible:** Cloud Run, Cloud Tasks, Cloud Scheduler, Secret Manager, Vertex AI. Cloud SQL is the one always-on piece |
+| 6 | Roles: group **admin** (one per group for now) + plan **organizer**. In-app alerts only (no push, no SMS) |
+
+---
+
+## 2. Working agreement — review and approve every step
+
+No step is committed without Anu's approval.
+
+| # | Who | What |
+|---|---|---|
+| 1 | Claude | Builds the step on the feature branch |
+| 2 | Claude | Reports: files changed and why, `git diff --stat`, the key parts of the diff, anything surprising |
+| 3 | Claude | Gives the exact commands to check the step's gate locally |
+| 4 | Anu | Runs the gate, reviews the diff (`git diff`), asks for changes if needed |
+| 5 | Anu | Approves explicitly ("approved, commit") |
+| 6 | Claude | Commits with message `S<n>: <summary>` (author: anuradharakh) |
+| 7 | — | **Nothing is pushed to GitHub and nothing is changed in GCP without a separate, explicit approval** |
+
+Documentation changes follow the same rule.
+
+---
+
+## 3. How work moves from laptop to prod
+
+```
+build on local Postgres (Docker, pg16 + pgvector)
+   → step gate passes locally → Anu reviews + approves → commit
+   → … repeat for every step up to S10 (local acceptance)
+   → S11: backup Cloud SQL → alembic upgrade head → LangGraph setup() → seed
+   → re-run the acceptance scenarios against prod
+After S11, every schema change: local gate → approval → backup → migrate prod.
+```
+
+| Rule | Why |
+|---|---|
+| Schema changes only through Alembic | Local and prod can't drift |
+| Same migration files, seed script and LangGraph `setup()` in both places | Prod is rebuilt from version-controlled files, never copied from a laptop |
+| Early empty-database check on Cloud SQL (S3) | GCP surprises (extensions, permissions, connectivity) found on day one |
+| Backup before every prod migration | One environment means no second chance |
+| Real user data never comes back to laptops | Privacy; Cloud SQL exports only for debugging |
+
+---
+
+## 4. The sequence
+
+| Step | What | Depends on | Gate (done when) |
+|---|---|---|---|
+| **S0** | Prep | — | Branch exists; `gcloud` points at the SeatAll project |
+| **S1** | Local Postgres | S0 | `docker compose up` → app connects; `alembic current` runs |
+| **S2** | Full schema | S1 | All tables from `DATA_MODEL.md` created; upgrade ↔ downgrade clean |
+| **S3** | Cloud SQL early check | S2 | Instance created; same migrations run on an **empty** prod database; extensions enabled |
+| **S4** | Seed data | S2 | Seed runs twice with no duplicates; no real emails |
+| **S5** | Repository layer, mocks removed | S4 | App behaves as before with data from Postgres; `mock_users.py` deleted |
+| **S6** | Short-term memory | S5 | Restart mid-conversation → conversation continues; ReAct agent is the default |
+| **S7** | Plans, messages, booking + cancel through the agent tools | S6 | One planning chat creates plan, participants, options, messages; organizer books and cancels through `apps/fake_booking` |
+| **S8** | Group chat, live | S7 | Two browsers, two users, one thread: messages appear in < 1 s; `@SeatAll` replies once; non-member gets 403 |
+| **S9** | Long-term memory | S7 | "I hate sushi" changes the speaker's profile; a friend's statement doesn't; notes searchable by meaning |
+| **S10** | **Local acceptance** | S8, S9 | Scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres |
+| **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; scenarios A, B, C pass against prod |
+| **S12** | Login | S5 | Email + password and Google sign-in; cookie sessions; user picker removed |
+| **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL |
+| **S14** | Guests and invite links | S7, S13 | A non-member RSVPs through a link without an account |
+| **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan |
+| **S16** | Calendar in Postgres | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner |
+| **S17** | Luma events | S7 | Events appear as options; registration status per person |
+| **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history |
+| **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule |
+| **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors |
+
+---
+
+## 5. Friday checkpoint
+
+The plan doesn't change for Friday — the demo shows how far along the sequence we are. Each step still goes through review and approval.
+
+| Day | Target steps |
+|---|---|
+| Wed | S0, S1, S2 |
+| Thu morning | S3, S4, S5 |
+| Thu afternoon | S6, S7 |
+| Thu evening | S8 |
+| Fri morning | S9 if time; team runs the scenarios that are ready |
+
+**Realistic Friday demo:** locally, two browsers as two users in the "SeatAll Team" group chat → `@SeatAll` plans dinner → organizer books → organizer cancels (scenarios A and C), with a server restart mid-chat to show short-term memory. Long-term memory (scenario B) if S9 is done; promotion to Cloud SQL (S11) follows once A, B and C pass.
+
+---
+
+## 6. Steps in detail
+
+### S0 — Prep
+
+- [ ] Branch `feature/postgres-memory` from `master`
+- [ ] On your Mac: `gcloud config get-value project` shows the SeatAll project; `gcloud auth application-default login`
+- [ ] Install Docker Desktop, `cloud-sql-proxy`, and a database GUI (TablePlus / DBeaver) or `psql`
+- [ ] Project ID and region in `apps/api/.env` (never committed)
+
+### S1 — Local Postgres
+
+- [ ] `docker-compose.yml` at repo root: image `pgvector/pgvector:pg16`, port 5432, named volume, healthcheck
+- [ ] `apps/api/.env`: `DATABASE_URL=postgresql+psycopg://seatall:seatall@localhost:5432/seatall`
+- [ ] Packages: `sqlalchemy>=2`, `alembic`, `psycopg[binary]`, `psycopg-pool`, `langgraph-checkpoint-postgres`, `pgvector`
+- [ ] `app/db/session.py`: engine + session factory from `DATABASE_URL` (pool, pre-ping)
+- [ ] `alembic init migrations`; `env.py` reads `DATABASE_URL`
+- [ ] Separate test database (`seatall_test`) created and dropped by the test fixture
+
+### S2 — Full schema
+
+- [ ] SQLAlchemy models in `app/db/models/` grouped like `DATA_MODEL.md` §2.1–2.7
+- [ ] Migration `0001_initial`: extensions (`pgcrypto`, `citext`, `vector`) + **all tables**, CHECK constraints, FKs, unique and partial indexes (`DATA_MODEL.md` §2.12); `plans.selected_option_id` FK added last
+- [ ] Downgrade written; test upgrade → downgrade → upgrade on an empty database
+
+### S3 — Cloud SQL early check (empty database)
+
+Run on your Mac, after approval:
+
+```bash
+gcloud services enable sqladmin.googleapis.com secretmanager.googleapis.com
+
+gcloud sql instances create seatall-db \
+  --database-version=POSTGRES_16 --edition=ENTERPRISE \
+  --tier=db-g1-small --region=us-central1 \
+  --storage-size=10GB --backup-start-time=08:00
+
+gcloud sql databases create seatall --instance=seatall-db
+
+PW=$(openssl rand -base64 24)
+gcloud sql users create seatall_app --instance=seatall-db --password="$PW"
+printf '%s' "$PW" | gcloud secrets create seatall-db-password --data-file=-
+
+cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
+```
+
+- [ ] With the proxy running and `DATABASE_URL` on port 5433: `alembic upgrade head` succeeds, extensions created
+- [ ] **No seed, no app traffic yet** — this only proves the schema works in prod
+- [ ] Stop the instance until S11: `gcloud sql instances patch seatall-db --activation-policy=NEVER`
+
+### S4 — Seed data
+
+- [ ] `scripts/seed.py`: 4 team users with `@example.com` emails and handles, preferences mapped to v2 fields, 3 groups with one admin each, one `group` conversation per group, one `assistant` conversation per user
+- [ ] Upsert by handle → safe to run twice
+- [ ] Temporary legacy-ID map (`user_001` → UUID) so the current user picker keeps working until S12
+
+### S5 — Repository layer, mocks removed
+
+- [ ] `app/db/repositories/` for users, preferences, groups, plans, conversations/messages
+- [ ] `user_db.py`, `group_resolver.py`, `resolution.py` keep their function names and return shapes, now backed by repositories
+- [ ] `availability_service.py`: mock busy slots read from a dev-only fixture file
+- [ ] Remove all `MOCK_USERS` / `MOCK_GROUPS` imports (`main.py`, `runner.py`, `profile_node.py`, `user_db.py`, `group_resolver.py`, `availability_service.py`, `resolution.py`, tests); delete `app/data/mock_users.py`
+- [ ] Existing tests run against the test database
+
+### S6 — Short-term memory
+
+- [ ] `persistence/checkpoint.py`: `SqliteSaver` → `PostgresSaver` (schema `langgraph`); `setup()` run from a script, not at every start
+- [ ] `thread_id` = plan ID when known, else conversation ID
+- [ ] `main.py`: `os.getenv("SEATALL_USE_AGENT", "true")` — ReAct agent becomes the default
+- [ ] Remove `langgraph-checkpoint-sqlite` and `seatall.db`
+
+### S7 — Plans, messages, booking + cancel through the agent tools
+
+- [ ] Every user and agent message saved to `messages` in its conversation
+- [ ] ReAct tools read and write the plan tables: resolving participants upserts `plans` (`planning`) + `plan_participants`; ranking writes `plan_options` (`price_tier`, `match_score`, `match_reasons`, `snapshot`)
+- [ ] Guardrails inside tools (`AGENT_DESIGN.md` §5): booking takes a `plan_options.id`, checks the caller is the organizer and the option is confirmed; IDs injected from the request, never from the model; max tool calls per turn
+- [ ] Booking through `apps/fake_booking` (port 8090) writes `bookings` (hold ID, reservation ID, confirmation code, cancellation policy, idempotency key)
+- [ ] **Cancel booking:** organizer-only tool/endpoint → cancels at the provider, shows the cancellation policy/fee first, sets `bookings.status = cancelled` and `plans.status = cancelled`, posts a system message in the thread
+- [ ] `GET /api/plans/{id}` returns the plan from the database
+
+### S8 — Group chat, live
+
+Uses `conversations` + `messages` from S2 — no schema change.
+
+- [ ] Conversations: `group` per group, `plan` per plan once it has 2+ participants, `assistant` per user
+- [ ] API: `POST /api/conversations/{id}/messages` (membership check, `client_msg_id` dedupe), `GET /api/conversations/{id}/messages?before=<id>` (history)
+- [ ] Live: `GET /api/me/stream` (SSE) carries events for all the user's conversations; heartbeat every 25 s
+- [ ] Fan-out: after saving, `NOTIFY conversation_events` with IDs only; each server instance holds one LISTEN connection and forwards to its connected members
+- [ ] Reconnect: browser sends `Last-Event-ID`; server replays newer messages
+- [ ] Agent rule: runs only on `@SeatAll` or when an action is needed; one run per conversation at a time (Postgres advisory lock); agent gets `sender_user_id` so preferences apply to the speaker only
+- [ ] Access: `group` → active members, `plan` → participants, `assistant` → owner; otherwise 403
+- [ ] Web screens: group list (Friends tab), chat with sender names, `@SeatAll` mention
+- [ ] **Builder check (Claude, once):** run a second API instance on port 8081 and put one browser on it, to prove messages reach users connected to a different server (what Cloud Run does). Team testing just uses one URL in two browsers
+
+### S9 — Long-term memory
+
+- [ ] Chat-stated preferences: permanent dislike → `cuisines_dislike` (removed from likes) with `field_meta.source = chat`; one-off → `plan_participants.plan_prefs`; about a friend → this plan only, `plan_prefs_source = stated_by_friend`
+- [ ] `memory_suggestions` for unclear profile changes; accept / dismiss endpoints
+- [ ] `PostgresStore` + pgvector with Vertex AI embeddings: `("user", id, "notes")`, `("group", id, "facts")`; agent reads top-k for accepted/pending participants only
+- [ ] `user_signals` computed from RSVPs, selected options, rejection reasons, feedback, attendance
+- [ ] Consolidation runs after a plan completes (manual trigger until S19 wires Cloud Tasks)
+
+### S10 — Local acceptance
+
+- [ ] Team runs scenarios A, B, C (`QA_TEST_PLAN.md` §2) locally: one URL, two browsers (or one incognito), two different users
+- [ ] All P0 cases (`QA_TEST_PLAN.md` §3) pass
+- [ ] Results logged in `QA_TEST_PLAN.md` §7
+
+### S11 — Promote to Cloud SQL
+
+- [ ] Start the instance: `gcloud sql instances patch seatall-db --activation-policy=ALWAYS`
+- [ ] Backup: `gcloud sql backups create --instance=seatall-db`
+- [ ] Through the proxy: `alembic upgrade head` → LangGraph `setup()` → `python scripts/seed.py`
+- [ ] Run the app on your laptop against Cloud SQL; re-run scenarios A, B, C
+
+### S12 — Login
+
+- [ ] argon2id passwords, `user_sessions` with hashed refresh tokens, `HttpOnly` cookies, CSRF token, lockout
+- [ ] Google sign-in via `users.google_sub` (no Firebase)
+- [ ] Replace the user picker; remove the legacy-ID map from S4
+- [ ] `password_reset_tokens` only if an email provider is available
+
+### S13 — Deploy on Cloud Run
+
+| Service | Role |
+|---|---|
+| `seatall-api` | FastAPI `/api` + static web build at `/`; `--add-cloudsql-instances`; `min-instances=1` during demos |
+| `seatall-worker` | Same image; background jobs from Cloud Tasks / Scheduler (S19) |
+| `seatall-fake-booking` | `apps/fake_booking`; in-memory → `max-instances=1` |
+
+- [ ] Dockerfile (multi-stage: web build → Python image)
+- [ ] Service account with Cloud SQL Client, Secret Manager Secret Accessor, Vertex AI User
+- [ ] Secrets from Secret Manager (`--set-secrets`)
+- [ ] Google OAuth redirect URIs updated to the Cloud Run URL
+- [ ] Once: run `seatall-api` with 2 instances and repeat the two-browser group chat check
+
+### S14 — Guests and invite links
+
+- [ ] `plan_invites` (hashed token, 7-day expiry) and `guests`; public RSVP page needs no account
+- [ ] Guest RSVP creates `guests` + `plan_participants`; guest preferences in `plan_prefs`
+- [ ] Booked / cancelled plan → link shows the final state, no RSVP; conversion to a user prefills the profile
+
+### S15 — Plan flows
+
+- [ ] RSVP endpoints (`pending` / `accepted` / `declined`), "Suggest a change" (`plan_suggestions`), organizer decides
+- [ ] Organizer hand-off, reschedule (`revision + 1`), cancel (everyone told)
+- [ ] `availability_slots` for members without a calendar and for guests; precedence: calendar → slots → preferred times → propose 2–3 times
+- [ ] Chat and wizard edit the same plan; `plans.version` prevents silent overwrites
+
+### S16 — Calendar in Postgres
+
+- [ ] Move tokens from SQLite to `calendar_connections`, encrypted with Cloud KMS
+- [ ] `selected_calendar_ids`; expired → `status = expired` → reconnect banner
+- [ ] OAuth `state` tied to the signed-in user; free/busy-only scope
+
+### S17 — Luma events
+
+- [ ] Luma results as `plan_options` (`source = luma`, `price_tier`, capacity/approval in snapshot)
+- [ ] `event_registrations` per participant; sign-up link hand-off; sold-out and approval flags before the group commits
+
+### S18 — Notifications and activity feed
+
+- [ ] Write `notifications` on invite, RSVP change, suggestion, ready to book, booking, cancellation, reminders
+- [ ] Delivered live over the S8 stream as `notification` events; bell badge; batching for large groups
+- [ ] `activity_events` written for every plan action; feed screen
+
+### S19 — Background jobs and data lifecycle
+
+| Job | Trigger |
+|---|---|
+| Booking hold expiry | Cloud Tasks at `hold_expires_at` |
+| RSVP reminders | Cloud Tasks |
+| Memory consolidation | Cloud Tasks when a plan completes |
+| `user_signals` recompute, signal decay | Cloud Scheduler nightly |
+| Checkpoint pruning (30 days after close) | Cloud Scheduler nightly |
+| Notifications cleanup (90 days), guest cleanup (30 days), unused memories (12 months) | Cloud Scheduler |
+| Account hard delete (30 days after soft delete) | Cloud Scheduler |
+
+### S20 — CI/CD, evals, monitoring
+
+- [ ] GitHub Actions: tests (Postgres service container) on every PR; deploy to Cloud Run on merge to `master` (Workload Identity Federation)
+- [ ] Migrations run as a Cloud Run job before each deploy, after an automatic backup
+- [ ] Intent-parser eval (fixed date, ~40 cases) on demand / nightly
+- [ ] LangSmith tracing with `plan_id`, `conversation_id`; structured JSON logs; Cloud Monitoring alerts on 5xx and DB connection errors
+
+---
+
+## 7. Risks
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| One person, large scope | High | Strict sequence; Friday shows progress, not a cut-down product |
+| Single environment: a bad migration hits prod | Medium | Full local acceptance first; backup before every prod migration; downgrade scripts |
+| GCP surprise found late | Medium | S3 empty-database check on day one |
+| ReAct agent skips a rule | Medium | Rules enforced inside tools; QA P0-16/P0-17 |
+| Group chat works locally but not across Cloud Run instances | Medium | S8 builder check with a second instance; S13 two-instance check |
+| SSE connections on Cloud Run (request time limit) | Medium | Auto-reconnect with `Last-Event-ID`; heartbeat; high concurrency per instance |
+| String IDs vs UUIDs during the switch | Medium | Legacy-ID map from S4 until login (S12) |
+| Idle Cloud SQL cost | Low | Smallest tier; stopped between S3 and S11 |
+
+---
+
+## 8. Rollback
+
+| Situation | Action |
+|---|---|
+| Migration fails locally | `alembic downgrade -1`, fix, re-run |
+| Migration fails on Cloud SQL | Restore the backup taken just before, or `alembic downgrade -1` |
+| A code step breaks the app | Revert that step's commit |
+| ReAct agent misbehaves in a demo | `SEATALL_USE_AGENT=false` (fixed pipeline, same database) |
