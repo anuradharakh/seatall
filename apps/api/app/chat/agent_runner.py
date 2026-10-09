@@ -1,0 +1,80 @@
+"""Running the SeatAll agent for a message posted through the conversation API.
+
+Rules (ROLLOUT_PLAN S8): the agent answers `@SeatAll` mentions (and every message in a
+user's own assistant conversation); one run per conversation at a time (Postgres
+advisory lock); the agent is told who spoke, so preferences apply to the speaker only.
+"""
+
+import logging
+from contextlib import contextmanager
+
+from sqlalchemy import text
+
+from app.db.models import Conversation, Plan
+from app.db.session import get_engine, session_scope
+from app.persistence.messages import _uuid, save_message
+
+log = logging.getLogger(__name__)
+
+SORRY = "Sorry, I couldn't finish that. Please try again."
+CARD_FIELDS = ("option_id", "place_id", "name", "address", "rating", "price_level", "group_match_score",
+               "match_reasons", "maps_url")
+
+
+@contextmanager
+def conversation_lock(conversation_id: str):
+    """Hold a Postgres advisory lock for one conversation; a second run waits its turn."""
+    conn = get_engine().connect()
+    try:
+        conn.execute(text("SELECT pg_advisory_lock(hashtextextended(:k, 0))"), {"k": f"run:{conversation_id}"})
+        conn.commit()
+        yield
+    finally:
+        try:
+            conn.execute(text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"), {"k": f"run:{conversation_id}"})
+            conn.commit()
+            conn.close()
+        except Exception:
+            conn.invalidate()      # dropping the connection releases the lock
+            raise
+
+
+def should_run(kind: str, mentions_agent: bool) -> bool:
+    return kind == "assistant" or mentions_agent
+
+
+def _context(conversation_id: str) -> tuple[str, str, str | None]:
+    """(kind, agent thread id, plan id) for a conversation."""
+    with session_scope() as s:
+        conv = s.get(Conversation, _uuid(conversation_id))
+        thread, plan_id = str(conv.id), None
+        if conv.kind == "plan":
+            plan = s.get(Plan, conv.plan_id)
+            thread, plan_id = plan.thread_id or str(conv.id), str(plan.id)   # keep the plan's own agent memory
+        return conv.kind, thread, plan_id
+
+
+def _options_card(places: list) -> dict | None:
+    venues = [{k: v.get(k) for k in CARD_FIELDS if k in v} for v in places or []]
+    return {"venues": venues} if venues else None
+
+
+def run_for_message(conversation_id: str, user_id: str, message: str, user_timezone: str | None = None) -> None:
+    """Run the agent on a posted message and save its reply (never raises)."""
+    from app.agents import runner
+
+    try:
+        kind, thread, plan_id = _context(conversation_id)
+        with conversation_lock(conversation_id):
+            reply, places = "", []
+            for event, payload in runner.run_agent_stream(
+                    user_id, thread, message, user_timezone, shared=kind != "assistant", persist=False):
+                if event == "result":
+                    reply, places = payload.get("reply", ""), payload.get("places", [])
+            card = _options_card(places)
+            if reply or card:
+                save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=plan_id,
+                             card=card, card_type="options" if card else None)
+    except Exception:
+        log.exception("agent run failed (conversation=%s, user=%s)", conversation_id, user_id)
+        save_message(conversation_id, user_id, SORRY, sender_type="system")
