@@ -8,7 +8,7 @@
 import os
 
 from langchain.chat_models import init_chat_model
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt import create_react_agent
 
@@ -28,6 +28,23 @@ def _build_llm():
     )
 
 
+def _has_text(msg) -> bool:
+    content = msg.content
+    if isinstance(content, str):
+        return bool(content.strip())
+    return any(isinstance(p, dict) and (p.get("text") or "").strip() for p in content or [])
+
+
+def clean_history(messages: list) -> list:
+    """Drop assistant messages with no text and no tool call.
+
+    Gemini sometimes ends a turn right after a tool call with an empty message. Saved in the
+    conversation, it makes every later request fail ("must include at least one parts field"),
+    so it never goes back to the model — which also repairs threads that already have one.
+    """
+    return [m for m in messages if not (isinstance(m, AIMessage) and not m.tool_calls and not _has_text(m))]
+
+
 def _prompt(state, config: RunnableConfig = None):
     """Build the system prompt fresh for every turn.
 
@@ -39,7 +56,7 @@ def _prompt(state, config: RunnableConfig = None):
     """
     user_tz, venue_tz = current_timezones(config)
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
-    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz))] + list(messages)
+    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz))] + clean_history(list(messages))
 
 
 agent = create_react_agent(

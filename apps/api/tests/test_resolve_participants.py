@@ -66,3 +66,21 @@ def test_declined_member_never_asked_and_non_food_skips_dietary():
     r = run("user_001", people_text="book club", food_outing=False)
     assert [x["user_id"] for x in r["data_gaps"]["do_not_ask"]] == ["user_011"]
     assert r["data_gaps"]["ask_dietary_once"] == []
+
+
+def test_empty_assistant_messages_never_go_back_to_the_model():
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from app.agents.orchestrator import clean_history
+
+    history = [
+        HumanMessage("hi"),
+        AIMessage("", tool_calls=[{"name": "remember_preference", "args": {}, "id": "1"}]),   # a tool call: kept
+        ToolMessage("{}", tool_call_id="1"),
+        AIMessage(""),                                                                          # empty reply: dropped
+        AIMessage([{"type": "text", "text": "  "}]),                                            # blank parts: dropped
+        AIMessage([{"type": "text", "text": "Got it"}]),
+        HumanMessage("next"),
+    ]
+    kept = clean_history(history)
+    assert [type(m).__name__ for m in kept] == ["HumanMessage", "AIMessage", "ToolMessage", "AIMessage", "HumanMessage"]
+    assert kept[1].tool_calls and kept[3].content[0]["text"] == "Got it"
