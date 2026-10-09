@@ -12,7 +12,7 @@ VENV       := $(API_DIR)/.venv
 VPY        := $(abspath $(VENV))/bin/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo \
+.PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh \
         test-db test api booking web psql status
 
 help: ## Show this help
@@ -73,6 +73,13 @@ migrate-down: ## Undo all migrations (alembic downgrade base) — local only
 
 migrate-redo: ## Downgrade to base and upgrade again (reversibility check) — local only
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base && $(VPY) -m alembic upgrade head
+
+seed: ## Load seed users, preferences, groups and chats into the local database (idempotent)
+	@cd $(API_DIR) && $(VPY) -m scripts.seed
+
+fresh: ## Rebuild the local schema from scratch and seed it (local only)
+	@$(MAKE) --no-print-directory migrate-redo
+	@$(MAKE) --no-print-directory seed
 
 # ── Tests ────────────────────────────────────────────────────────────────────
 

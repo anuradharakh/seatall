@@ -175,7 +175,8 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 
 ### S4 — Seed data
 
-- [ ] `scripts/seed.py`: 4 team users with `@example.com` emails and handles, preferences mapped to v2 fields, 3 groups with one admin each, one `group` conversation per group, one `assistant` conversation per user
+- [ ] `scripts/seed.py` + `seed/data.py`: Beste's **12 scenario personas** (brand-new user, two Sams, declined budget, declined everything, other timezone, stale prefs, …) mapped to v2 fields; **17 groups** (owner → admin); 3 group chats; one `group` conversation per group and one `assistant` conversation per user; `make seed` / `make fresh`
+- [ ] Emails `<handle>@example.com`; `seed/accounts.local.json` (git-ignored) maps handles to **test Gmail accounts** for Calendar testing (seatall.test.alberto / anu / beste / minhae / sam)
 - [ ] Upsert by handle → safe to run twice
 - [ ] Temporary legacy-ID map (`user_001` → UUID) so the current user picker keeps working until S12
 
