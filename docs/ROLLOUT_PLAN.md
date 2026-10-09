@@ -201,8 +201,8 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 
 - [x] Every user and agent message saved to `messages` in its conversation (S7a: `app/persistence/messages.py`; a private chat goes to the user's assistant conversation, a group chat to its group conversation)
 - [x] (S7b) ReAct tools read and write the plan tables (`app/persistence/plans.py`; migration `0003` adds `plans.thread_id` so a chat finds its plan again): resolving participants upserts `plans` (`planning`) + `plan_participants`; ranking writes `plan_options` (`price_tier`, `match_score`, `match_reasons`, `snapshot`)
-- [ ] Guardrails inside tools (`AGENT_DESIGN.md` §5): booking takes a `plan_options.id`, checks the caller is the organizer and the option is confirmed; IDs injected from the request, never from the model; max tool calls per turn
-- [ ] Booking through `apps/fake_booking` (port 8090) writes `bookings` (hold ID, reservation ID, confirmation code, cancellation policy, idempotency key)
+- [x] (S7c) Guardrails inside tools (`AGENT_DESIGN.md` §5, `app/services/booking_flow.py`): `check_table_availability` / `book_reservation` take a `plan_options.id` of the chat's own plan, the caller must be the organizer, and booking needs `confirmed=true` (the user's explicit yes) plus acceptance of any cancellation fee; IDs come from the request config, never the model; max 8 tool calls per turn (`SEATALL_MAX_TOOL_CALLS`). A UI-set confirmation flag replaces `confirmed` in S15
+- [x] (S7c) Booking through `apps/fake_booking` (port 8090, `BOOKING_PROVIDER_URL`) writes `bookings` (hold ID, reservation ID, confirmation code, cancellation policy, idempotency key) and sets `plans.status = booked`. The booking phone (`booking_phone_e164`) is asked at the booking step unless the profile has one
 - [ ] **Cancel booking:** organizer-only tool/endpoint → cancels at the provider, shows the cancellation policy/fee first, sets `bookings.status = cancelled` and `plans.status = cancelled`, posts a system message in the thread
 - [x] (S7b) `GET /api/plans/{id}?user_id=` returns the plan from the database (participants only; real login is S12)
 

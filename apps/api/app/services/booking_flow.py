@@ -1,0 +1,239 @@
+"""Checking tables and booking through the demo provider, tied to the plan tables.
+
+The agent tools are thin wrappers over these functions. The guardrails
+(AGENT_DESIGN.md §5) live here, in code the model cannot talk around:
+  - a booking names a `plan_options.id` of THIS chat's plan, never a venue the model typed;
+  - only the plan's organizer books;
+  - the user's explicit OK (`confirmed`) and the cancellation policy are required;
+  - one active booking per option, and provider calls carry idempotency keys.
+`user_id` and `thread_id` come from the request config, never from the model.
+"""
+
+import logging
+import re
+import uuid
+from datetime import date as _date
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from app.db.models import Booking, PlanOption, User
+from app.db.session import session_scope
+from app.persistence.messages import _uuid
+from app.persistence.plans import current_plan
+from app.services import booking_provider as provider
+from app.services import clock
+from app.services.reservation_service import _to_clock
+
+log = logging.getLogger(__name__)
+
+MATCH_MINUTES = 15  # a requested time within this of a provider slot counts as that slot
+E164 = re.compile(r"^\+[1-9][0-9]{6,14}$")
+
+
+def _fail(reason: str, message: str, **extra) -> dict:
+    return {"booked": False, "reason": reason, "message": message, **extra}
+
+
+def _minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def normalize_phone(raw: str | None) -> str | None:
+    """'312-555-0101' / '(312) 555 0101' / '+1 312 555 0101' -> '+13125550101', else None."""
+    if not raw:
+        return None
+    digits = re.sub(r"\D", "", raw)
+    if raw.strip().startswith("+"):
+        candidate = "+" + digits
+    elif len(digits) == 10:
+        candidate = "+1" + digits
+    elif len(digits) == 11 and digits.startswith("1"):
+        candidate = "+" + digits
+    else:
+        return None
+    return candidate if E164.match(candidate) else None
+
+
+def _plan_and_option(session, thread_id: str, option_id: str):
+    plan = current_plan(session, thread_id)
+    if plan is None:
+        return None, None, _fail("no_plan", "There is no plan in this chat yet — rank some venues first.")
+    oid = _uuid(option_id)
+    option = session.get(PlanOption, oid) if oid else None
+    if option is None or option.plan_id != plan.id:
+        return plan, None, _fail("unknown_option", "That option is not part of this plan — use an option_id from rank_venues.")
+    return plan, option, None
+
+
+def _local_times(slots: list[dict], tz: ZoneInfo) -> list[tuple[str, dict]]:
+    out = []
+    for slot in slots:
+        starts = datetime.fromisoformat(slot["starts_at"].replace("Z", "+00:00")).astimezone(tz)
+        out.append((starts.strftime("%H:%M"), slot))
+    return out
+
+
+def _find_slot(slots: list[tuple[str, dict]], want: str | None):
+    if not want:
+        return None
+    best = min(slots, key=lambda ts: abs(_minutes(ts[0]) - _minutes(want)), default=None)
+    return best[1] if best and abs(_minutes(best[0]) - _minutes(want)) <= MATCH_MINUTES else None
+
+
+def _open_slots(place: dict, date: str, party_size: int):
+    """Register the venue and list its open slots: (venue, [(local HH:MM, slot)])."""
+    venue = provider.register_venue(place)
+    if not venue["min_party_size"] <= party_size <= venue["max_party_size"]:
+        return venue, None
+    avail = provider.availability(venue["venue_id"], date, party_size)
+    return venue, _local_times(avail["slots"], ZoneInfo(venue["timezone"]))
+
+
+def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: str | None,
+                party_size: int | None) -> dict:
+    """Does this option have a table? status: available | slot_full | party_over_max |
+    closed | needs_time | timeout | error (with `alternatives` / `max_party` where useful)."""
+    with session_scope() as s:
+        plan, option, err = _plan_and_option(s, thread_id, option_id)
+        if err:
+            return {"status": "error", "message": err["message"]}
+        place = {**option.snapshot, "place_id": option.external_id, "name": option.name}
+        party_size = party_size or plan.party_size
+    try:
+        date = _date.fromisoformat(date).isoformat() if date else None
+    except ValueError:
+        date = None
+    if not date or not party_size:
+        return {"status": "error", "message": "I need a date (YYYY-MM-DD) and a party size to check a table."}
+
+    try:
+        venue, slots = _open_slots(place, date, party_size)
+    except provider.ProviderUnavailable:
+        return {"status": "timeout", "venue_name": place["name"], "message": "The booking system didn't respond."}
+    except provider.ProviderError as exc:
+        return {"status": "error", "venue_name": place["name"], "message": exc.message}
+
+    base = {"venue_name": venue["name"], "option_id": option_id, "date": date, "party_size": party_size,
+            "cancellation_policy": venue.get("cancellation_policy")}
+    if slots is None:
+        return {**base, "status": "party_over_max", "max_party": venue["max_party_size"],
+                "message": f"{venue['name']} seats parties of {venue['min_party_size']}–{venue['max_party_size']}."}
+    times = [t for t, _ in slots]
+    if not times:
+        return {**base, "status": "closed", "alternatives": [],
+                "message": f"No open tables at {venue['name']} on {date}."}
+    want = _to_clock(time_of_day)
+    if want is None:
+        return {**base, "status": "needs_time", "alternatives": times,
+                "message": f"Open times at {venue['name']} on {date}: {', '.join(times)}. Ask which one."}
+    if _find_slot(slots, want):
+        return {**base, "status": "available", "time": want, "message": f"{venue['name']} has a table at about {want}."}
+    return {**base, "status": "slot_full", "alternatives": times,
+            "message": f"{venue['name']} has no table at {want}; open times: {', '.join(times)}."}
+
+
+def _booking_summary(venue_name: str, local_time: str, date: str, party_size: int, code: str,
+                     policy: dict | None, tz_label: str) -> dict:
+    return {
+        "booked": True, "venue_name": venue_name, "date": date, "time": local_time, "timezone": tz_label,
+        "party_size": party_size, "confirmation_code": code, "cancellation_policy": policy,
+        "message": f"Booked {venue_name} on {date} at {local_time} {tz_label} for {party_size}. Confirmation {code}.",
+    }
+
+
+def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of_day: str | None,
+         party_size: int | None, confirmed: bool, accept_cancellation_policy: bool,
+         phone: str | None, venue_tz: str) -> dict:
+    """Hold, confirm and record a reservation for one plan option (organizer only)."""
+    caller = _uuid(user_id)
+    with session_scope() as s:
+        plan, option, err = _plan_and_option(s, thread_id, option_id)
+        if err:
+            return err
+        user = s.get(User, caller) if caller else None
+        if user is None or plan.organizer_id != caller:
+            return _fail("not_organizer", "Only the plan's organizer can book.")
+        if plan.status == "booked":
+            return _fail("plan_already_booked", "This plan is already booked. Cancel that booking first to book again.")
+        if not confirmed:
+            return _fail("not_confirmed", "Ask the user to confirm this exact venue, date, time and party size, then call again with confirmed=true.")
+        attempt = s.scalar(select(func.count()).select_from(Booking).where(
+            Booking.plan_id == plan.id, Booking.option_id == option.id))
+        place = {**option.snapshot, "place_id": option.external_id, "name": option.name}
+        plan_id, opt_id = plan.id, option.id
+        party_size = party_size or plan.party_size
+        guest = {"name": user.full_name or user.display_name, "email": user.email}
+        phone_e164 = normalize_phone(phone) or user.phone_e164
+
+    missing = [name for name, value in (("date", date), ("party_size", party_size), ("phone", phone_e164)) if not value]
+    if missing:
+        return _fail("missing_required_slots", f"Can't book yet — still need: {', '.join(missing)}.", missing=missing)
+    try:
+        day = _date.fromisoformat(date)
+    except ValueError:
+        return _fail("bad_date_format", "Date must be YYYY-MM-DD.")
+    if day < clock.today_in(venue_tz):
+        return _fail("date_in_past", f"{date} is already past in {clock.abbrev(venue_tz)} — pick an upcoming date.")
+    want = _to_clock(time_of_day)
+    if want is None:
+        return _fail("missing_required_slots", "Can't book yet — still need: time_of_day.", missing=["time_of_day"])
+
+    try:
+        venue, slots = _open_slots(place, date, party_size)
+        if slots is None:
+            return _fail("party_over_max", f"{venue['name']} seats up to {venue['max_party_size']}.", max_party=venue["max_party_size"])
+        slot = _find_slot(slots, want)
+        if slot is None:
+            return _fail("slot_full", f"{venue['name']} has no table at {want}.", alternatives=[t for t, _ in slots])
+        policy = venue.get("cancellation_policy")
+        if policy and not accept_cancellation_policy:
+            return _fail("cancellation_policy_not_accepted",
+                         f"{venue['name']} charges ${policy['fee_cents'] / 100:.0f} for a cancellation within "
+                         f"{policy['free_cancellation_hours']} hours of the reservation. Tell the user, and book "
+                         "again with accept_cancellation_policy=true only if they agree.",
+                         cancellation_policy=policy)
+
+        key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"seatall:{plan_id}:{opt_id}:{slot['slot_id']}:{attempt}"))
+        hold = provider.create_hold(slot["slot_id"], user_id, party_size, f"{key}:hold")
+        try:
+            res = provider.confirm_reservation(
+                hold["hold_token"], user_id, {**guest, "phone": phone_e164}, f"{key}:confirm",
+                accept_cancellation_policy=bool(policy and accept_cancellation_policy))
+        except Exception:
+            try:
+                provider.release_hold(hold["hold_id"])
+            except Exception:
+                log.warning("could not release hold %s", hold["hold_id"])
+            raise
+    except provider.ProviderUnavailable:
+        return _fail("timeout", "The booking system didn't respond. Nothing was booked; offer to try again.")
+    except provider.ProviderError as exc:
+        return _fail(exc.code, exc.message)
+
+    starts = datetime.fromisoformat(res["starts_at"].replace("Z", "+00:00"))
+    try:
+        with session_scope() as s:
+            s.add(Booking(
+                plan_id=plan_id, option_id=opt_id, booked_by=caller, provider="mock", status="confirmed",
+                start_at=starts, party_size=party_size, booking_phone_e164=phone_e164,
+                hold_expires_at=datetime.fromisoformat(hold["expires_at"].replace("Z", "+00:00")),
+                confirmation_number=res["confirmation_code"], deposit_required=False,
+                cancellation_policy=({**res["cancellation_policy"], "free_cancellation_until": res["free_cancellation_until"]}
+                                     if res.get("cancellation_policy") else None),
+                provider_venue_id=venue["venue_id"], provider_hold_id=hold["hold_id"],
+                external_ref=res["reservation_id"], idempotency_key=key,
+            ))
+            plan = current_plan(s, thread_id)
+            plan.status, plan.selected_option_id = "booked", opt_id
+            plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
+            plan.party_size, plan.timezone = party_size, venue["timezone"]
+    except IntegrityError:
+        return _fail("already_booked", "This venue is already booked for this plan.")
+
+    local = starts.astimezone(ZoneInfo(venue["timezone"])).strftime("%H:%M")
+    return _booking_summary(venue["name"], local, date, party_size, res["confirmation_code"],
+                            res.get("cancellation_policy"), clock.abbrev(venue["timezone"]))

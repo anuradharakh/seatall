@@ -1,0 +1,81 @@
+"""HTTP client for the demo booking provider (apps/fake_booking, port 8090).
+
+One module is the swap point for a real provider later. Every call raises
+ProviderUnavailable (network) or ProviderError (the provider said no); callers
+turn those into a message the agent can act on.
+"""
+
+import os
+
+import requests
+
+TIMEOUT = float(os.getenv("BOOKING_PROVIDER_TIMEOUT", "10"))
+
+
+class ProviderUnavailable(Exception):
+    """The provider did not answer."""
+
+
+class ProviderError(Exception):
+    """The provider answered with an error (`code` is its machine-readable reason)."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.status, self.code, self.message = status, code, message
+
+
+def _base() -> str:
+    return os.getenv("BOOKING_PROVIDER_URL", "http://localhost:8090").rstrip("/")
+
+
+def _call(method: str, path: str, headers: dict | None = None, **kwargs) -> dict:
+    try:
+        resp = requests.request(method, _base() + path, headers=headers, timeout=TIMEOUT, **kwargs)
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        raise ProviderUnavailable(str(exc)) from exc
+    if resp.status_code >= 400:
+        try:
+            err = resp.json().get("error") or {}
+        except ValueError:
+            err = {}
+        if not err and resp.status_code == 422:
+            err = {"code": "invalid_request", "message": "The provider rejected the request."}
+        raise ProviderError(resp.status_code, err.get("code", "provider_error"), err.get("message", resp.text[:200]))
+    return resp.json()
+
+
+def register_venue(place: dict) -> dict:
+    """Register a Google Places result (idempotent); returns the provider venue."""
+    return _call("POST", "/v1/demo/venues", json={
+        "place_id": place["place_id"], "name": place["name"], "address": place.get("address") or place["name"],
+        "price_level": place.get("price_level"),
+    })
+
+
+def availability(venue_id: str, date: str, party_size: int) -> dict:
+    return _call("GET", "/v1/availability", params={"venue_id": venue_id, "date": date, "party_size": party_size})
+
+
+def create_hold(slot_id: str, user_id: str, party_size: int, key: str) -> dict:
+    return _call("POST", "/v1/holds", headers={"Idempotency-Key": key},
+                 json={"slot_id": slot_id, "user_id": user_id, "party_size": party_size})
+
+
+def release_hold(hold_id: str) -> dict:
+    return _call("DELETE", f"/v1/holds/{hold_id}")
+
+
+def confirm_reservation(hold_token: str, user_id: str, guest: dict, key: str,
+                        accept_cancellation_policy: bool = False, special_requests: str | None = None) -> dict:
+    return _call("POST", "/v1/reservations", headers={"Idempotency-Key": key}, json={
+        "hold_token": hold_token, "user_id": user_id, "guest": guest,
+        "accept_cancellation_policy": accept_cancellation_policy, "special_requests": special_requests,
+    })
+
+
+def get_reservation(reservation_id: str) -> dict:
+    return _call("GET", f"/v1/reservations/{reservation_id}")
+
+
+def cancel_reservation(reservation_id: str) -> dict:
+    return _call("POST", f"/v1/reservations/{reservation_id}/cancel")

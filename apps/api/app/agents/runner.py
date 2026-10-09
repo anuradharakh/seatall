@@ -5,11 +5,19 @@
 # and the venue cards are pulled from the search/rank tool outputs.
 
 import json
+import os
+
+from langgraph.errors import GraphRecursionError
 
 from app.agents.orchestrator import agent
 from app.data.directory import USERS
 from app.persistence.messages import save_message
 from app.services.resolution import group_for_chat
+
+
+# Bounded cost: a turn may call at most this many tools (each costs ~2 graph steps).
+MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "8"))
+GAVE_UP = "That took more steps than I'm allowed in one go — tell me what to focus on and I'll continue."
 
 
 def _tag_sender(user_id: str, chat_id: str, message: str) -> str:
@@ -76,7 +84,7 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         }
         return labels.get(status, "Checked table availability")
     if name == "book_reservation":
-        return "Preparing your booking" if result.get("booked") else "Checking booking details"
+        return "Booked the table" if result.get("booked") else "Checking booking details"
     return None
 
 
@@ -102,18 +110,26 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "group_id": group_id,
         "user_id": user_id,
         "user_timezone": user_timezone,
-    }}
+    }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
 
     places: list = []
     reply = ""
 
     save_message(group_id, user_id, message)
 
-    for chunk in agent.stream(
+    chunks = agent.stream(
         {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message)}]},
         config=config,
         stream_mode="updates",
-    ):
+    )
+    while True:
+        try:
+            chunk = next(chunks)
+        except StopIteration:
+            break
+        except GraphRecursionError:
+            reply = GAVE_UP
+            break
         for node, update in chunk.items():
             for msg in (update or {}).get("messages", []) or []:
                 kind = msg.__class__.__name__
