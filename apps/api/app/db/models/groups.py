@@ -24,7 +24,8 @@ class Group(Base):
     # Other names members use for the group ("wine night") — used to resolve group references.
     aliases: Mapped[list[str]] = mapped_column(TEXT_ARRAY, nullable=False, server_default=empty_array())
     recurring: Mapped[dict | None] = mapped_column(JSONB)
-    # Structured defaults: {"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even"}
+    # Structured defaults: {"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even",
+    #  "source": "inferred"} (source present only when SeatAll learned them; confirm before use)
     norms: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     summary: Mapped[str | None] = mapped_column(Text)
     last_meetup_at: Mapped[datetime | None] = mapped_column(TS)

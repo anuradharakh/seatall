@@ -1,4 +1,4 @@
-# app/data/mock_groups.py
+# tests/fixtures/mock_groups.py
 # SeatAll mock groups — one group per resolution / planning scenario.
 #
 # GROUP FIELDS

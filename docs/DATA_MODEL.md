@@ -210,7 +210,7 @@ Busy times are fetched live and never stored (CAL-04).
 | `status` | text | Yes | `'active'` | IN (`active`, `archived`) | | GR-05 |
 | `recurring` | jsonb | No | | | `{"frequency": "weekly", "day": "thu"}`; used for "my Thursday group" and reminders | GR-11 |
 | `aliases` | text[] | Yes | `'{}'` | | Other names members use ("wine night") — used to resolve group references | GR-03 |
-| `norms` | jsonb | Yes | `'{}'` | | Structured defaults: `{"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even"}` — budget and area fallbacks for plans | GR-13 |
+| `norms` | jsonb | Yes | `'{}'` | | Structured defaults: `{"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even"}` — budget and area fallbacks for plans. Optional `"source": "inferred"` when SeatAll learned them from past outings (the agent confirms before using) | GR-13 |
 | `summary` | text | No | | | Group profile, written by memory consolidation | |
 | `last_meetup_at` | timestamptz | No | | | | GR-14 |
 | `created_by` | uuid | Yes | | FK → `users` | | |

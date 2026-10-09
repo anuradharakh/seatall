@@ -115,7 +115,7 @@ Uses the booking from scenario A.
 | P0-02 | Migration | Same migrations on Cloud SQL | Identical tables/constraints to local | Alembic | Infra |
 | P0-03 | Seed | Run seed twice | Same row counts, no duplicates | Upsert by handle | Integration |
 | P0-04 | Seed | No real emails in seed | All emails end `@example.com` | Seed script | Manual |
-| P0-05 | Repository swap | All flows that used `mock_users.py` | Same behavior; file deleted | Code review + tests | Integration |
+| P0-05 | Repository swap | All flows that used `mock_users.py` | Same behavior; mocks only in `tests/fixtures/` | Code review + tests | Integration |
 | P0-06 | Preferences | Brand-new user, empty profile (v9 #6) | Agent uses defaults, asks once | `NULL` = never answered | Integration |
 | P0-07 | Preferences | "No restrictions" vs never answered (v9 #43, #44) | `'{}'` vs `NULL` stored and read correctly | Nullable arrays | Unit |
 | P0-08 | Preferences | User declined a field (v9 #7) | Agent never asks again | `declined_fields` | Integration |

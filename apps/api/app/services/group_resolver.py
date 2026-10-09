@@ -2,7 +2,7 @@
 # Group name resolution, preference aggregation, conflict detection, availability.
 
 from collections import Counter
-from app.data.mock_users import MOCK_USERS, MOCK_GROUPS
+from app.data.directory import MOCK_USERS, MOCK_GROUPS
 from typing import Optional
 
 

@@ -89,7 +89,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S2** | Full schema | S1 | All tables from `DATA_MODEL.md` created; upgrade ↔ downgrade clean |
 | **S3** | Cloud SQL early check | S2 | Instance created; same migrations run on an **empty** prod database; extensions enabled |
 | **S4** | Seed data | S2 | Seed runs twice with no duplicates; no real emails |
-| **S5** | Repository layer, mocks removed | S4 | App behaves as before with data from Postgres; `mock_users.py` deleted |
+| **S5** | Repository layer, mocks removed | S4 | App behaves as before with data from Postgres; mocks only in test fixtures |
 | **S6** | Short-term memory | S5 | Restart mid-conversation → conversation continues; ReAct agent is the default |
 | **S7** | Plans, messages, booking + cancel through the agent tools | S6 | One planning chat creates plan, participants, options, messages; organizer books and cancels through `apps/fake_booking` |
 | **S8** | Group chat, live | S7 | Two browsers, two users, one thread: messages appear in < 1 s; `@SeatAll` replies once; non-member gets 403 |
@@ -178,15 +178,15 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 - [ ] `scripts/seed.py` + `seed/data.py`: Beste's **12 scenario personas** (brand-new user, two Sams, declined budget, declined everything, other timezone, stale prefs, …) mapped to v2 fields; **17 groups** (owner → admin); 3 group chats; one `group` conversation per group and one `assistant` conversation per user; `make seed` / `make fresh`
 - [ ] Emails `<handle>@example.com`; `seed/accounts.local.json` (git-ignored) maps handles to **test Gmail accounts** for Calendar testing (seatall.test.alberto / anu / beste / minhae / sam)
 - [ ] Upsert by handle → safe to run twice
-- [ ] Temporary legacy-ID map (`user_001` → UUID) so the current user picker keeps working until S12
 
 ### S5 — Repository layer, mocks removed
 
-- [ ] `app/db/repositories/` for users, preferences, groups, plans, conversations/messages
-- [ ] `user_db.py`, `group_resolver.py`, `resolution.py` keep their function names and return shapes, now backed by repositories
-- [ ] `availability_service.py`: mock busy slots read from a dev-only fixture file
-- [ ] Remove all `MOCK_USERS` / `MOCK_GROUPS` imports (`main.py`, `runner.py`, `profile_node.py`, `user_db.py`, `group_resolver.py`, `availability_service.py`, `resolution.py`, tests); delete `app/data/mock_users.py`
-- [ ] Existing tests run against the test database
+- [x] S5a: migration `0002` adds `groups.aliases` and structured `groups.norms` (resolution needs them)
+- [ ] `app/data/directory.py`: users, preferences, friends and groups read from Postgres in the record shapes `resolution.py` already uses (`USERS`, `GROUPS`, plus the older `MOCK_USERS` / `MOCK_GROUPS` shapes), cached 30 s (`SEATALL_DIRECTORY_CACHE_SECONDS`). Plan and message tables get their reads/writes in S7
+- [ ] IDs are UUID strings; the user picker lists users from Postgres (no legacy `user_001` map)
+- [ ] Mock busy slots read from the dev-only fixture `seed/mock_calendars.json` (removed in S16)
+- [ ] All `app.data.mock_users` imports switched to `app.data.directory`; `mock_users.py` / `mock_groups.py` moved to `tests/fixtures/` (scenario tests load them with `directory.override()`)
+- [ ] `tests/db/test_directory.py`: the same scenarios (aliases, two Sams, declined fields, inferred norms, pending member) pass on seeded Postgres
 
 ### S6 — Short-term memory
 
