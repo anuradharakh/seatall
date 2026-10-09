@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.models import Booking, PlanOption, User
 from app.db.session import session_scope
-from app.persistence.messages import _uuid
+from app.persistence.messages import _uuid, save_message
 from app.persistence.plans import current_plan
 from app.services import booking_provider as provider
 from app.services import clock
@@ -31,6 +31,14 @@ log = logging.getLogger(__name__)
 
 MATCH_MINUTES = 15  # a requested time within this of a provider slot counts as that slot
 E164 = re.compile(r"^\+[1-9][0-9]{6,14}$")
+
+
+def _notify_others(session, plan, actor: uuid.UUID, kind: str, body: str) -> None:
+    """A bell alert for every other person in the plan (members only; guests have no account)."""
+    from app.db.models import Notification, PlanParticipant
+    for uid in session.scalars(select(PlanParticipant.user_id).where(
+            PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None), PlanParticipant.user_id != actor)):
+        session.add(Notification(user_id=uid, plan_id=plan.id, group_id=plan.group_id, type=kind, body=body))
 
 
 def _fail(reason: str, message: str, **extra) -> dict:
@@ -231,8 +239,15 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             plan.status, plan.selected_option_id = "booked", opt_id
             plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
             plan.party_size, plan.timezone = party_size, venue["timezone"]
+            who = user.display_name
+            line = (f"{who} booked {venue['name']} for {party_size} on {starts.astimezone(ZoneInfo(venue['timezone'])):%a %b %-d at %-I:%M %p}"
+                    f" (demo booking, code {res['confirmation_code']}).")
+            _notify_others(s, plan, caller, "booking_confirmed", line)
+            thread_id = plan.thread_id
     except IntegrityError:
         return _fail("already_booked", "This venue is already booked for this plan.")
+    if thread_id:
+        save_message(thread_id, user_id, line, sender_type="system", plan_id=str(plan_id))
 
     local = starts.astimezone(ZoneInfo(venue["timezone"])).strftime("%H:%M")
     return _booking_summary(venue["name"], local, date, party_size, res["confirmation_code"],
@@ -247,8 +262,6 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
     the booking and the plan are marked cancelled, with a system message in the chat.
     """
     from app.db.models import Plan
-    from app.persistence.messages import save_message
-
     caller, pid = _uuid(user_id), _uuid(plan_id)
     with session_scope() as s:
         plan = s.get(Plan, pid) if pid else None
@@ -287,6 +300,7 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
         booking.status, booking.cancelled_reason = "cancelled", "by_user"
         plan = s.get(Plan, booking.plan_id)
         plan.status, plan.cancelled_at = "cancelled", func.now()
+        _notify_others(s, plan, caller, "booking_cancelled", f"The booking at {venue_name} was cancelled.")
     fee_text = f" A ${fee_cents / 100:.0f} late-cancellation fee applies." if fee_cents else ""
     text = f"The booking at {venue_name} was cancelled.{fee_text}"
     if thread_id:
