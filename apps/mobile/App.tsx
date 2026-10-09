@@ -6,6 +6,7 @@ import UserSelectScreen from "./src/components/UserSelectScreen";
 import ChatScreen from "./src/components/ChatScreen";
 import HomeScreen from "./src/components/HomeScreen";
 import FriendsScreen from "./src/components/FriendsScreen";
+import GroupChatScreen from "./src/components/GroupChatScreen";
 import ProfileScreen from "./src/components/ProfileScreen";
 import BottomTabs, { Tab } from "./src/components/BottomTabs";
 import Wordmark from "./src/components/Wordmark";
@@ -14,7 +15,7 @@ import { BellIcon } from "./src/components/Icons";
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
 import { useFontsReady } from "./src/constants/typography";
-import { User } from "./src/types";
+import { MyGroup, User } from "./src/types";
 
 export default function App() {
   const fontsReady = useFontsReady();
@@ -23,6 +24,7 @@ export default function App() {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [starterText, setStarterText] = useState<string>("");
+  const [openGroup, setOpenGroup] = useState<MyGroup | null>(null);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/users`)
@@ -54,6 +56,7 @@ export default function App() {
 
   const signOut = () => {
     setSelectedUser(null);
+    setOpenGroup(null);
     setActiveTab("home");
   };
 
@@ -89,9 +92,19 @@ export default function App() {
           />
         </View>
 
-        {activeTab === "friends" && (
-          <FriendsScreen user={selectedUser} onStartChat={goToPlan} />
-        )}
+        {activeTab === "friends" &&
+          (openGroup && openGroup.conversation_id ? (
+            <GroupChatScreen
+              key={openGroup.conversation_id}
+              user={selectedUser}
+              conversationId={openGroup.conversation_id}
+              title={openGroup.name}
+              group={openGroup}
+              onBack={() => setOpenGroup(null)}
+            />
+          ) : (
+            <FriendsScreen user={selectedUser} onOpenGroup={setOpenGroup} />
+          ))}
 
         {activeTab === "profile" && (
           <ProfileScreen

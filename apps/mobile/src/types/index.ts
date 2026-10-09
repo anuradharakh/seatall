@@ -59,3 +59,58 @@ export type Place = {
   maps_url?: string;
   reservation?: Reservation;
 };
+
+// ── Live group chat (S8) ─────────────────────────────────────────────────────
+export type OptionVenue = {
+  option_id?: string;
+  place_id?: string;
+  name: string;
+  address?: string;
+  rating?: number;
+  price_level?: string;
+  group_match_score?: number;
+  match_reasons?: string[];
+};
+
+export type VoteSummary = {
+  plan_id: string;
+  options: { option_id: string; name: string; votes: number }[];
+  leading_option_ids: string[];
+  voted: number;
+  eligible: number;
+  all_voted: boolean;
+};
+
+export type ConvMessage = {
+  id: number;
+  conversation_id: string;
+  plan_id: string | null;
+  sender_type: "user" | "guest" | "agent" | "system";
+  sender_user_id: string | null;
+  sender_name: string | null;
+  text: string | null;
+  card: any;
+  card_type: "options" | "vote" | "rsvp" | "suggestion" | "booking" | "availability" | null;
+  mentions_agent: boolean;
+  client_msg_id: string | null;
+  created_at: string;
+};
+
+export type Person = { id: string; handle: string; display_name: string; photo_url?: string | null };
+export type FriendPerson = Person & { via: "friend" | "group" };
+export type MyGroup = {
+  id: string;
+  name: string;
+  conversation_id: string | null;
+  is_admin: boolean;
+  members: (Person & { role: string })[];
+};
+
+export type PlanView = {
+  id: string;
+  status: string;
+  organizer_id: string;
+  votes: VoteSummary;
+  my_vote: string | null;
+  book_option_ids: string[];
+};
