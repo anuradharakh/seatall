@@ -8,6 +8,7 @@ import json
 
 from app.agents.orchestrator import agent
 from app.data.directory import USERS
+from app.persistence.messages import save_message
 from app.services.resolution import group_for_chat
 
 
@@ -106,6 +107,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     places: list = []
     reply = ""
 
+    save_message(group_id, user_id, message)
+
     for chunk in agent.stream(
         {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message)}]},
         config=config,
@@ -128,6 +131,9 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                         text = _msg_text(msg)
                         if text.strip():
                             reply = text
+
+    if reply:
+        save_message(group_id, user_id, reply, sender_type="agent")
 
     yield "result", {
         "type": "result",
