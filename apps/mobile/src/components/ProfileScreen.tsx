@@ -4,7 +4,8 @@ import { View, Text, ScrollView, Pressable, Linking, StyleSheet } from "react-na
 import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { User } from "../types";
+import { getSuggestions, resolveSuggestion } from "../services/chatApi";
+import { Suggestion, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import { PrimaryButton, GhostButton } from "./Buttons";
@@ -46,6 +47,48 @@ function PrefSection({
     </View>
   );
 }
+
+// "Save to profile?" — things you said in chat that SeatAll isn't sure should become permanent.
+function SuggestionsBlock({ userId }: { userId: string }) {
+  const [items, setItems] = useState<Suggestion[]>([]);
+  const load = () => getSuggestions(userId).then(setItems).catch(() => {});
+  useEffect(() => { load(); }, [userId]);
+  if (items.length === 0) return null;
+
+  const answer = async (id: string, accept: boolean) => {
+    await resolveSuggestion(userId, id, accept).catch(() => {});
+    load();
+  };
+
+  return (
+    <View style={sugStyles.card}>
+      <Text style={sugStyles.title}>Save to profile?</Text>
+      {items.map((s) => (
+        <View key={s.id} style={sugStyles.row}>
+          <Text style={sugStyles.quote}>“{s.quote}”</Text>
+          <Text style={sugStyles.what}>{s.field.replace(/_/g, " ")}: {s.value}</Text>
+          <View style={sugStyles.buttons}>
+            <Pressable style={sugStyles.save} onPress={() => answer(s.id, true)}><Text style={sugStyles.saveText}>Save</Text></Pressable>
+            <Pressable style={sugStyles.skip} onPress={() => answer(s.id, false)}><Text style={sugStyles.skipText}>Not now</Text></Pressable>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const sugStyles = StyleSheet.create({
+  card: { backgroundColor: COLORS.paperDeep, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: 14, marginBottom: 14 },
+  title: { fontFamily: FONT.display, fontSize: 18, color: COLORS.text, marginBottom: 6 },
+  row: { paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.hairSoft },
+  quote: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.inkSoft },
+  what: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.text, marginTop: 2 },
+  buttons: { flexDirection: "row", gap: 8, marginTop: 8 },
+  save: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, backgroundColor: COLORS.primary },
+  saveText: { fontFamily: FONT.bold, fontSize: 12, color: "#fff" },
+  skip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border },
+  skipText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.muted },
+});
 
 export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props) {
   const p = user.preferences;
@@ -100,6 +143,8 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props
         <Text style={styles.memberType}>{user.member_type.replace(/_/g, " ")}</Text>
         {!!user.email && <Text style={styles.email}>{user.email}</Text>}
       </View>
+
+      <SuggestionsBlock userId={user.user_id} />
 
       {/* Google Calendar */}
       <View style={styles.calCard}>

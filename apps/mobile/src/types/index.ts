@@ -106,6 +106,8 @@ export type MyGroup = {
   members: (Person & { role: string })[];
 };
 
+export type Suggestion = { id: string; field: string; value: string; quote: string; status: string };
+
 export type PlanView = {
   id: string;
   status: string;

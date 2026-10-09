@@ -21,6 +21,7 @@ from app.state.memory import GROUP_MEMORY
 from app.persistence import plans as plan_store, tokens
 from app.chat.broker import broker
 from app.routers.chat import router as chat_router
+from app.routers.memory import router as memory_router
 from app.routers.plans import router as plans_router
 from app.routers.social import router as social_router
 from app.routers.stream import router as stream_router
@@ -52,6 +53,7 @@ app.include_router(chat_router)
 app.include_router(stream_router)
 app.include_router(social_router)
 app.include_router(plans_router)
+app.include_router(memory_router)
 
 app.add_middleware(
     CORSMiddleware,

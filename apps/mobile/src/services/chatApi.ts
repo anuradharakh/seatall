@@ -1,7 +1,7 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
 // `user_id` is a query parameter until real login lands (S12).
 import { API_BASE_URL } from "../constants/api";
-import { ConvMessage, FriendPerson, MyGroup, Person, PlanView, VoteSummary } from "../types";
+import { ConvMessage, FriendPerson, MyGroup, Person, PlanView, Suggestion, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
@@ -46,3 +46,8 @@ function uuid(): string {
     return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
   });
 }
+
+export const getSuggestions = (u: string) =>
+  call<{ suggestions: Suggestion[] }>("/api/me/suggestions", u).then((r) => r.suggestions);
+export const resolveSuggestion = (u: string, id: string, accept: boolean) =>
+  call<Suggestion>(`/api/me/suggestions/${id}/${accept ? "accept" : "dismiss"}`, u, { method: "POST" });
