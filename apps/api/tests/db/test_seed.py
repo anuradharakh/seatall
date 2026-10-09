@@ -106,6 +106,13 @@ def test_two_sams_distinguishable(seeded):
     assert row.n == 2 and row.h == 2
 
 
+def test_group_aliases_and_structured_norms(seeded):
+    eng, _, _ = seeded
+    g = _one(eng, "SELECT aliases, norms FROM groups WHERE name LIKE 'Wine Thursday%'")
+    assert "wine night" in g.aliases
+    assert g.norms["budget_tier"] == 3 and g.norms["home_area"] == "West Loop"
+
+
 def test_archived_group_and_mentions(seeded):
     eng, _, _ = seeded
     assert _one(eng, "SELECT status FROM groups WHERE name = 'Maya''s Farewell'").status == "archived"

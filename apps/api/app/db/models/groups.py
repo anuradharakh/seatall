@@ -21,8 +21,11 @@ class Group(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     name: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'active'"))
+    # Other names members use for the group ("wine night") — used to resolve group references.
+    aliases: Mapped[list[str]] = mapped_column(TEXT_ARRAY, nullable=False, server_default=empty_array())
     recurring: Mapped[dict | None] = mapped_column(JSONB)
-    norms: Mapped[list[str]] = mapped_column(TEXT_ARRAY, nullable=False, server_default=empty_array())
+    # Structured defaults: {"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even"}
+    norms: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     summary: Mapped[str | None] = mapped_column(Text)
     last_meetup_at: Mapped[datetime | None] = mapped_column(TS)
     created_by: Mapped[uuid.UUID] = mapped_column(

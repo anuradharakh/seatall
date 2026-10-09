@@ -103,7 +103,8 @@ erDiagram
         text name
         text status "active, archived"
         jsonb recurring
-        text_array norms
+        text_array aliases
+        jsonb norms "budget_tier, home_area, vibe, split"
         text summary "written by memory job"
         timestamptz last_meetup_at
         uuid created_by FK
