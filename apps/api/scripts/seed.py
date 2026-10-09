@@ -61,8 +61,9 @@ def seed(emails: dict[str, str]) -> dict[str, int]:
         now = datetime.now(timezone.utc)
         for g in GROUPS:
             gid, cid = sid("group", g["key"]), sid("group-chat", g["key"])
-            upsert(s, Group, [{"id": gid, "name": g["name"], "status": g["status"], "recurring": g.get("recurring"),
-                               "norms": g.get("norms", []), "created_by": sid("user", g["admin"])}], ["id"])
+            upsert(s, Group, [{"id": gid, "name": g["name"], "status": g["status"], "aliases": g.get("aliases", []),
+                               "recurring": g.get("recurring"), "norms": g.get("norms", {}),
+                               "created_by": sid("user", g["admin"])}], ["id"])
             members = [{"handle": g["admin"], "role": "admin"}] + [m if isinstance(m, dict) else {"handle": m} for m in g["members"]]
             upsert(s, GroupMember, [{
                 "group_id": gid, "user_id": sid("user", m["handle"]), "role": m.get("role", "member"),

@@ -209,12 +209,13 @@ Busy times are fetched live and never stored (CAL-04).
 | `name` | text | Yes | | 1–80 chars | | GR-02 |
 | `status` | text | Yes | `'active'` | IN (`active`, `archived`) | | GR-05 |
 | `recurring` | jsonb | No | | | `{"frequency": "weekly", "day": "thu"}`; used for "my Thursday group" and reminders | GR-11 |
-| `norms` | text[] | Yes | `'{}'` | | "we split evenly" | GR-13 |
+| `aliases` | text[] | Yes | `'{}'` | | Other names members use ("wine night") — used to resolve group references | GR-03 |
+| `norms` | jsonb | Yes | `'{}'` | | Structured defaults: `{"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even"}` — budget and area fallbacks for plans | GR-13 |
 | `summary` | text | No | | | Group profile, written by memory consolidation | |
 | `last_meetup_at` | timestamptz | No | | | | GR-14 |
 | `created_by` | uuid | Yes | | FK → `users` | | |
 
-Aliases, group type, icon and last-active are not in scope (v9 GR-03, GR-04, GR-19, GR-20).
+Group type, icon and last-active are not in scope (v9 GR-04, GR-19, GR-20). `aliases` and structured `norms` were added in migration `0002` because the group-resolution logic already uses them (decision 2026-10-09).
 
 ### `group_members`
 
@@ -578,7 +579,7 @@ Created by `PostgresSaver.setup()` / `PostgresStore.setup()`; used only through 
 | Max travel, transport mode, budget per category | PR-08, PR-09, PR-18 | Columns on `user_preferences` |
 | Special requests, cancellation reason | PL-18, PL-23 | Columns on `plans` |
 | Favorite / blocked venues, blocked users | PR-16, GR-17 | Tables |
-| Group aliases, type, icon, presence | GR-03, GR-04, GR-19…24 | Columns on `groups` |
+| Group type, icon, presence | GR-04, GR-19…24 | Columns on `groups` |
 | Guest contact details, invite delivery | GU-04, GU-07 | Tables |
 | Push tokens, SMS verification | SYS-03, U-15 | `push_tokens`, `phone_verified_at` |
 | Mood boards, saved items, read receipts | PR-22, SYS-13, CV-12 | Tables |
