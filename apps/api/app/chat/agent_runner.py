@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.db.models import Conversation, Plan
 from app.db.session import get_engine, session_scope
+from app.persistence import plans as plan_store
 from app.persistence.messages import _uuid, save_message
 
 log = logging.getLogger(__name__)
@@ -54,9 +55,10 @@ def _context(conversation_id: str) -> tuple[str, str, str | None]:
         return conv.kind, thread, plan_id
 
 
-def _options_card(places: list) -> dict | None:
+def _options_card(places: list, plan_id: str | None = None) -> dict | None:
+    """Venue picks as an options card; `plan_id` (when the chat has a plan) lets the UI vote."""
     venues = [{k: v.get(k) for k in CARD_FIELDS if k in v} for v in places or []]
-    return {"venues": venues} if venues else None
+    return ({"venues": venues} | ({"plan_id": plan_id} if plan_id else {})) if venues else None
 
 
 def run_for_message(conversation_id: str, user_id: str, message: str, user_timezone: str | None = None) -> None:
@@ -71,7 +73,7 @@ def run_for_message(conversation_id: str, user_id: str, message: str, user_timez
                     user_id, thread, message, user_timezone, shared=kind != "assistant", persist=False):
                 if event == "result":
                     reply, places = payload.get("reply", ""), payload.get("places", [])
-            card = _options_card(places)
+            card = _options_card(places, plan_id or plan_store.current_plan_id(thread))
             if reply or card:
                 save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=plan_id,
                              card=card, card_type="options" if card else None)
