@@ -65,14 +65,16 @@ psql: ## Open a psql shell on the local database
 
 # ── Migrations ───────────────────────────────────────────────────────────────
 
-migrate: ## Apply all migrations (alembic upgrade head) to DATABASE_URL
+migrate: ## Apply all migrations (alembic upgrade head) + LangGraph memory tables to DATABASE_URL
 	@cd $(API_DIR) && $(VPY) -m alembic upgrade head && $(VPY) -m alembic current
+	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 
 migrate-down: ## Undo all migrations (alembic downgrade base) — local only
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base
 
 migrate-redo: ## Downgrade to base and upgrade again (reversibility check) — local only
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base && $(VPY) -m alembic upgrade head
+	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 
 seed: ## Load seed users, preferences, groups and chats into the local database (idempotent)
 	@cd $(API_DIR) && $(VPY) -m scripts.seed

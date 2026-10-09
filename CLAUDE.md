@@ -1,0 +1,87 @@
+# SeatAll — context for Claude Code
+
+SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group, the agent
+(`@SeatAll`) proposes venues, members vote, and the plan organizer books. This repo is the
+**production system** (target: GCP), not a POC.
+
+- **In scope:** `apps/api` (FastAPI + LangGraph ReAct agent, Gemini on Vertex AI) and `apps/mobile`
+  (Expo, shipped as a **web** app). `apps/fake_booking` = demo booking provider (Alberto).
+  `apps/mcp` is archived — don't touch it.
+- **Team:** Anu (owner of data model + memory, works with Claude), Beste, Alberto, Minhae (testing).
+
+## Read first
+
+`docs/README.md` (index) → `docs/ROLLOUT_PLAN.md` (steps S0–S20, the working agreement) →
+`docs/DATA_MODEL.md` (schema source of truth) → `docs/MEMORY.md` → `docs/ARCHITECTURE.md`,
+`docs/AGENT_DESIGN.md`, `docs/QA_TEST_PLAN.md` (TEST_001 "3 Girls" happy path, scenarios A/B/C).
+
+## Working agreement (must follow)
+
+1. **Plan before code.** Small steps, one rollout step (S<n>) at a time.
+2. After each step: show `git status` + diff summary, run the tests, then **stop and wait for Anu's
+   explicit "approved, commit"** before committing.
+3. **Never push, never change GCP** (Cloud SQL, Cloud Run, secrets, IAM) without separate explicit approval.
+4. Commits: **Conventional Commits** with a scope — `feat(db): …`, `fix(api): …`, `docs(plan): …`,
+   `refactor(…)`, `test(…)`, `chore(…)`. Body explains why and ends with `Plan step: S<n>`.
+5. **No merge commits** — rebase unpushed work onto `origin/master`.
+6. Keep code minimal; update the docs in the same commit when a decision or schema changes.
+7. **Secrets:** never print or commit values from `apps/api/.env` or `apps/api/seed/accounts.local.json`
+   (both git-ignored). Real emails never go into committed files.
+
+## Key decisions
+
+- Postgres only (local Docker → Cloud SQL), **no Firestore**. One environment: **GCP prod**, proven locally first.
+- ReAct agent (`create_react_agent`) is the default; legacy fixed graph behind `SEATALL_USE_AGENT=false`.
+- Memory: short-term = LangGraph `PostgresSaver` (schema `langgraph`); long-term = `PostgresStore` +
+  pgvector + `user_signals` / `memory_suggestions` tables. Postgres tables are the source of truth.
+- Live group chat: SSE + Postgres LISTEN/NOTIFY. Say "group", never "room".
+- Roles: one **group admin** per group; the **plan organizer** alone sees Book. Advisory voting
+  (`plan_votes`, one vote per participant, most-voted option gets the Book button). No deadline.
+- `friends` table = one-sided adds (source `contacts` | `handle`), **no request/accept flow**.
+  Friends shown = friends rows ∪ shared-group members. Admin creates groups from friends.
+- Preferences are tri-state: `None` = never answered, `[]` = answered "none"; `declined_fields`;
+  `field_meta[field].source` = onboarding | profile | chat | accepted_suggestion | inferred.
+
+## Commands (repo root; `make help` lists all)
+
+```
+make setup / make db-up / make db-check
+make migrate      # alembic upgrade head + LangGraph tables (scripts/setup_langgraph.py)
+make seed         # idempotent seed (12 personas, 17 groups); make fresh = redo + seed
+make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests
+make api          # :8080      make web   # Expo web :8081 (needs Node 20)     make booking  # :8090
+```
+
+Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `seatall-postgres`.
+Prod plan: Cloud SQL instance `seatall-db`, database `seatall`, user `seatall_app`.
+Gemini needs `gcloud auth application-default login` on the Mac (Anu does this herself).
+
+## Code map (data + memory)
+
+- `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`.
+- `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
+  uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
+- `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
+- `apps/api/seed/` — `data.py`, `mock_calendars.json` (dev-only busy blocks until S16),
+  `accounts.local.json` (git-ignored test Gmail mapping).
+- `apps/api/tests/fixtures/` — Beste's original mock personas/groups (fixed `user_001` ids) for the
+  resolution scenario tests; `tests/db/` = tests against real Postgres.
+
+## Status (update this section after every commit)
+
+Branch `feature/postgres-memory` (tracks origin; several local commits not pushed yet).
+
+- Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory.
+- S3 (Cloud SQL early check) not done — needs GCP approval.
+- S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
+  `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
+- Next: S7 plans/messages/booking + cancel → S8 live group chat → S9 long-term memory → S10 local
+  acceptance (whole team) → S11 promote to Cloud SQL.
+
+## Known gaps (fix in the step noted)
+
+- `seatall.db` (SQLite) still holds Google Calendar tokens → S16.
+- Agent `thread_id` = client-generated conversation id → plan id in S7.
+- `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12 login.
+- Stray `apps/api/app/.env` can be deleted (keys already in `apps/api/.env`).

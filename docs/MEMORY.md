@@ -45,7 +45,8 @@ Postgres tables (truth) ──────────────┬───�
 | Setting | Value |
 |---|---|
 | Saver | `PostgresSaver` / `AsyncPostgresSaver` (`langgraph-checkpoint-postgres`) |
-| Thread | `thread_id = plans.id` when a plan is in context; `conversations.id` while browsing with no plan yet |
+| Thread | `thread_id = plans.id` when a plan is in context; `conversations.id` while browsing with no plan yet (built in S6 with the conversation ID; plan IDs from S7) |
+| Setup | Tables in schema `langgraph`, created by `make migrate` (`scripts/setup_langgraph.py`), never at app start |
 | Group chat | All members of a plan thread share the plan's agent thread; each message carries `sender_user_id`, so the agent knows who said what |
 | Never stored here | Messages, RSVPs, suggestions, options, bookings, preferences — tools read them from tables every time, so nothing goes stale |
 | Retention | Latest checkpoint + last 20 per thread; all deleted 30 days after the plan is completed or cancelled |

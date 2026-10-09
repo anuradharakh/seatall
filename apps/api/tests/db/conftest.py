@@ -17,8 +17,9 @@ API_DIR = Path(__file__).resolve().parents[2]
 TEST_URL = os.getenv("TEST_DATABASE_URL")
 
 
-@pytest.fixture(scope="module")
-def seeded():
+@pytest.fixture(scope="session")
+def test_db_url():
+    """TEST_DATABASE_URL if it is a reachable local database; skips otherwise."""
     if not TEST_URL:
         pytest.skip("TEST_DATABASE_URL not set")
     if "5433" in TEST_URL:
@@ -29,6 +30,14 @@ def seeded():
             pass
     except OperationalError:
         pytest.skip("test database not reachable — run `make db-up`")
+    finally:
+        eng.dispose()
+    return TEST_URL
+
+
+@pytest.fixture(scope="module")
+def seeded(test_db_url):
+    eng = create_engine(TEST_URL.replace("postgresql://", "postgresql+psycopg://", 1))
 
     previous = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = TEST_URL

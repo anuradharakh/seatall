@@ -2,7 +2,8 @@
 # Persist connected Google Calendar OAuth tokens in SQLite so a connection SURVIVES
 # a server restart. They used to live in an in-memory dict (state.memory), which is
 # wiped every time the process restarts — and with --reload that's every code edit,
-# which is why you had to reconnect constantly. Same seatall.db the checkpointer uses.
+# which is why you had to reconnect constantly. Local file seatall.db; moves to the
+# encrypted calendar_connections table in Postgres in S16.
 
 import json
 import os
