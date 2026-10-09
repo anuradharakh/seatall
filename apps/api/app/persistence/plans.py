@@ -10,9 +10,9 @@ import logging
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.db.models import Booking, Group, Plan, PlanOption, PlanParticipant, User
+from app.db.models import Booking, Conversation, Group, GroupMember, Plan, PlanOption, PlanParticipant, User
 from app.db.session import session_scope
 from app.chat.service import ensure_plan_conversation
 from app.persistence.messages import _uuid
@@ -124,6 +124,22 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
     return out
 
 
+def default_to_chat_group(session, plan: Plan, thread_id: str) -> None:
+    """A plan made in a group chat that never resolved who is coming defaults to that group
+    (what resolve_participants does too), so the whole group can see it and vote."""
+    conv_id = _uuid(thread_id)
+    conv = session.get(Conversation, conv_id) if conv_id else None
+    if conv is None or conv.kind != "group":
+        return
+    count = session.scalar(select(func.count()).select_from(PlanParticipant).where(PlanParticipant.plan_id == plan.id))
+    if count != 1:
+        return
+    members = session.scalars(select(GroupMember.user_id).where(
+        GroupMember.group_id == conv.group_id, GroupMember.status == "active"))
+    plan.group_id = conv.group_id
+    sync_participants(session, plan, [str(m) for m in members])
+
+
 def record_participants(thread_id: str, user_id: str, group_id: str | None, member_ids: list[str]) -> None:
     """Tool hook: resolving who is coming creates/updates the plan and its participants."""
     try:
@@ -140,7 +156,10 @@ def record_options(thread_id: str, user_id: str, ranked: list[dict]) -> list[dic
     try:
         with session_scope() as s:
             plan = ensure_plan(s, thread_id, user_id)
-            return save_options(s, plan, ranked) if plan is not None else ranked
+            if plan is None:
+                return ranked
+            default_to_chat_group(s, plan, thread_id)
+            return save_options(s, plan, ranked)
     except Exception:
         log.exception("could not record options (thread=%s)", thread_id)
         return ranked

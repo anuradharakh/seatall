@@ -84,3 +84,11 @@ def test_get_plan_endpoint_returns_the_plan_to_participants_only(seeded):
     assert {p["name"] for p in body["participants"]} >= {"Alberto"}
     assert client.get(f"/api/plans/{plan.id}", params={"user_id": str(sid("user", "diego"))}).status_code == 403
     assert client.get("/api/plans/00000000-0000-0000-0000-000000000000", params={"user_id": ALBERTO}).status_code == 404
+
+
+def test_ranking_in_a_group_chat_without_resolving_people_defaults_to_that_group(seeded):
+    chat = str(sid("group-chat", "veg_friends"))
+    rank_venues.func(venues=VENUES, config=_cfg(chat=chat))
+    (plan,) = _plans(chat)
+    members = _participants(plan.id)
+    assert plan.group_id is not None and len(members) >= 2 and (ALBERTO, True) in members
