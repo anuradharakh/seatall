@@ -10,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app.chat.events import notify_message
 from app.db.models import Conversation, GroupMember, Message, PlanParticipant, User
 from app.db.session import session_scope
 from app.persistence.messages import MAX_TEXT, _uuid
@@ -100,6 +101,7 @@ def post_message(user_id: str, conversation_id: str, text: str, client_msg_id: s
             return message_dict(dup, _names(s, [dup])), False
         s.execute(update(Conversation).where(Conversation.id == conv.id)
                   .values(last_message_id=msg.id, updated_at=func.now()))
+        notify_message(s, conv.id, msg.id)
         return message_dict(msg, _names(s, [msg])), True
 
 

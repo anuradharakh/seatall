@@ -3,6 +3,7 @@ load_env()  # apps/api/.env only (see app/env.py)
 
 import json
 import logging
+from contextlib import asynccontextmanager
 import os
 
 from fastapi import FastAPI, HTTPException
@@ -18,7 +19,9 @@ USE_AGENT = os.getenv("SEATALL_USE_AGENT", "true").lower() in ("1", "true", "yes
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.state.memory import GROUP_MEMORY
 from app.persistence import plans as plan_store, tokens
+from app.chat.broker import broker
 from app.routers.chat import router as chat_router
+from app.routers.stream import router as stream_router
 from app.services import google_calendar
 from app.services.availability_service import get_availability
 from app.services.user_db import (
@@ -35,8 +38,16 @@ from app.services.group_resolver import (
 )
 from app.data.directory import MOCK_USERS, MOCK_GROUPS
 
-app = FastAPI(title="SeatAll POC API")
+@asynccontextmanager
+async def lifespan(_app):
+    broker.start()          # one LISTEN connection for live chat
+    yield
+    await broker.stop()
+
+
+app = FastAPI(title="SeatAll POC API", lifespan=lifespan)
 app.include_router(chat_router)
+app.include_router(stream_router)
 
 app.add_middleware(
     CORSMiddleware,
