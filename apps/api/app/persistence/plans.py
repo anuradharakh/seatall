@@ -150,8 +150,11 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
-def plan_view(session, plan: Plan) -> dict:
-    """The plan as the API returns it: participants, ranked options, bookings."""
+def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
+    """The plan as the API returns it: participants, ranked options, votes, bookings.
+
+    `book_option_ids` (the leading options) is only filled for the organizer."""
+    from app.persistence import votes
     people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
         select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
     participants = session.scalars(
@@ -168,6 +171,9 @@ def plan_view(session, plan: Plan) -> dict:
         "party_size": plan.party_size,
         "start_at": _iso(plan.start_at),
         "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
+        "votes": votes.summary(session, plan),
+        "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
+        "book_option_ids": votes.summary(session, plan)["leading_option_ids"] if viewer == plan.organizer_id else [],
         "participants": [{
             "user_id": str(p.user_id) if p.user_id else None,
             "name": people[p.user_id].display_name if p.user_id in people else None,
@@ -200,4 +206,4 @@ def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
         )
         if not member:
             return "forbidden", None
-        return "ok", plan_view(s, plan)
+        return "ok", plan_view(s, plan, uid)
