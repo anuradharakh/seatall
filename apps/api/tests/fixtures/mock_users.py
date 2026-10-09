@@ -1,5 +1,6 @@
-# app/data/mock_users.py
-# SeatAll mock user dataset — one persona per data scenario the agent must handle.
+# tests/fixtures/mock_users.py
+# Beste's scenario personas: fixed ids (user_001...) so resolution tests stay readable.
+# The app reads Postgres via app/data/directory.py; tests load these with directory.override().
 #
 # FIELD CONVENTIONS (the important part):
 #   None  -> UNKNOWN: we never asked / user skipped. Agent may ask ONCE, then fall back.
@@ -24,9 +25,6 @@
 #                         weekend_afternoon, weekend_evening, late_night
 # mock_calendar.weekly_busy: recurring weekly blocks (venue-local time), so the mock never
 #                            goes stale. Real calendars come from Google free/busy instead.
-
-from copy import deepcopy
-
 
 def _prefs(dietary=None, cuisines_like=None, cuisines_dislike=None, vibe=None,
            budget_tier=None, home_area=None, max_travel_minutes=None,
@@ -264,7 +262,7 @@ GUESTS = {
 
 # ── Groups (defined in mock_groups.py) ───────────────────────────────────────
 
-from app.data.mock_groups import GROUPS, GROUP_CHATS  # noqa: E402
+from tests.fixtures.mock_groups import GROUPS  # noqa: E402
 
 
 def active_member_ids(group: dict, include_guests: bool = False) -> list[str]:
@@ -335,57 +333,3 @@ MOCK_SCENARIOS = [
      "prompt": "I want to go out tonight",
      "expect": "Brand-new user, solo, no home_area -> center on the Loop, $$ default, may ask 1–2 quick questions."},
 ]
-
-
-# ── Legacy view ──────────────────────────────────────────────────────────────
-# The rest of the API still reads the OLD shape (cuisines, avoid, budget_per_person,
-# calendar.mock_busy_slots). This adapter keeps it working until each reader is
-# migrated. NOTE: it flattens None and [] together — the unknown/none/declined
-# distinction above only becomes visible to the agent once readers use USERS.
-
-_TIER_TO_DOLLARS = {1: 15, 2: 35, 3: 60, 4: 100}   # round-trips with consensus._budget_tier
-_DAY_NAMES = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday",
-              "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
-
-
-def _clock12(hhmm: str) -> str:
-    h, m = map(int, hhmm.split(":"))
-    suffix = "AM" if h < 12 else "PM"
-    h12 = h % 12 or 12
-    return f"{h12}{f':{m:02d}' if m else ''} {suffix}"
-
-
-def _legacy(person: dict) -> dict:
-    p = person.get("preferences") or {}
-    cal = person.get("mock_calendar") or {}
-    return {
-        "user_id": person["user_id"],
-        "name": person["name"],
-        "email": person.get("email"),
-        "member_type": person["member_type"],
-        "preferences": {
-            "dietary": p.get("dietary") or [],
-            "cuisines": p.get("cuisines_like") or [],
-            "budget_per_person": _TIER_TO_DOLLARS.get(p.get("budget_tier")),
-            "vibe": p.get("vibe") or [],
-            "avoid": p.get("cuisines_dislike") or [],
-        },
-        "calendar": {
-            "connected": bool(cal.get("connected")),
-            "provider": "google" if cal.get("connected") else None,
-            "mock_busy_slots": [
-                f"{_DAY_NAMES[b['day']]} {_clock12(b['start'])} - {_clock12(b['end'])}"
-                for b in cal.get("weekly_busy", [])
-            ],
-        },
-    }
-
-
-MOCK_USERS = {uid: _legacy(u) for uid, u in USERS.items()}
-MOCK_USERS["guest_001"] = _legacy(GUESTS["guest_001"])  # kept for the mobile user picker
-
-
-def get_person(person_id: str) -> dict | None:
-    """Full new-shape record for a member or guest, by id."""
-    rec = USERS.get(person_id) or GUESTS.get(person_id)
-    return deepcopy(rec) if rec else None

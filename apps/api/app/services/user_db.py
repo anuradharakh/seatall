@@ -1,12 +1,11 @@
 # app/services/user_db.py
 # User profile lookups and preference defaults builder.
-# Works with MOCK_USERS and MOCK_GROUPS from data/mock_users.py.
-# In production, replace with real database queries.
+# People and groups come from Postgres via app/data/directory.py.
 
 import re
 import time
 
-from app.data.mock_users import MOCK_USERS, MOCK_GROUPS
+from app.data.directory import MOCK_USERS, MOCK_GROUPS
 from app.state.memory import RECENT_CONTACTS, GUEST_PREFS
 from typing import Optional
 
@@ -18,7 +17,7 @@ def get_user_profile(user_id: str) -> dict | None:
 
 def get_user_groups_list(user_id: str) -> list[dict]:
     """Active groups the user is an active member of, with members, role and schedule."""
-    from app.data.mock_users import USERS, GUESTS
+    from app.data.directory import USERS, GUESTS
     from app.services.resolution import groups_for
     result = []
     for g in groups_for(user_id):

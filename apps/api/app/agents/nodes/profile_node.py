@@ -6,7 +6,7 @@
 # reconciled.
 
 from app.agents.state import ChatState
-from app.data.mock_users import MOCK_USERS
+from app.data.directory import MOCK_USERS
 from app.services.user_db import get_user_profile, find_mentioned_users
 from app.services.group_resolver import (
     resolve_group_name,

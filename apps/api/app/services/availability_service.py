@@ -6,7 +6,7 @@
 from datetime import datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 
-from app.data.mock_users import MOCK_USERS
+from app.data.directory import MOCK_USERS
 from app.persistence import tokens
 from app.services import clock, google_calendar
 

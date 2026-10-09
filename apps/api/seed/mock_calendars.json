@@ -1,0 +1,10 @@
+{
+  "_comment": "Dev-only weekly busy blocks by handle (venue-local time). A handle listed here counts as calendar-connected. Replaced by Google free/busy in S16.",
+  "alberto": [{"day": "fri", "start": "18:00", "end": "19:00"}],
+  "beste": [{"day": "sat", "start": "13:00", "end": "15:00"}],
+  "anu": [{"day": "wed", "start": "17:00", "end": "20:00"}],
+  "samchen": [{"day": "thu", "start": "19:00", "end": "21:00"}],
+  "diego": [{"day": "fri", "start": "17:00", "end": "22:00"}],
+  "maya": [{"day": "sat", "start": "10:00", "end": "12:00"}],
+  "jordan": [{"day": "tue", "start": "18:00", "end": "20:00"}]
+}

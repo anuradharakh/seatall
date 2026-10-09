@@ -31,7 +31,7 @@ from app.services.group_resolver import (
     aggregate_group_preferences,
     get_group_availability_range,
 )
-from app.data.mock_users import MOCK_USERS, MOCK_GROUPS
+from app.data.directory import MOCK_USERS, MOCK_GROUPS
 
 app = FastAPI(title="SeatAll POC API")
 

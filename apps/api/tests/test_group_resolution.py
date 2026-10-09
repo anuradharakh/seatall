@@ -1,5 +1,5 @@
 # Scenario tests for group / people resolution and plan building.
-# Every scenario lives in app/data/mock_groups.py so the demo script and the tests
+# Every scenario lives in tests/fixtures/mock_groups.py so the demo script and the tests
 # use the same cases. Run:  cd apps/api && python -m pytest -q
 
 import re
@@ -10,9 +10,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.data.mock_users import USERS, GUESTS, GROUPS, MOCK_GROUPS, MOCK_SCENARIOS, active_member_ids  # noqa: E402
-from app.data.mock_groups import GROUP_SCENARIOS, PLAN_SCENARIOS, PEOPLE_SCENARIOS, GROUP_CHATS  # noqa: E402
+from tests.fixtures.mock_users import USERS, GUESTS, GROUPS, MOCK_GROUPS, MOCK_SCENARIOS, active_member_ids  # noqa: E402
+from tests.fixtures.mock_groups import GROUP_SCENARIOS, PLAN_SCENARIOS, PEOPLE_SCENARIOS, GROUP_CHATS  # noqa: E402
 from app.services.resolution import resolve_group, resolve_people, build_plan_profile, group_for_chat  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("mock_directory")
 
 
 # ── Data integrity ───────────────────────────────────────────────────────────

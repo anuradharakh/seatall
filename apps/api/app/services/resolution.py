@@ -17,7 +17,7 @@ import unicodedata
 from collections import Counter
 from datetime import date
 
-from app.data.mock_users import USERS, GUESTS, GROUPS, active_member_ids
+from app.data.directory import USERS, GUESTS, GROUPS, active_member_ids
 
 # ── Text helpers ─────────────────────────────────────────────────────────────
 

@@ -1,11 +1,12 @@
 """Seed data for local development and the demo — loaded by `make seed` (scripts/seed.py).
 
-From Beste's scenario personas and groups (app/data/mock_users.py, mock_groups.py), mapped to
+From Beste's scenario personas and groups (now tests/fixtures/mock_users.py, mock_groups.py), mapped to
 docs/DATA_MODEL.md v2. Emails are not stored here: users get <handle>@example.com unless
 seed/accounts.local.json (git-ignored) maps the handle to a test Gmail account.
 
 Preference lists are tri-state: None = never answered, [] = answered "none".
 `declined` = fields the user chose not to share; `inferred` = values learned by SeatAll, not stated.
+Group norms with "source": "inferred" were learned from past outings and get confirmed before use.
 """
 
 USERS = [
@@ -62,7 +63,7 @@ GROUPS = [
      },
     {"key": 'foodie_club', "name": 'Foodie Club', "admin": 'diego', "status": 'active',
      "members": ['minhae', 'jordan'],
-     "norms": {'vibe': ['trendy'], 'budget_tier': 4}},
+     "norms": {'vibe': ['trendy'], 'budget_tier': 4, 'source': 'inferred'}},
     {"key": 'college_friends', "name": 'College Friends', "admin": 'jordan', "status": 'active',
      "members": ['beste', 'samchen'],
      "aliases": ['uni friends', 'college crew'], "norms": {'home_area': 'River North'}},
@@ -71,7 +72,7 @@ GROUPS = [
      },
     {"key": 'wine_thursday', "name": 'Wine Thursday 🍷', "admin": 'anu', "status": 'active',
      "members": ['beste', 'maya', {"handle": 'jordan', "status": 'invited'}],
-     "aliases": ['wine night', 'thursday crew', 'wine group'], "recurring": {'day': 'thu', 'time': '19:00', 'frequency': 'weekly'}, "norms": {'vibe': ['cozy', 'wine_bar'], 'budget_tier': 3, 'home_area': 'West Loop', 'split': 'even'}, "messages": [('anu', '@SeatAll find us a spot for this Thursday'), ('maya', 'I can only do somewhere near the Loop this week'), ('beste', "I'm skipping wine this week, somewhere with good food too pls")]},
+     "aliases": ['wine night', 'thursday crew', 'wine group'], "recurring": {'day': 'thu', 'time': '19:00', 'frequency': 'weekly'}, "norms": {'vibe': ['cozy', 'wine_bar'], 'budget_tier': 3, 'home_area': 'West Loop', 'split': 'even', 'source': 'inferred'}, "messages": [('anu', '@SeatAll find us a spot for this Thursday'), ('maya', 'I can only do somewhere near the Loop this week'), ('beste', "I'm skipping wine this week, somewhere with good food too pls")]},
     {"key": 'thursday_climbing', "name": 'Thursday Climbing', "admin": 'samchen', "status": 'active',
      "members": ['anu', 'sam'],
      "aliases": ['bouldering'], "recurring": {'day': 'thu', 'time': '18:00', 'frequency': 'weekly'}, "norms": {'budget_tier': 1, 'home_area': 'Lakeview'}},

@@ -7,7 +7,7 @@
 import json
 
 from app.agents.orchestrator import agent
-from app.data.mock_users import USERS
+from app.data.directory import USERS
 from app.services.resolution import group_for_chat
 
 
