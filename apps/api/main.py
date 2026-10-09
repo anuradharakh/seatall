@@ -8,7 +8,9 @@ import os
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse, HTMLResponse
+from fastapi.responses import JSONResponse, StreamingResponse, HTMLResponse
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.schemas.chat import ChatRequest
 from app.agents.graph import chat_graph
@@ -55,6 +57,13 @@ app.include_router(social_router)
 app.include_router(plans_router)
 app.include_router(memory_router)
 
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(_request, exc):
+    """The database can't be reached: say so plainly (503) instead of a bare 500, and keep serving /health."""
+    log.error("database unavailable: %s", str(exc).splitlines()[0][:200])
+    return JSONResponse(status_code=503, content={"detail": "The database is unavailable right now. Please try again shortly."})
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -62,6 +71,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/health/ready")
+def ready():
+    """Readiness: 200 only when the database answers (/health stays a plain liveness check)."""
+    from app.db.session import session_scope
+    with session_scope() as s:
+        s.execute(text("SELECT 1"))
+    return {"status": "ready", "database": "ok"}
 
 
 @app.get("/health")

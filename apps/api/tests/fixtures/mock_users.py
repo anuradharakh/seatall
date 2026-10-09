@@ -116,7 +116,7 @@ ALL_PREF_FIELDS = list(_prefs().keys())
 USERS = {
     "user_001": {
         "user_id": "user_001", "name": "Alberto", "handle": "alberto",
-        "email": "albertoavilae@gmail.com", "phone": None,
+        "email": "alberto@example.com", "phone": None,
         "member_type": "seatall_member", "timezone": "America/Chicago",
         "scenario": "complete_vegetarian",
         "preferences": _alberto,
@@ -125,7 +125,7 @@ USERS = {
     },
     "user_002": {
         "user_id": "user_002", "name": "Beste", "handle": "beste",
-        "email": "bestekarnibat@uchicago.edu", "phone": None,
+        "email": "beste@example.com", "phone": None,
         "member_type": "seatall_member", "timezone": "America/Chicago",
         "scenario": "complete_no_restrictions",  # dietary == [] means "none", not unknown
         "preferences": _beste,
@@ -134,7 +134,7 @@ USERS = {
     },
     "user_003": {
         "user_id": "user_003", "name": "Minhae", "handle": "minhae",
-        "email": "prmink999@gmail.com", "phone": None,
+        "email": "minhae@example.com", "phone": None,
         "member_type": "seatall_member", "timezone": "America/Chicago",
         "scenario": "no_calendar_has_preferred_times",
         "preferences": _minhae,
@@ -143,7 +143,7 @@ USERS = {
     },
     "user_004": {
         "user_id": "user_004", "name": "Anu", "handle": "anu",
-        "email": "anuradharakh99@gmail.com", "phone": None,
+        "email": "anu@example.com", "phone": None,
         "member_type": "seatall_member", "timezone": "America/Chicago",
         "scenario": "declined_budget",
         "preferences": _anu,
