@@ -233,9 +233,9 @@ Uses `conversations` + `messages` from S2 — no schema change.
 
 ### S10 — Local acceptance
 
-- [ ] Team runs TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) locally: one URL, two browsers (or one incognito), two different users
-- [ ] All P0 cases (`QA_TEST_PLAN.md` §3) pass
-- [ ] Results logged in `QA_TEST_PLAN.md` §7
+- [ ] (pre-run by Claude on 2026-10-09 through the API with two simulated users: Scenarios A and C pass, B passes except B3, TEST_001 passes the steps that exist — see `QA_TEST_PLAN.md` §7; still needed: the team in two real browsers; TEST_001 steps T02/T04/T05/T07/T08 and B3 wait for S15) Team runs TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) locally: one URL, two browsers (or one incognito), two different users
+- [ ] (P0 pre-run: all pass or are covered by automated tests except P0-02 (needs S11); P0-06, P0-11, P0-23 flagged in §7 for review) All P0 cases (`QA_TEST_PLAN.md` §3) pass
+- [x] (pre-run rows logged; team rows go below them) Results logged in `QA_TEST_PLAN.md` §7
 
 ### S11 — Promote to Cloud SQL
 

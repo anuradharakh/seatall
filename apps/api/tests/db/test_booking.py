@@ -165,8 +165,8 @@ def test_confirmed_cancel_updates_booking_plan_and_posts_a_system_message(option
         plan = s.scalar(select(Plan).where(Plan.thread_id == CHAT, Plan.status == "cancelled"))
         b = s.scalar(select(Booking).where(Booking.plan_id == plan.id))
         assert (b.status, b.cancelled_reason, plan.status) == ("cancelled", "by_user", "cancelled") and plan.cancelled_at
-        msg = s.scalar(select(Message).where(Message.plan_id == plan.id, Message.sender_type == "system"))
-        assert "cancelled" in msg.text
+        texts = [m.text for m in s.scalars(select(Message).where(Message.plan_id == plan.id, Message.sender_type == "system").order_by(Message.id))]
+        assert "booked Fancy Place" in texts[0] and "cancelled" in texts[1]             # booked, then cancelled, in the thread
     assert cancel_booking.func(confirmed=True, config=cfg())["reason"] == "no_plan"    # nothing left to cancel
 
     # the chat can plan and book again
@@ -185,3 +185,29 @@ def test_cancel_endpoint_is_organizer_only_and_previews_without_confirm(options)
     assert client.post(url, params={"user_id": ALBERTO}).json()["needs_confirmation"] is True
     assert client.post(url, params={"user_id": ALBERTO, "confirm": True}).json()["cancelled"] is True
     assert client.post(url, params={"user_id": ALBERTO, "confirm": True}).status_code == 404
+
+
+# ── T13: everyone in the plan hears about it ─────────────────────────────────
+def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(options, seeded):
+    from app.db.models import Message, Notification
+    from app.persistence.plans import record_participants
+    chat = "booking-chat-3"
+    record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
+    opt = rank_venues.func(venues=[CHEAP], config=cfg(chat=chat))["ranked_venues"][0]["option_id"]
+    out = book_reservation.func(option_id=opt, date=DAY, time_of_day="6:30pm", party_size=2, confirmed=True,
+                                phone="312-555-0101", config=cfg(chat=chat))
+    assert out["booked"] is True
+
+    with session_scope() as s:
+        note = s.scalars(select(Notification).where(Notification.type == "booking_confirmed",
+                                                    Notification.plan_id == s.scalar(select(Plan.id).where(Plan.thread_id == chat)))).all()
+        assert [(str(n.user_id), n.plan_id is not None) for n in note] == [(BESTE, True)]       # Beste, not the booker
+        assert out["confirmation_code"] in note[0].body and "Alberto booked Cheap Eats" in note[0].body
+        plan_id = s.scalar(select(Plan.id).where(Plan.thread_id == chat))
+        system = s.scalars(select(Message).where(Message.plan_id == plan_id, Message.sender_type == "system")).all()
+        assert len(system) == 1 and "Alberto booked Cheap Eats" in system[0].text                  # posted in the chat thread
+
+    cancel_booking.func(confirmed=True, config=cfg(chat=chat))
+    with session_scope() as s:
+        assert [str(n.user_id) for n in s.scalars(select(Notification).where(
+            Notification.type == "booking_cancelled", Notification.plan_id == s.scalar(select(Plan.id).where(Plan.thread_id == chat))))] == [BESTE]
