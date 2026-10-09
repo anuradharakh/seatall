@@ -217,8 +217,8 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [x] (S8b; the event id is the message id, so a message that commits out of id order can be missed on replay only) Reconnect: browser sends `Last-Event-ID`; server replays newer messages
 - [x] (S8c, `app/chat/agent_runner.py`; the agent's venue picks arrive as an `options` card) Agent rule: runs only on `@SeatAll` or when an action is needed; one run per conversation at a time (Postgres advisory lock); agent gets `sender_user_id` so preferences apply to the speaker only
 - [x] (S8a) Access: `group` → active members, `plan` → participants, `assistant` → owner; otherwise 403
-- [ ] Friends: `GET /api/users/search?q=` (by @handle or exact email, members only), `POST /api/me/friends` (`source = handle`), list = `friends` rows + shared-group members; no request/accept
-- [ ] Groups: admin creates a group from their friends (`POST /api/groups` → creator is `admin`, members `active`, a `group` conversation created)
+- [x] (S8d, `app/social/service.py` + `app/routers/social.py`; also `GET /api/me`, `GET /api/me/friends`, `GET /api/me/groups`) Friends: `GET /api/users/search?q=` (by @handle or exact email, members only), `POST /api/me/friends` (`source = handle`), list = `friends` rows + shared-group members; no request/accept
+- [x] (S8d) Groups: admin creates a group from their friends (`POST /api/groups` → creator is `admin`, members `active`, a `group` conversation created)
 - [ ] Voting: options card with vote buttons; `POST /api/plans/{id}/votes` (accepted/pending participants only; upsert to change vote); live vote counts over the stream; "most popular" card when counts change and when everyone eligible has voted; **Book** on the leading option for the organizer only (each tied option on a tie)
 - [ ] Web screens: Friends tab (friends + groups, add friend, new group), chat with sender names, `@SeatAll` mention
 - [ ] **Builder check (Claude, once):** run a second API instance on port 8081 and put one browser on it, to prove messages reach users connected to a different server (what Cloud Run does). Team testing just uses one URL in two browsers
