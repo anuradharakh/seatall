@@ -200,11 +200,11 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 ### S7 — Plans, messages, booking + cancel through the agent tools
 
 - [x] Every user and agent message saved to `messages` in its conversation (S7a: `app/persistence/messages.py`; a private chat goes to the user's assistant conversation, a group chat to its group conversation)
-- [ ] ReAct tools read and write the plan tables: resolving participants upserts `plans` (`planning`) + `plan_participants`; ranking writes `plan_options` (`price_tier`, `match_score`, `match_reasons`, `snapshot`)
+- [x] (S7b) ReAct tools read and write the plan tables (`app/persistence/plans.py`; migration `0003` adds `plans.thread_id` so a chat finds its plan again): resolving participants upserts `plans` (`planning`) + `plan_participants`; ranking writes `plan_options` (`price_tier`, `match_score`, `match_reasons`, `snapshot`)
 - [ ] Guardrails inside tools (`AGENT_DESIGN.md` §5): booking takes a `plan_options.id`, checks the caller is the organizer and the option is confirmed; IDs injected from the request, never from the model; max tool calls per turn
 - [ ] Booking through `apps/fake_booking` (port 8090) writes `bookings` (hold ID, reservation ID, confirmation code, cancellation policy, idempotency key)
 - [ ] **Cancel booking:** organizer-only tool/endpoint → cancels at the provider, shows the cancellation policy/fee first, sets `bookings.status = cancelled` and `plans.status = cancelled`, posts a system message in the thread
-- [ ] `GET /api/plans/{id}` returns the plan from the database
+- [x] (S7b) `GET /api/plans/{id}?user_id=` returns the plan from the database (participants only; real login is S12)
 
 ### S8 — Group chat, live
 

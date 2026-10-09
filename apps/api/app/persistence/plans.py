@@ -1,0 +1,194 @@
+"""Plans, participants and options in Postgres (DATA_MODEL.md §2.3).
+
+A chat finds its current plan by `plans.thread_id` (the conversation id the client
+sends, also the agent's LangGraph thread). The agent tools call the `record_*`
+helpers; they are best-effort and never break a chat turn. Booking and cancelling
+use the strict helpers (`current_plan`, `plan_view`) instead.
+"""
+
+import logging
+import uuid
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from app.db.models import Booking, Group, Plan, PlanOption, PlanParticipant, User
+from app.db.session import session_scope
+from app.persistence.messages import _uuid
+from app.services.consensus import _price_tier
+
+log = logging.getLogger(__name__)
+
+OPEN = ("draft", "planning", "ready_to_book")      # still being planned
+CURRENT = OPEN + ("booked",)                       # what a chat can still act on
+
+
+def current_plan(session, thread_id: str) -> Plan | None:
+    """The newest plan of this chat that is not finished or cancelled."""
+    return session.scalar(
+        select(Plan)
+        .where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
+        .order_by(Plan.created_at.desc())
+        .limit(1)
+    )
+
+
+def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = None) -> Plan | None:
+    """The chat's open plan; a new one (organizer = this user) if there is none.
+
+    None when the user is not a real SeatAll user (nothing to attach a plan to).
+    """
+    organizer = _uuid(user_id)
+    if not organizer or session.get(User, organizer) is None:
+        return None
+    plan = current_plan(session, thread_id)
+    if plan is None or plan.status not in OPEN:
+        plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
+        session.add(plan)
+        session.flush()
+        session.add(PlanParticipant(
+            plan_id=plan.id, user_id=organizer, is_organizer=True, response_status="accepted",
+        ))
+    gid = _uuid(group_id)
+    if gid and plan.group_id != gid and session.get(Group, gid) is not None:
+        plan.group_id = gid
+    return plan
+
+
+def sync_participants(session, plan: Plan, member_ids: list[str]) -> None:
+    """Make the plan's member participants match `member_ids` (the organizer stays)."""
+    wanted = {u for u in map(_uuid, member_ids) if u and session.get(User, u) is not None}
+    wanted.add(plan.organizer_id)
+    rows = list(session.scalars(
+        select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None))
+    ))
+    have = {r.user_id for r in rows}
+    for row in rows:
+        if row.user_id not in wanted:
+            session.delete(row)
+    for uid in wanted - have:
+        session.add(PlanParticipant(
+            plan_id=plan.id, user_id=uid, response_status="pending",
+            invited_by=plan.organizer_id, plan_prefs_source="self",
+        ))
+    plan.party_size = len(wanted)
+
+
+def _tier(price_level) -> int | None:
+    tier = _price_tier(price_level)
+    return tier if tier and 1 <= tier <= 4 else None
+
+
+def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
+    """Upsert the ranked venues as plan options; returns them with their `option_id`.
+
+    Options from an earlier ranking that are not in this one stay, ranked after the
+    new ones (votes and bookings may point at them).
+    """
+    existing = {
+        o.external_id: o
+        for o in session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id, PlanOption.source == "google_places"))
+    }
+    out, rank, seen = [], 0, set()
+    for venue in ranked:
+        ext = venue.get("place_id")
+        if not ext or ext in seen:
+            out.append(venue)
+            continue
+        seen.add(ext)
+        rank += 1
+        opt = existing.get(ext) or PlanOption(plan_id=plan.id, source="google_places", external_id=ext)
+        opt.name = venue.get("name") or ext
+        opt.area = venue.get("address")
+        opt.price_tier = _tier(venue.get("price_level"))
+        opt.rank = rank
+        opt.match_score = Decimal(str(min(100, max(0, venue.get("group_match_score") or 0))))
+        opt.match_reasons = list(venue.get("match_reasons") or [])
+        opt.snapshot = {k: v for k, v in venue.items() if k not in ("group_match_score", "match_reasons", "option_id")}
+        session.add(opt)
+        session.flush()
+        out.append({**venue, "option_id": str(opt.id)})
+    for ext, opt in existing.items():
+        if ext not in seen:
+            rank += 1
+            opt.rank = rank
+    return out
+
+
+def record_participants(thread_id: str, user_id: str, group_id: str | None, member_ids: list[str]) -> None:
+    """Tool hook: resolving who is coming creates/updates the plan and its participants."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, group_id)
+            if plan is not None:
+                sync_participants(s, plan, member_ids)
+    except Exception:
+        log.exception("could not record participants (thread=%s)", thread_id)
+
+
+def record_options(thread_id: str, user_id: str, ranked: list[dict]) -> list[dict]:
+    """Tool hook: ranking writes plan options; returns the venues with `option_id` added."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id)
+            return save_options(s, plan, ranked) if plan is not None else ranked
+    except Exception:
+        log.exception("could not record options (thread=%s)", thread_id)
+        return ranked
+
+
+def _iso(dt):
+    return dt.isoformat() if dt else None
+
+
+def plan_view(session, plan: Plan) -> dict:
+    """The plan as the API returns it: participants, ranked options, bookings."""
+    people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
+        select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
+    participants = session.scalars(
+        select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)
+    )
+    options = session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
+    bookings = session.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at))
+    return {
+        "id": str(plan.id),
+        "status": plan.status,
+        "thread_id": plan.thread_id,
+        "organizer_id": str(plan.organizer_id),
+        "group_id": str(plan.group_id) if plan.group_id else None,
+        "party_size": plan.party_size,
+        "start_at": _iso(plan.start_at),
+        "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
+        "participants": [{
+            "user_id": str(p.user_id) if p.user_id else None,
+            "name": people[p.user_id].display_name if p.user_id in people else None,
+            "is_organizer": p.is_organizer,
+            "response_status": p.response_status,
+        } for p in participants],
+        "options": [{
+            "id": str(o.id), "name": o.name, "area": o.area, "rank": o.rank,
+            "price_tier": o.price_tier, "match_score": float(o.match_score), "match_reasons": o.match_reasons,
+        } for o in options],
+        "bookings": [{
+            "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),
+            "party_size": b.party_size, "confirmation_number": b.confirmation_number,
+            "cancellation_policy": b.cancellation_policy,
+        } for b in bookings],
+    }
+
+
+def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
+    """('ok', view) | ('not_found', None) | ('forbidden', None) for a participant check."""
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    if not pid:
+        return "not_found", None
+    with session_scope() as s:
+        plan = s.get(Plan, pid)
+        if plan is None:
+            return "not_found", None
+        member = uid and s.scalar(
+            select(PlanParticipant.id).where(PlanParticipant.plan_id == pid, PlanParticipant.user_id == uid)
+        )
+        if not member:
+            return "forbidden", None
+        return "ok", plan_view(s, plan)
