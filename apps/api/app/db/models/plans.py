@@ -43,6 +43,7 @@ class Plan(Base):
         CheckConstraint("budget_tier IS NULL OR budget_tier BETWEEN 1 AND 4", name="budget_tier_range"),
         Index("ix_plans_organizer_status", "organizer_id", "status"),
         Index("ix_plans_group_status", "group_id", "status"),
+        Index("ix_plans_thread_id_status", "thread_id", "status"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -52,6 +53,8 @@ class Plan(Base):
     group_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("groups.id", ondelete="SET NULL")
     )
+    # The chat (LangGraph thread) this plan was made in; how a chat finds its current plan.
+    thread_id: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'draft'"))
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))

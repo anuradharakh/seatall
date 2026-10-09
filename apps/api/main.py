@@ -5,7 +5,7 @@ import json
 import logging
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, HTMLResponse
 
@@ -17,7 +17,7 @@ from app.agents.graph import chat_graph
 USE_AGENT = os.getenv("SEATALL_USE_AGENT", "true").lower() in ("1", "true", "yes")
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.state.memory import GROUP_MEMORY
-from app.persistence import tokens
+from app.persistence import plans as plan_store, tokens
 from app.services import google_calendar
 from app.services.availability_service import get_availability
 from app.services.user_db import (
@@ -99,6 +99,17 @@ display:flex;align-items:center;justify-content:center;height:100vh;margin:0;tex
 </div>
 <script>setTimeout(function(){{window.close();}},2500);</script>
 </body></html>"""
+
+
+@app.get("/api/plans/{plan_id}")
+def get_plan(plan_id: str, user_id: str):
+    """A plan from the database. Only its participants may read it (real login: S12)."""
+    status, view = plan_store.get_plan_view(plan_id, user_id)
+    if status == "not_found":
+        raise HTTPException(status_code=404, detail="Plan not found")
+    if status == "forbidden":
+        raise HTTPException(status_code=403, detail="Not a participant of this plan")
+    return view
 
 
 @app.get("/calendar/google/connect")

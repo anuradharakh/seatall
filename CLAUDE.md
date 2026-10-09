@@ -59,7 +59,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 ## Code map (data + memory)
 
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
-- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`.
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
   uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
 - `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
@@ -72,11 +72,11 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 
 Branch `feature/postgres-memory` (tracks origin; several local commits not pushed yet).
 
-- Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory.
+- Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory, S7a messages saved, S7b plans/participants/options (+ `GET /api/plans/{id}`).
 - S3 (Cloud SQL early check) not done — needs GCP approval.
 - S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
-- Next: S7 plans/messages/booking + cancel → S8 live group chat → S9 long-term memory → S10 local
+- Next: S7c booking via fake_booking → S7d cancel → S8 live group chat → S9 long-term memory → S10 local
   acceptance (whole team) → S11 promote to Cloud SQL.
 
 ## Known gaps (fix in the step noted)

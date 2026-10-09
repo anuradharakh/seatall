@@ -33,6 +33,7 @@ from app.services.consensus import score_and_rank
 from app.services.reservation_service import check_reservations
 from app.services import availability_mock
 from app.services import resolution
+from app.persistence import plans as plan_store
 
 _places = PlacesService()
 
@@ -164,6 +165,7 @@ def resolve_participants(
         food=food_outing, pending_ids=pending,
     )
     solo = plan["member_count"] == 1 and not unknown
+    plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out)
     return {
         "resolved": not solo,
         "status": "solo" if solo else "resolved",
@@ -249,6 +251,7 @@ def rank_venues(
     avoid: Optional[list] = None,
     budget_target: Optional[int] = None,
     budget_tier: Optional[int] = None,
+    config: RunnableConfig = None,
 ) -> dict:
     """Rank candidate venues 0–100 by how well they fit the group's preferences.
 
@@ -256,7 +259,7 @@ def rank_venues(
     (everyone's, ranked is fine), `dietary` needs (UNION across the group), things
     to `avoid`, and a budget: `budget_tier` (1–4, from resolve_participants'
     budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
-    with a `group_match_score` and human-readable `match_reasons` for each.
+    with a `group_match_score`, human-readable `match_reasons` and an `option_id` for each.
     """
     wanted = {
         "cuisines": [str(c).lower() for c in (cuisines or [])],
@@ -265,6 +268,8 @@ def rank_venues(
         "budget_target": budget_target or {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier),
     }
     ranked = score_and_rank(venues or [], wanted)
+    user_id, chat_id = current_ids(config)
+    ranked = plan_store.record_options(chat_id, user_id, ranked)  # adds `option_id` to each venue
     return {"count": len(ranked), "ranked_venues": ranked}
 
 
