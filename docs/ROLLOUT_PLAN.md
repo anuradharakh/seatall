@@ -226,7 +226,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 ### S9 — Long-term memory
 
 - [x] (S9a, `app/memory/preferences.py` + the `remember_preference` tool; per-plan overrides feed `resolve_participants`; "unclear" statements create a suggestion row, accept/dismiss is S9b) Chat-stated preferences: permanent dislike → `cuisines_dislike` (removed from likes) with `field_meta.source = chat`; one-off → `plan_participants.plan_prefs`; about a friend → this plan only, `plan_prefs_source = stated_by_friend`
-- [ ] `memory_suggestions` for unclear profile changes; accept / dismiss endpoints
+- [x] (S9b, `app/memory/suggestions.py`, `GET /api/me/suggestions`, `POST …/{id}/accept|dismiss`; Profile tab shows a "Save to profile?" card) `memory_suggestions` for unclear profile changes; accept / dismiss endpoints
 - [ ] `PostgresStore` + pgvector with Vertex AI embeddings: `("user", id, "notes")`, `("group", id, "facts")`; agent reads top-k for accepted/pending participants only
 - [ ] `user_signals` computed from RSVPs, selected options, rejection reasons, feedback, attendance
 - [ ] Consolidation runs after a plan completes (manual trigger until S19 wires Cloud Tasks)
