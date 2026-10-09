@@ -121,6 +121,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
 
     places: list = []
     reply = ""
+    last_tool_message = ""
 
     if persist:
         save_message(group_id, user_id, message)
@@ -143,6 +144,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                 kind = msg.__class__.__name__
                 if kind == "ToolMessage":
                     result = _parse_tool_result(msg)
+                    if isinstance(result, dict) and result.get("message"):
+                        last_tool_message = result["message"]
                     step = _step_for_tool(getattr(msg, "name", ""), result)
                     if step:
                         yield "step", {"type": "step", "text": step}
@@ -156,6 +159,9 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                         if text.strip():
                             reply = text
 
+    if not reply.strip():
+        # The model can end a turn with no words after a tool call (e.g. saving a preference).
+        reply = last_tool_message or "Got it."
     if reply and persist:
         save_message(group_id, user_id, reply, sender_type="agent")
 
