@@ -199,7 +199,7 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 
 ### S7 — Plans, messages, booking + cancel through the agent tools
 
-- [ ] Every user and agent message saved to `messages` in its conversation
+- [x] Every user and agent message saved to `messages` in its conversation (S7a: `app/persistence/messages.py`; a private chat goes to the user's assistant conversation, a group chat to its group conversation)
 - [ ] ReAct tools read and write the plan tables: resolving participants upserts `plans` (`planning`) + `plan_participants`; ranking writes `plan_options` (`price_tier`, `match_score`, `match_reasons`, `snapshot`)
 - [ ] Guardrails inside tools (`AGENT_DESIGN.md` §5): booking takes a `plan_options.id`, checks the caller is the organizer and the option is confirmed; IDs injected from the request, never from the model; max tool calls per turn
 - [ ] Booking through `apps/fake_booking` (port 8090) writes `bookings` (hold ID, reservation ID, confirmation code, cancellation policy, idempotency key)
