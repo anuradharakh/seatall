@@ -70,7 +70,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 
 ## Status (update this section after every commit)
 
-Branch `feature/postgres-memory` (tracks origin; pushed through S7d — S8, S9 and the S10 pre-run are local commits, not pushed).
+Branch `feature/postgres-memory` (tracks origin; pushed through the S10 pre-run, commit `84285b3`).
 
 - Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory, S7a messages saved, S7b plans/participants/options (+ `GET /api/plans/{id}`), S7c booking via fake_booking (organizer-only, guarded), S7d cancel (policy/fee preview, then cancel).
 - S3 (Cloud SQL early check) not done — needs GCP approval.
