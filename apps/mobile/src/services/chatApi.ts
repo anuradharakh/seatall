@@ -1,0 +1,48 @@
+// Client for the live-chat, friends, groups and voting endpoints (S8).
+// `user_id` is a query parameter until real login lands (S12).
+import { API_BASE_URL } from "../constants/api";
+import { ConvMessage, FriendPerson, MyGroup, Person, PlanView, VoteSummary } from "../types";
+
+async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
+  const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
+  const res = await fetch(`${API_BASE_URL}${path}?${qs}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail || `Request failed (${res.status})`);
+  return body as T;
+}
+
+const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+export const getMe = (u: string) =>
+  call<Person & { assistant_conversation_id: string | null }>("/api/me", u);
+export const getFriends = (u: string) => call<{ friends: FriendPerson[] }>("/api/me/friends", u).then((r) => r.friends);
+export const getGroups = (u: string) => call<{ groups: MyGroup[] }>("/api/me/groups", u).then((r) => r.groups);
+export const searchUsers = (u: string, q: string) =>
+  call<{ users: Person[] }>("/api/users/search", u, undefined, { q }).then((r) => r.users);
+export const addFriend = (u: string, handle: string) => call<Person>("/api/me/friends", u, post({ handle }));
+export const createGroup = (u: string, name: string, memberIds: string[]) =>
+  call<MyGroup>("/api/groups", u, post({ name, member_ids: memberIds }));
+
+export const getMessages = (u: string, conversationId: string, before?: number) =>
+  call<{ messages: ConvMessage[]; has_more: boolean }>(
+    `/api/conversations/${conversationId}/messages`, u, undefined, before ? { before: String(before) } : {});
+export const postMessage = (u: string, conversationId: string, text: string) =>
+  call<{ message: ConvMessage; created: boolean }>(
+    `/api/conversations/${conversationId}/messages`, u,
+    post({ text, client_msg_id: uuid(), user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
+
+export const getPlan = (u: string, planId: string) => call<PlanView>(`/api/plans/${planId}`, u);
+export const castVote = (u: string, planId: string, optionId: string) =>
+  call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
+
+function uuid(): string {
+  const c: any = (globalThis as any).crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}

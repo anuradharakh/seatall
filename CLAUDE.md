@@ -49,7 +49,7 @@ make setup / make db-up / make db-check
 make migrate      # alembic upgrade head + LangGraph tables (scripts/setup_langgraph.py)
 make seed         # idempotent seed (12 personas, 17 groups); make fresh = redo + seed
 make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests
-make api          # :8080      make web   # Expo web :8081 (needs Node 20)     make booking  # :8090
+make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
 ```
 
 Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `seatall-postgres`.
@@ -70,15 +70,13 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 
 ## Status (update this section after every commit)
 
-Branch `feature/postgres-memory` (tracks origin; pushed through S7d).
+Branch `feature/postgres-memory` (tracks origin; pushed through S7d, S8 not pushed yet).
 
 - Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory, S7a messages saved, S7b plans/participants/options (+ `GET /api/plans/{id}`), S7c booking via fake_booking (organizer-only, guarded), S7d cancel (policy/fee preview, then cancel).
 - S3 (Cloud SQL early check) not done — needs GCP approval.
 - S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
-- S8 in progress: S8a message API + access rules + plan thread, S8b live SSE stream + LISTEN/NOTIFY, S8c agent in group chat, S8d friends + groups API, S8e voting API (committed). Then S8b SSE live stream → S8c agent in group chat → S8d friends/groups API → S8e voting → S8f web screens → S8g two-server check.
-- After S8: live group chat → S9 long-term memory → S10 local
-  acceptance (whole team) → S11 promote to Cloud SQL.
+- S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser. Next: S9 long-term memory → S10 local acceptance (whole team) → S11 promote to Cloud SQL.
 
 ## Known gaps (fix in the step noted)
 
