@@ -76,7 +76,7 @@ Branch `feature/postgres-memory` (tracks origin; pushed through S7d).
 - S3 (Cloud SQL early check) not done — needs GCP approval.
 - S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
-- S8 in progress: S8a message API + access rules + plan thread (uncommitted until approved). Then S8b SSE live stream → S8c agent in group chat → S8d friends/groups API → S8e voting → S8f web screens → S8g two-server check.
+- S8 in progress: S8a message API + access rules + plan thread, S8b live SSE stream + LISTEN/NOTIFY (committed). Then S8b SSE live stream → S8c agent in group chat → S8d friends/groups API → S8e voting → S8f web screens → S8g two-server check.
 - After S8: live group chat → S9 long-term memory → S10 local
   acceptance (whole team) → S11 promote to Cloud SQL.
 

@@ -9,6 +9,7 @@ import uuid
 
 from sqlalchemy import func, select, update
 
+from app.chat.events import notify_message
 from app.db.models import Conversation, Message
 from app.db.session import session_scope
 
@@ -73,6 +74,7 @@ def save_message(
                 .where(Conversation.id == conv_id)
                 .values(last_message_id=msg.id, updated_at=func.now())
             )
+            notify_message(s, conv_id, msg.id)
             return msg.id
     except Exception:
         log.exception("could not save %s message (chat=%s, user=%s)", sender_type, chat_id, user_id)
