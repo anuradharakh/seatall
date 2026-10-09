@@ -32,10 +32,30 @@ No step is committed without Anu's approval.
 | 3 | Claude | Gives the exact commands to check the step's gate locally |
 | 4 | Anu | Runs the gate, reviews the diff (`git diff`), asks for changes if needed |
 | 5 | Anu | Approves explicitly ("approved, commit") |
-| 6 | Claude | Commits with message `S<n>: <summary>` (author: anuradharakh) |
+| 6 | Claude | Commits using **Conventional Commits** (author: anuradharakh), with the plan step at the end of the body — see below |
 | 7 | — | **Nothing is pushed to GitHub and nothing is changed in GCP without a separate, explicit approval** |
 
 Documentation changes follow the same rule.
+
+**Commit messages — [Conventional Commits](https://www.conventionalcommits.org/)** (decision 2026-10-09):
+
+```
+<type>(<scope>): <what changed, imperative, lower case>
+
+- details
+Plan step: S<n> (docs/ROLLOUT_PLAN.md)
+```
+
+| Type | Use for | Example |
+|---|---|---|
+| `feat` | New functionality | `feat(chat): add live group messages over SSE` |
+| `fix` | Bug fix | `fix(db): reset RSVPs to pending when the plan date changes` |
+| `docs` | Documentation only | `docs(plan): add TEST_001 happy path` |
+| `chore` | Tooling, config, dependencies | `chore(db): add local Postgres with docker-compose` |
+| `test` | Tests only | `test(db): cover one vote per participant` |
+| `refactor` | Code change with no behavior change | `refactor(api): move user lookups to repositories` |
+
+Common scopes: `db`, `api`, `agent`, `chat`, `memory`, `web`, `infra`, `plan` (docs). Merge with rebase rather than merge commits for unpushed work.
 
 ---
 
