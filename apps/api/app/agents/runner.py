@@ -20,10 +20,10 @@ MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "8"))
 GAVE_UP = "That took more steps than I'm allowed in one go — tell me what to focus on and I'll continue."
 
 
-def _tag_sender(user_id: str, chat_id: str, message: str) -> str:
+def _tag_sender(user_id: str, chat_id: str, message: str, shared: bool = False) -> str:
     """In a shared group chat, prefix each message with its sender so the agent knows
     WHO said "I'm vegan this week". Private chats are left untouched."""
-    if not group_for_chat(chat_id):
+    if not (shared or group_for_chat(chat_id)):
         return message
     u = USERS.get(user_id) or {}
     label = u.get("name", user_id) + (f" {u['last_name'][0]}." if u.get("last_name") else "")
@@ -99,14 +99,19 @@ def _places_from_tool(name: str, result: dict) -> list | None:
     return None
 
 
-def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None):
+def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None,
+                     shared: bool = False, persist: bool = True):
     """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
     final ('result', {...}) with the reply and venues. The checkpointer persists
     conversation state by thread_id — no manual history handling needed.
 
     `user_timezone` is where the sender's device is right now. Injected like the
     ids so day words resolve on the user's calendar while clock times stay on the
-    venue's; the model can't override it."""
+    venue's; the model can't override it.
+
+    `shared` marks a group/plan thread (messages get the sender's name). `persist=False`
+    leaves saving the messages to the caller (the conversation API already saved the
+    user's message and saves the reply itself)."""
     config = {"configurable": {
         "thread_id": group_id,       # per-conversation session id (per-chat isolation)
         "group_id": group_id,
@@ -117,10 +122,11 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     places: list = []
     reply = ""
 
-    save_message(group_id, user_id, message)
+    if persist:
+        save_message(group_id, user_id, message)
 
     chunks = agent.stream(
-        {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message)}]},
+        {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message, shared)}]},
         config=config,
         stream_mode="updates",
     )
@@ -150,7 +156,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                         if text.strip():
                             reply = text
 
-    if reply:
+    if reply and persist:
         save_message(group_id, user_id, reply, sender_type="agent")
 
     yield "result", {

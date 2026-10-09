@@ -215,7 +215,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [x] (S8b, `app/routers/stream.py`) Live: `GET /api/me/stream` (SSE) carries events for all the user's conversations; heartbeat every 25 s
 - [x] (S8b, `app/chat/broker.py`, `app/chat/events.py`) Fan-out: after saving, `NOTIFY conversation_events` with IDs only; each server instance holds one LISTEN connection and forwards to its connected members
 - [x] (S8b; the event id is the message id, so a message that commits out of id order can be missed on replay only) Reconnect: browser sends `Last-Event-ID`; server replays newer messages
-- [ ] Agent rule: runs only on `@SeatAll` or when an action is needed; one run per conversation at a time (Postgres advisory lock); agent gets `sender_user_id` so preferences apply to the speaker only
+- [x] (S8c, `app/chat/agent_runner.py`; the agent's venue picks arrive as an `options` card) Agent rule: runs only on `@SeatAll` or when an action is needed; one run per conversation at a time (Postgres advisory lock); agent gets `sender_user_id` so preferences apply to the speaker only
 - [x] (S8a) Access: `group` → active members, `plan` → participants, `assistant` → owner; otherwise 403
 - [ ] Friends: `GET /api/users/search?q=` (by @handle or exact email, members only), `POST /api/me/friends` (`source = handle`), list = `friends` rows + shared-group members; no request/accept
 - [ ] Groups: admin creates a group from their friends (`POST /api/groups` → creator is `admin`, members `active`, a `group` conversation created)

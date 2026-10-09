@@ -1,9 +1,9 @@
 """Chat endpoints. `user_id` is a query parameter until real login lands (S12)."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.chat import service
+from app.chat import agent_runner, service
 from app.chat.service import ChatError
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
@@ -14,6 +14,7 @@ _STATUS = {"not_found": 404, "forbidden": 403, "invalid": 422}
 class NewMessage(BaseModel):
     text: str
     client_msg_id: str | None = None
+    user_timezone: str | None = None   # the sender's device zone, for "tomorrow" in the agent's replies
 
 
 def _raise(exc: ChatError):
@@ -21,11 +22,13 @@ def _raise(exc: ChatError):
 
 
 @router.post("/{conversation_id}/messages")
-def post_message(conversation_id: str, body: NewMessage, user_id: str):
+def post_message(conversation_id: str, body: NewMessage, user_id: str, background: BackgroundTasks):
     try:
-        message, created = service.post_message(user_id, conversation_id, body.text, body.client_msg_id)
+        message, created, kind = service.post_message(user_id, conversation_id, body.text, body.client_msg_id)
     except ChatError as exc:
         _raise(exc)
+    if created and agent_runner.should_run(kind, message["mentions_agent"]):
+        background.add_task(agent_runner.run_for_message, conversation_id, user_id, message["text"], body.user_timezone)
     return {"message": message, "created": created}
 
 

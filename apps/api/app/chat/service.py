@@ -70,9 +70,9 @@ def _names(session, msgs: list[Message]) -> dict:
     return {u.id: u.display_name for u in session.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
 
 
-def post_message(user_id: str, conversation_id: str, text: str, client_msg_id: str | None = None) -> tuple[dict, bool]:
-    """Save a member's message. Returns (message, created); created is False when
-    `client_msg_id` was already posted to this conversation (a retry)."""
+def post_message(user_id: str, conversation_id: str, text: str, client_msg_id: str | None = None) -> tuple[dict, bool, str]:
+    """Save a member's message. Returns (message, created, conversation kind); created is
+    False when `client_msg_id` was already posted to this conversation (a retry)."""
     text = (text or "").strip()
     if not text:
         raise ChatError("invalid", "Message text is empty")
@@ -89,7 +89,7 @@ def post_message(user_id: str, conversation_id: str, text: str, client_msg_id: s
         if cmid:
             dup = s.scalar(select(Message).where(Message.conversation_id == conv.id, Message.client_msg_id == cmid))
             if dup:
-                return message_dict(dup, _names(s, [dup])), False
+                return message_dict(dup, _names(s, [dup])), False, conv.kind
         msg = Message(conversation_id=conv.id, sender_type="user", sender_user_id=uid, text=text,
                       mentions_agent="@seatall" in text.lower(), client_msg_id=cmid)
         s.add(msg)
@@ -98,11 +98,11 @@ def post_message(user_id: str, conversation_id: str, text: str, client_msg_id: s
         except IntegrityError:          # a concurrent retry won the race
             s.rollback()
             dup = s.scalar(select(Message).where(Message.conversation_id == conv.id, Message.client_msg_id == cmid))
-            return message_dict(dup, _names(s, [dup])), False
+            return message_dict(dup, _names(s, [dup])), False, conv.kind
         s.execute(update(Conversation).where(Conversation.id == conv.id)
                   .values(last_message_id=msg.id, updated_at=func.now()))
         notify_message(s, conv.id, msg.id)
-        return message_dict(msg, _names(s, [msg])), True
+        return message_dict(msg, _names(s, [msg])), True, conv.kind
 
 
 def list_messages(user_id: str, conversation_id: str, before: int | None = None, limit: int = DEFAULT_PAGE) -> dict:
