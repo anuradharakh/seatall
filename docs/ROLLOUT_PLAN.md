@@ -16,6 +16,8 @@
 | 4 | **Postgres only** (Cloud SQL) — no Firebase, no Firestore. Live chat via SSE + Postgres LISTEN/NOTIFY |
 | 5 | **Web app, serverless where possible:** Cloud Run, Cloud Tasks, Cloud Scheduler, Secret Manager, Vertex AI. Cloud SQL is the one always-on piece |
 | 6 | Roles: group **admin** (one per group for now) + plan **organizer**. In-app alerts only (no push, no SMS) |
+| 7 | **Friends:** `friends` table of one-sided adds (synced contacts or @handle), **no request/accept flow**; the **group admin creates groups** from their friends. Contacts: @handle / email search first, Google Contacts import later (proposed) |
+| 8 | **Advisory voting:** one vote per participant per plan (changeable); SeatAll posts a "most popular" card and the organizer sees **Book** on the leading option; no deadline or automatic threshold |
 
 ---
 
@@ -72,13 +74,13 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S7** | Plans, messages, booking + cancel through the agent tools | S6 | One planning chat creates plan, participants, options, messages; organizer books and cancels through `apps/fake_booking` |
 | **S8** | Group chat, live | S7 | Two browsers, two users, one thread: messages appear in < 1 s; `@SeatAll` replies once; non-member gets 403 |
 | **S9** | Long-term memory | S7 | "I hate sushi" changes the speaker's profile; a friend's statement doesn't; notes searchable by meaning |
-| **S10** | **Local acceptance** | S8, S9 | Scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres |
-| **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; scenarios A, B, C pass against prod |
+| **S10** | **Local acceptance** | S8, S9 | Happy path TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres |
+| **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; TEST_001 and scenarios A, B, C pass against prod |
 | **S12** | Login | S5 | Email + password and Google sign-in; cookie sessions; user picker removed |
 | **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL |
 | **S14** | Guests and invite links | S7, S13 | A non-member RSVPs through a link without an account |
 | **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan |
-| **S16** | Calendar in Postgres | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner |
+| **S16** | Calendar in Postgres + Google Contacts import | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner; contacts matched to existing users only |
 | **S17** | Luma events | S7 | Events appear as options; registration status per person |
 | **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history |
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule |
@@ -192,7 +194,10 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Reconnect: browser sends `Last-Event-ID`; server replays newer messages
 - [ ] Agent rule: runs only on `@SeatAll` or when an action is needed; one run per conversation at a time (Postgres advisory lock); agent gets `sender_user_id` so preferences apply to the speaker only
 - [ ] Access: `group` → active members, `plan` → participants, `assistant` → owner; otherwise 403
-- [ ] Web screens: group list (Friends tab), chat with sender names, `@SeatAll` mention
+- [ ] Friends: `GET /api/users/search?q=` (by @handle or exact email, members only), `POST /api/me/friends` (`source = handle`), list = `friends` rows + shared-group members; no request/accept
+- [ ] Groups: admin creates a group from their friends (`POST /api/groups` → creator is `admin`, members `active`, a `group` conversation created)
+- [ ] Voting: options card with vote buttons; `POST /api/plans/{id}/votes` (accepted/pending participants only; upsert to change vote); live vote counts over the stream; "most popular" card when counts change and when everyone eligible has voted; **Book** on the leading option for the organizer only (each tied option on a tie)
+- [ ] Web screens: Friends tab (friends + groups, add friend, new group), chat with sender names, `@SeatAll` mention
 - [ ] **Builder check (Claude, once):** run a second API instance on port 8081 and put one browser on it, to prove messages reach users connected to a different server (what Cloud Run does). Team testing just uses one URL in two browsers
 
 ### S9 — Long-term memory
@@ -205,7 +210,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 
 ### S10 — Local acceptance
 
-- [ ] Team runs scenarios A, B, C (`QA_TEST_PLAN.md` §2) locally: one URL, two browsers (or one incognito), two different users
+- [ ] Team runs TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) locally: one URL, two browsers (or one incognito), two different users
 - [ ] All P0 cases (`QA_TEST_PLAN.md` §3) pass
 - [ ] Results logged in `QA_TEST_PLAN.md` §7
 
@@ -214,7 +219,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Start the instance: `gcloud sql instances patch seatall-db --activation-policy=ALWAYS`
 - [ ] Backup: `gcloud sql backups create --instance=seatall-db`
 - [ ] Through the proxy: `alembic upgrade head` → LangGraph `setup()` → `python scripts/seed.py`
-- [ ] Run the app on your laptop against Cloud SQL; re-run scenarios A, B, C
+- [ ] Run the app on your laptop against Cloud SQL; re-run TEST_001 and scenarios A, B, C
 
 ### S12 — Login
 
@@ -250,11 +255,12 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] `availability_slots` for members without a calendar and for guests; precedence: calendar → slots → preferred times → propose 2–3 times
 - [ ] Chat and wizard edit the same plan; `plans.version` prevents silent overwrites
 
-### S16 — Calendar in Postgres
+### S16 — Calendar in Postgres + Google Contacts import
 
 - [ ] Move tokens from SQLite to `calendar_connections`, encrypted with Cloud KMS
 - [ ] `selected_calendar_ids`; expired → `status = expired` → reconnect banner
 - [ ] OAuth `state` tied to the signed-in user; free/busy-only scope
+- [ ] Google Contacts import (proposed): user connects Google, SeatAll matches contact emails to existing users, writes `friends` rows with `source = contacts`; contact list itself never stored; needs `contacts.readonly` (Google review to go public, Testing mode for the capstone)
 
 ### S17 — Luma events
 
