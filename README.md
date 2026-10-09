@@ -40,6 +40,27 @@ seatall-poc/
 
 ---
 
+# Local Development (quick start)
+
+Requirements: **Docker Desktop**, **Python 3.10+** (3.12 recommended: `brew install python@3.12`), Node.js for the web app.
+Run everything from the repo root — `make help` lists all commands.
+
+```bash
+make setup      # apps/api/.venv with Python 3.10+ and requirements; creates apps/api/.env if missing
+make db-up      # local Postgres 16 + pgvector (Docker), waits until healthy
+make db-check   # API can reach the database; vector / citext / pgcrypto available
+make migrate    # create all tables (alembic upgrade head)
+make test-db    # schema tests against the seatall_test database
+make api        # API on http://localhost:8080
+make booking    # demo booking provider on http://localhost:8090
+make web        # web app (Expo) against the local API
+make status     # what's running
+```
+
+Design docs and the build plan are in [`docs/`](./docs/README.md).
+
+---
+
 # Backend Setup
 
 ```bash
