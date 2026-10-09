@@ -28,6 +28,9 @@ from app.services.availability_service import get_availability
 from app.services.places_service import PlacesService
 from app.services.consensus import score_and_rank
 from app.services import booking_flow, resolution
+from app.db.session import session_scope
+from app.memory import preferences as prefs_memory
+from app.memory.preferences import plan_overrides
 from app.persistence import plans as plan_store
 
 _places = PlacesService()
@@ -155,9 +158,11 @@ def resolve_participants(
     described = {resolution._norm(e["name"]) for e in extra}
     unknown = [n for n in people["unknown"] if resolution._norm(n) not in described]
 
+    with session_scope() as s:
+        overrides = plan_overrides(s, chat_id)       # this plan's one-off / friend-stated preferences
     plan = resolution.build_plan_profile(
         user_id, member_ids_out, guest_ids, extra_guests=extra, group=group,
-        food=food_outing, pending_ids=pending,
+        food=food_outing, pending_ids=pending, overrides=overrides,
     )
     solo = plan["member_count"] == 1 and not unknown
     plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out)
@@ -328,7 +333,37 @@ def book_reservation(
                              confirmed, accept_cancellation_policy, phone, venue_tz)
 
 
-# ── 7. Cancel the booking (GUARDED) ──────────────────────────────────────────
+# ── 7. Remember a stated preference ──────────────────────────────────────────
+@tool
+def remember_preference(
+    kind: str,
+    field: str,
+    values: list,
+    about: Optional[str] = None,
+    quote: str = "",
+    config: RunnableConfig = None,
+) -> dict:
+    """Save a preference someone just stated in chat. Call it whenever a person tells
+    you something about what they like, dislike or can eat — then carry on planning.
+
+      - kind: "permanent" — a clear, lasting statement about the SPEAKER ("I hate sushi",
+        "I'm vegetarian"): saved to their profile now. "one_off" — only for this outing
+        ("not sushi tonight"): this plan only. "unclear" — vague or aspirational ("I'm
+        trying to eat less meat"): it becomes a suggestion the person can accept.
+      - field: dietary | cuisines_like | cuisines_dislike | vibes | budget_tier.
+        dietary values: vegetarian, vegan, gluten_free, halal, kosher, dairy_free, pescatarian.
+      - values: what was said, e.g. ["sushi"]; budget_tier as ["2"] or ["$$"].
+      - about: the first name of ANOTHER person in the plan when the speaker is talking
+        about them ("Jen hates mushrooms" -> about="Jen"). That only ever applies to this
+        plan and never changes Jen's profile; leave it out when speaking about themselves.
+      - quote: the words the person used.
+    The speaker is known from the chat — never pass a user id.
+    """
+    user_id, chat_id = current_ids(config)
+    return prefs_memory.record(chat_id, user_id, kind, field, values, about, quote)
+
+
+# ── 8. Cancel the booking (GUARDED) ──────────────────────────────────────────
 @tool
 def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Cancel this plan's booking (only the plan's organizer can).
@@ -352,4 +387,5 @@ ALL_TOOLS = [
     check_table_availability,
     book_reservation,
     cancel_booking,
+    remember_preference,
 ]
