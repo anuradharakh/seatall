@@ -2,6 +2,7 @@ from app.env import load_env
 load_env()  # apps/api/.env only (see app/env.py)
 
 import json
+import logging
 import os
 
 from fastapi import FastAPI
@@ -11,10 +12,10 @@ from fastapi.responses import StreamingResponse, HTMLResponse
 from app.schemas.chat import ChatRequest
 from app.agents.graph import chat_graph
 
-# Feature flag: when set, /chat and /chat/stream use the new ReAct orchestrator
-# (agent + tools + SQLite persistence) instead of the legacy fixed graph. The old
-# path stays as a safety net until the agent is fully verified.
-USE_AGENT = os.getenv("SEATALL_USE_AGENT", "").lower() in ("1", "true", "yes")
+# /chat and /chat/stream use the ReAct orchestrator (agent + tools + Postgres memory).
+# SEATALL_USE_AGENT=false switches back to the legacy fixed graph (no saved memory).
+USE_AGENT = os.getenv("SEATALL_USE_AGENT", "true").lower() in ("1", "true", "yes")
+log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.state.memory import GROUP_MEMORY
 from app.persistence import tokens
 from app.services import google_calendar
@@ -316,6 +317,7 @@ def chat_stream(req: ChatRequest):
                 ):
                     yield _sse(payload)
             except Exception as e:
+                log.exception("agent turn failed (user=%s, chat=%s)", req.user_id, req.group_id)
                 yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
 
         return StreamingResponse(
@@ -409,6 +411,7 @@ def chat_stream(req: ChatRequest):
                 "places": places,
             })
         except Exception as e:
+            log.exception("chat turn failed (user=%s, chat=%s)", req.user_id, req.group_id)
             yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
 
     return StreamingResponse(

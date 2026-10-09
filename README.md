@@ -42,14 +42,21 @@ seatall-poc/
 
 # Local Development (quick start)
 
-Requirements: **Docker Desktop**, **Python 3.10+** (3.12 recommended: `brew install python@3.12`), Node.js for the web app.
+Requirements:
+- **Docker Desktop**
+- **Python 3.10+** (3.12 recommended: `brew install python@3.12`)
+- **Node.js 20** for the web app (Expo SDK 49): `brew install node@20`, then add `/opt/homebrew/opt/node@20/bin` to your PATH
+- **Google Cloud login** for Gemini (Vertex AI): `gcloud auth application-default login` and
+  `gcloud auth application-default set-quota-project <GCP_PROJECT_ID>` (gcloud: `brew install --cask google-cloud-sdk`)
+
 Run everything from the repo root — `make help` lists all commands.
 
 ```bash
 make setup      # apps/api/.venv with Python 3.10+ and requirements; creates apps/api/.env if missing
 make db-up      # local Postgres 16 + pgvector (Docker), waits until healthy
 make db-check   # API can reach the database; vector / citext / pgcrypto available
-make migrate    # create all tables (alembic upgrade head)
+make migrate    # create all tables (alembic upgrade head) + LangGraph memory tables
+make seed       # load test personas, groups and chats (safe to re-run)
 make test-db    # schema tests against the seatall_test database
 make api        # API on http://localhost:8080
 make booking    # demo booking provider on http://localhost:8090

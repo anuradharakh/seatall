@@ -15,7 +15,7 @@ from langgraph.prebuilt import create_react_agent
 from app.agents.context import current_timezones
 from app.agents.tools import ALL_TOOLS
 from app.agents.prompt import build_system_prompt
-from app.persistence.checkpoint import checkpointer
+from app.persistence.checkpoint import make_checkpointer
 
 
 def _build_llm():
@@ -46,5 +46,5 @@ agent = create_react_agent(
     _build_llm(),
     tools=ALL_TOOLS,
     prompt=_prompt,
-    checkpointer=checkpointer,
+    checkpointer=make_checkpointer(),  # Postgres: survives restarts, shared across instances
 )
