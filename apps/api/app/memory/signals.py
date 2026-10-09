@@ -100,6 +100,11 @@ def refresh(user_id=None, now: datetime | None = None) -> dict[str, int]:
     return result
 
 
+def refresh_many(user_ids: list) -> None:
+    for uid in user_ids:
+        refresh(uid)
+
+
 def lean(session, user_ids: list, min_weight: float = 0.3, top: int = 3) -> list[dict]:
     """How a set of people lean, as counts only ("2 of 3"), never per person."""
     ids = list(user_ids)

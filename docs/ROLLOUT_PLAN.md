@@ -229,7 +229,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [x] (S9b, `app/memory/suggestions.py`, `GET /api/me/suggestions`, `POST …/{id}/accept|dismiss`; Profile tab shows a "Save to profile?" card) `memory_suggestions` for unclear profile changes; accept / dismiss endpoints
 - [x] (S9c, `app/memory/store.py` + `notes.py`, the `recall_memory` tool, `GET/DELETE /api/me/notes`; `make migrate` creates the store tables; recall threshold 0.78 calibrated on Vertex `text-embedding-005`, tunable with `SEATALL_RECALL_MIN_SCORE`; notes are written by consolidation, S9e) `PostgresStore` + pgvector with Vertex AI embeddings: `("user", id, "notes")`, `("group", id, "facts")`; agent reads top-k for accepted/pending participants only
 - [x] (S9d, `app/memory/signals.py`, `python -m scripts.run_memory_jobs signals`, `GET /api/me/signals`; option rejection reasons wait for S15 because nothing records who rejected; the agent only sees counts via `recall_memory`) `user_signals` computed from RSVPs, selected options, rejection reasons, feedback, attendance
-- [ ] Consolidation runs after a plan completes (manual trigger until S19 wires Cloud Tasks)
+- [x] (S9e, `app/memory/consolidation.py`, `POST /api/plans/{id}/complete` (organizer, booked plans), `python -m scripts.run_memory_jobs consolidate <plan_id>`; notes touching a field someone declined to share are dropped in code) Consolidation runs after a plan completes (manual trigger until S19 wires Cloud Tasks)
 
 ### S10 — Local acceptance
 
