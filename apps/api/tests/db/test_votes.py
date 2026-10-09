@@ -57,7 +57,7 @@ def test_first_vote_counts_and_posts_a_live_card_in_the_plan_thread(client, plan
     (card,) = vote_cards(plan)
     assert card.sender_type == "system" and "1 of 2 voted" in card.text and "Alpha" in card.text
     with session_scope() as s:
-        assert s.get(Conversation, card.conversation_id).kind == "plan"        # the thread everyone in the plan reads
+        assert s.get(Conversation, card.conversation_id).kind == "group"       # the group chat the plan was made in
 
 
 def test_a_tie_leads_with_both_and_everyone_voting_is_announced(client, plan):
@@ -88,6 +88,20 @@ def test_who_may_vote(client, plan):
         s.get(PlanParticipant, s.scalar(select(PlanParticipant.id).where(
             PlanParticipant.plan_id == uuid.UUID(plan["id"]), PlanParticipant.user_id == uuid.UUID(plan["friend"])))).response_status = "declined"
     assert vote(client, plan, plan["friend"], plan["B"]).status_code == 403      # declined people don't vote
+
+
+def test_a_plan_from_a_private_chat_posts_vote_cards_in_its_own_thread(client, seeded):
+    from app.persistence.plans import record_participants
+    BESTE = str(sid("user", "beste"))
+    cfg = {"configurable": {"user_id": ALBERTO, "thread_id": "private-chat-9"}}
+    record_participants("private-chat-9", ALBERTO, None, [ALBERTO, BESTE])
+    opt = rank_venues.func(venues=VENUES, config=cfg)["ranked_venues"][0]["option_id"]
+    with session_scope() as s:
+        private = {"id": str(s.scalar(select(Plan.id).where(Plan.thread_id == "private-chat-9")))}
+    assert vote(client, private, BESTE, opt).status_code == 200
+    (card,) = vote_cards(private)
+    with session_scope() as s:
+        assert s.get(Conversation, card.conversation_id).kind == "plan"
 
 
 def test_a_booked_plan_is_closed_for_voting(client, plan):
