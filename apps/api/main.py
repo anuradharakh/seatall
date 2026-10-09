@@ -18,6 +18,7 @@ USE_AGENT = os.getenv("SEATALL_USE_AGENT", "true").lower() in ("1", "true", "yes
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.state.memory import GROUP_MEMORY
 from app.persistence import plans as plan_store, tokens
+from app.routers.chat import router as chat_router
 from app.services import google_calendar
 from app.services.availability_service import get_availability
 from app.services.user_db import (
@@ -35,6 +36,7 @@ from app.services.group_resolver import (
 from app.data.directory import MOCK_USERS, MOCK_GROUPS
 
 app = FastAPI(title="SeatAll POC API")
+app.include_router(chat_router)
 
 app.add_middleware(
     CORSMiddleware,
