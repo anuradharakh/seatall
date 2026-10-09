@@ -33,6 +33,12 @@ def current_plan(session, thread_id: str) -> Plan | None:
     )
 
 
+def current_plan_id(thread_id: str) -> str | None:
+    with session_scope() as s:
+        plan = current_plan(s, thread_id)
+        return str(plan.id) if plan else None
+
+
 def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = None) -> Plan | None:
     """The chat's open plan; a new one (organizer = this user) if there is none.
 

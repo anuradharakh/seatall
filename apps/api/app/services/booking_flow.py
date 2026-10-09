@@ -222,8 +222,8 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                 start_at=starts, party_size=party_size, booking_phone_e164=phone_e164,
                 hold_expires_at=datetime.fromisoformat(hold["expires_at"].replace("Z", "+00:00")),
                 confirmation_number=res["confirmation_code"], deposit_required=False,
-                cancellation_policy=({**res["cancellation_policy"], "free_cancellation_until": res["free_cancellation_until"]}
-                                     if res.get("cancellation_policy") else None),
+                **({"cancellation_policy": {**res["cancellation_policy"], "free_cancellation_until": res["free_cancellation_until"]}}
+                   if res.get("cancellation_policy") else {}),   # no policy = SQL NULL, not JSON null
                 provider_venue_id=venue["venue_id"], provider_hold_id=hold["hold_id"],
                 external_ref=res["reservation_id"], idempotency_key=key,
             ))
@@ -237,3 +237,58 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
     local = starts.astimezone(ZoneInfo(venue["timezone"])).strftime("%H:%M")
     return _booking_summary(venue["name"], local, date, party_size, res["confirmation_code"],
                             res.get("cancellation_policy"), clock.abbrev(venue["timezone"]))
+
+
+def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
+    """Cancel the plan's active booking (organizer only).
+
+    Without `confirmed` it only previews: the cancellation policy and the fee that
+    would apply right now. With it, the booking is cancelled at the provider and
+    the booking and the plan are marked cancelled, with a system message in the chat.
+    """
+    from app.db.models import Plan
+    from app.persistence.messages import save_message
+
+    caller, pid = _uuid(user_id), _uuid(plan_id)
+    with session_scope() as s:
+        plan = s.get(Plan, pid) if pid else None
+        if plan is None:
+            return _fail("no_plan", "There is no plan to cancel.")
+        if caller is None or plan.organizer_id != caller:
+            return _fail("not_organizer", "Only the plan's organizer can cancel the booking.")
+        booking = s.scalar(select(Booking).where(
+            Booking.plan_id == plan.id, Booking.status.in_(("held", "confirmed"))))
+        if booking is None:
+            return _fail("no_booking", "This plan has no active booking to cancel.")
+        reservation_id, thread_id = booking.external_ref, plan.thread_id
+        venue_name = s.get(PlanOption, booking.option_id).name
+
+    try:
+        res = provider.get_reservation(reservation_id)
+        until = res.get("free_cancellation_until")
+        policy = res.get("cancellation_policy")
+        late = bool(policy and until and datetime.now(ZoneInfo("UTC")) >= datetime.fromisoformat(until.replace("Z", "+00:00")))
+        fee_cents = policy["fee_cents"] if late else 0
+        if not confirmed:
+            return {"cancelled": False, "needs_confirmation": True, "venue_name": venue_name,
+                    "cancellation_policy": policy, "free_cancellation_until": until, "fee_cents": fee_cents,
+                    "message": (f"Cancelling {venue_name} costs ${fee_cents / 100:.0f}. " if fee_cents
+                                else f"Cancelling {venue_name} is free. ") +
+                               "Ask the user to confirm, then call again with confirmed=true."}
+        res = provider.cancel_reservation(reservation_id)
+    except provider.ProviderUnavailable:
+        return _fail("timeout", "The booking system didn't respond. Nothing was cancelled; offer to try again.")
+    except provider.ProviderError as exc:
+        return _fail(exc.code, exc.message)
+
+    fee_cents = res.get("cancellation_fee_charged_cents", 0)
+    with session_scope() as s:
+        booking = s.scalar(select(Booking).where(Booking.external_ref == reservation_id))
+        booking.status, booking.cancelled_reason = "cancelled", "by_user"
+        plan = s.get(Plan, booking.plan_id)
+        plan.status, plan.cancelled_at = "cancelled", func.now()
+    fee_text = f" A ${fee_cents / 100:.0f} late-cancellation fee applies." if fee_cents else ""
+    text = f"The booking at {venue_name} was cancelled.{fee_text}"
+    if thread_id:
+        save_message(thread_id, user_id, text, sender_type="system", plan_id=plan_id)
+    return {"cancelled": True, "venue_name": venue_name, "fee_cents": fee_cents, "message": text}

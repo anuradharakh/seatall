@@ -85,6 +85,8 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         return labels.get(status, "Checked table availability")
     if name == "book_reservation":
         return "Booked the table" if result.get("booked") else "Checking booking details"
+    if name == "cancel_booking":
+        return "Cancelled the booking" if result.get("cancelled") else "Checking the cancellation policy"
     return None
 
 
