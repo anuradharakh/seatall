@@ -46,3 +46,18 @@ def delete_note(key: str, user_id: str):
     if _uuid(user_id) is None or not notes.delete_note(store_mod.get_store(), user_id, key):
         raise HTTPException(status_code=404, detail="Note not found")
     return {"deleted": True}
+
+
+@router.get("/signals")
+def get_signals(user_id: str):
+    """What SeatAll has learned from what you do (votes, outings, feedback)."""
+    from sqlalchemy import select
+    from app.db.models import UserSignal
+    from app.db.session import session_scope
+    uid = _uuid(user_id)
+    if uid is None:
+        raise HTTPException(status_code=403, detail="Unknown user")
+    with session_scope() as s:
+        rows = s.scalars(select(UserSignal).where(UserSignal.user_id == uid).order_by(UserSignal.weight.desc()))
+        return {"signals": [{"signal": r.signal, "weight": float(r.weight), "evidence_count": r.evidence_count,
+                             "last_seen_at": r.last_seen_at.isoformat()} for r in rows]}

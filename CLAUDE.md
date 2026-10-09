@@ -76,7 +76,7 @@ Branch `feature/postgres-memory` (tracks origin; pushed through S7d, S8 not push
 - S3 (Cloud SQL early check) not done — needs GCP approval.
 - S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
-- S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory` committed; S9d–e (signals, consolidation) and S10 next.
+- S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory`, S9d learned signals committed; S9e (consolidation) and S10 next.
 - S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser. Next: S9 long-term memory → S10 local acceptance (whole team) → S11 promote to Cloud SQL.
 
 ## Known gaps (fix in the step noted)

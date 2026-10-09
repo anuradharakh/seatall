@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.db.models import PlanParticipant
 from app.db.session import session_scope
+from app.memory import signals
 from app.memory import store as store_mod
 from app.persistence.messages import _uuid
 from app.persistence.plans import current_plan
@@ -89,7 +90,15 @@ def recall_for_plan(thread_id: str, speaker_id: str, query: str = "") -> dict:
         return {"memories": [], "count": 0, "note": "Long-term memory is unavailable right now; plan without it."}
     memories = [{"text": n["text"], "kind": n["kind"], "about": "the group" if n["scope"] == "group" else "someone in the plan"}
                 for n in notes]
-    return {"memories": memories, "count": len(memories)}
+    out = {"memories": memories, "count": len(memories)}
+    try:
+        with session_scope() as s:
+            leaning = signals.lean(s, [uuid.UUID(u) for u in people if _uuid(u)])
+        if leaning:
+            out["people_lean"] = leaning       # e.g. {"signal": "likes:italian_restaurant", "people": 2, "of": 3}
+    except Exception:
+        log.exception("could not read learned signals (thread=%s)", thread_id)
+    return out
 
 
 def list_notes(store, user_id: str) -> list[dict]:
