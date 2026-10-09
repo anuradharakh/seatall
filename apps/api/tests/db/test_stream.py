@@ -134,3 +134,19 @@ def test_reconnect_replays_what_was_missed(server, other_member):
 
 def test_unknown_user_cannot_open_a_stream(server):
     assert httpx.get(f"{server}/api/me/stream", params={"user_id": str(uuid.uuid4())}, timeout=3).status_code == 403
+
+
+def test_a_post_on_one_server_reaches_a_member_connected_to_another(seeded, test_db_url, other_member):
+    """What Cloud Run does with several instances: LISTEN/NOTIFY carries the message across."""
+    proc_a, url_a = start_server(test_db_url)
+    proc_b, url_b = start_server(test_db_url)
+    try:
+        assert url_a != url_b
+        on_b = Listener(url_b, other_member)
+        time.sleep(0.5)
+        msg = post(url_a, ALBERTO, "posted on server A")
+        assert on_b.wait_for(lambda l: any(m["id"] == msg["id"] for m in l.messages()), timeout=2.0)
+        on_b.stop.set()
+    finally:
+        proc_a.terminate()
+        proc_b.terminate()
