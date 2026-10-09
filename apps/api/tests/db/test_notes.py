@@ -4,13 +4,10 @@ nothing in a recall says whose note it is. Uses a fake word-overlap embedding (n
 Run with local Postgres up:  make test-db
 """
 
-import hashlib
-import math
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from langchain_core.embeddings import Embeddings
 from sqlalchemy import select, text
 
 from app.agents.tools import recall_memory, resolve_participants
@@ -19,33 +16,16 @@ from app.db.session import session_scope
 from app.memory import notes
 from app.memory import store as store_mod
 from scripts.seed import sid
+from tests.db.fakes import fresh_store
 
 ALBERTO, BESTE = str(sid("user", "alberto")), str(sid("user", "beste"))
 CHAT = str(sid("group-chat", "dinner_duo"))
 
 
-class WordEmbeddings(Embeddings):
-    """Bag of words hashed into 768 dims, normalized: cosine similarity = how many words two texts share."""
-
-    def _vec(self, content: str) -> list[float]:
-        v = [0.0] * store_mod.DIMS
-        for word in "".join(c if c.isalnum() else " " for c in content.lower()).split():
-            v[int(hashlib.md5(word.encode()).hexdigest(), 16) % store_mod.DIMS] += 1.0
-        norm = math.sqrt(sum(x * x for x in v)) or 1.0
-        return [x / norm for x in v]
-
-    def embed_documents(self, texts):
-        return [self._vec(t) for t in texts]
-
-    def embed_query(self, query):
-        return self._vec(query)
-
-
 @pytest.fixture(scope="module")
 def store(seeded, test_db_url):
-    store_mod.setup_store(test_db_url)
-    store_mod.setup_store(test_db_url)                       # idempotent
-    st = store_mod.make_store(test_db_url, embed=WordEmbeddings())
+    store_mod.setup_store(test_db_url)                       # idempotent: run twice to prove it
+    st = fresh_store(test_db_url)
     mp = pytest.MonkeyPatch()
     mp.setattr(store_mod, "get_store", lambda: st)
     yield st
