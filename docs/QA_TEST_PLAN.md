@@ -4,7 +4,7 @@
 **Scope:** the build in [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md), against the model in [`DATA_MODEL.md`](./DATA_MODEL.md).
 **Sources for cases:** v9 Edge Cases tab (66), `User Case Scenarios.xlsx`, and data-integrity / infrastructure cases added here.
 
-**Priority:** **P0** = must pass in local acceptance (S10) and again on prod (S11) · **P1** = needed before real users · **G** = group chat cases (G-07…G-09 are P0 from S8).
+**Priority:** **P0** = must pass in local acceptance (S10) and again on prod (S11), starting with the happy path **TEST_001** · **P1** = needed before real users · **G** = group chat cases (G-07…G-09 are P0 from S8).
 **Type:** Unit (code only) · Integration (API + database) · E2E (UI → API → DB) · Manual · Infra.
 
 ---
@@ -25,7 +25,46 @@
 
 ## 2. Acceptance scenarios (P0, E2E)
 
-Run A → B → C in order, first locally, then on prod. Every step has a database check.
+Run **TEST_001** first, then A → B → C, first locally, then on prod. Every step has a database check.
+
+### TEST_001 — Happy path: "3 Girls" plan Sunday lunch and book
+
+**Type:** Happy path · **Priority:** P0 · **Area:** group chat, plan, availability, preferences, voting, booking
+**Actors:** Minhae (group admin + plan organizer), Anu, Beste — all on SeatAll, all friends.
+
+**Preconditions**
+
+| Item | Value |
+|---|---|
+| Users | `@minhae`, `@anu`, `@beste` exist with full preferences (seed) |
+| Preferences used for checks | Minhae: vegan, likes Thai / Korean / Mediterranean, budget $$ · Anu: vegetarian, likes Japanese / Italian / Indian, budget $$ · Beste: no restrictions, likes Japanese / Mexican / Pizza, budget $$$ |
+| Calendars | Sunday 10:00–12:00 is busy for at least one of the three; all three are free Sunday 13:00 (connected calendar or mock busy slots) |
+| Browsers | Three sessions: Minhae (Chrome), Anu (Safari), Beste (Chrome incognito). Before login exists, pick each user in the user picker |
+| Services | API `:8080`, demo booking provider `:8090`, Postgres up |
+| Friends | Minhae has Anu and Beste in `friends` (or shares a group with them) |
+
+**Steps**
+
+| # | Actor | Action | Expected in app | Expected in database |
+|---|---|---|---|---|
+| T01 | Minhae | Friends tab → **New group**, picks Anu and Beste | Group appears for all three; empty group chat opens | `groups` row; `group_members`: Minhae `admin`, Anu + Beste `member`, all `active`; `conversations` kind `group` |
+| T02 | Minhae | Renames the group to **"3 Girls"** | New name for all three; note "Minhae renamed the group" in chat | `groups.name = '3 Girls'`; `activity_events` (`group_renamed`); `messages` row `sender_type = system` |
+| T03 | Minhae | "Let's go out this Saturday, I'm in Chicago, how about evening?" | Message visible to Anu and Beste in < 1 s. SeatAll may post a short acknowledgment or stay quiet | `messages` row; `plans` row: organizer Minhae, `group_id` = 3 Girls, Saturday evening, `status` draft/planning; 3 `plan_participants` (Minhae `is_organizer`) |
+| T04 | Anu | "Yes, I'm in" | Shown as Going | Anu `response_status = accepted` |
+| T05 | Beste | "I can't make it, can we do Sunday morning?" | Treated as a suggestion, **not** a decline | `plan_suggestions` (`kind = time`, by Beste); Beste **not** `declined`; plan moves to Sunday, `plans.revision = 2`; **Anu's RSVP resets to `pending`** (date changed) |
+| T06 | SeatAll | Replies in the group | "Sunday 10–12 doesn't work for everyone; you're all free at 1 pm — does that work? Downtown or nearby?" Uses group-level wording only — **no one's calendar details** | Agent message (`sender_type = agent`); checkpoint rows for the plan thread; merged preferences of all 3 used (vegan + vegetarian, budget $$) |
+| T07 | Anu | "Downtown" | — | `plans.area_preference = 'downtown'`; Anu `accepted` again |
+| T08 | Minhae | "Yes" | — | Minhae `accepted`; `plans.start_at` = Sunday 13:00 Chicago time |
+| T09 | SeatAll | Posts options | Top 3 downtown venues for Sunday 1 pm, each with a score and short reasons ("vegan + vegetarian options, $$"); **vote buttons** visible to all three | 3 `plan_options` (`source = google_places`, `price_tier` 1–4, `match_score`, `match_reasons`); a `messages` row with an options/vote card |
+| T10 | Minhae, Beste | Vote for option 1 (e.g. "Shanghai Noodles") | Vote counts update live for everyone (option 1: 2 votes) | 2 rows in `plan_votes` for option 1 (one per participant) |
+| T11 | SeatAll | Posts a **"most popular"** card | "2 of 3 voted for Shanghai Noodles." Minhae sees a **Book** button on that option; Anu and Beste see the card **without** Book | Agent `messages` row with `card_type = vote`; leading option = option 1; no booking yet |
+| T12 | Anu, Beste | Look for a Book button | **Not shown** to them; a direct API call returns 403 | No `bookings` row |
+| T13 | Minhae | Taps **Book** → sees cancellation policy → confirms | "Booking confirmed" with confirmation code (labelled demo), visible to all three | `bookings`: `status = confirmed`, `booked_by = Minhae`, `confirmation_number`, `idempotency_key`; `plans.status = booked`, `selected_option_id` = option 1; `notifications` for Anu and Beste; system message in chat |
+| T14 | All | Read the whole chat | Nobody's individual diet, calendar or budget was revealed unless they said it themselves | — |
+
+**Pass:** all 14 steps match. Voting is **advisory** (decision 2026-10-08): votes are counted and shown, the leading option carries the organizer's Book button, and the organizer has the final say.
+
+**Rules this test checks:** group admin creates and renames groups · a plan starts from plain chat without `@SeatAll` · "can't make it, can we do X?" is a suggestion, not a decline · a date change resets RSVPs to pending · calendar shared only as group-level availability · merged diets and budget drive the ranking · one vote per person, most-voted option is leading · only the organizer sees and uses Book, on the leading option.
 
 ### Scenario A — Group plan to booking (happy path)
 
@@ -140,6 +179,32 @@ Uses the booking from scenario A.
 | P1-27 | Member removed / left group mid-plan (scenario) | Removed from plan, re-check | `group_members.status = left` | Integration |
 | P1-28 | Chat and wizard edit the plan at the same time (v9 #62) | Last write wins, "updated by SeatAll" shown, no lost update silently | `plans.version` | Integration |
 
+### 4.2b Friends and groups
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-35 | Add a friend by @handle | Appears in Friends; no request sent, nothing to accept | `friends` (`source = handle`) | Integration |
+| P1-36 | Add yourself as a friend | Rejected | `ck_friends_not_self` | Unit |
+| P1-37 | Add the same friend twice | No duplicate | PK `(user_id, friend_id)` | Unit |
+| P1-38 | Friends list | Shows added friends **and** everyone you share a group with, once each | Friends query | Integration |
+| P1-39 | Admin creates a group from friends | Creator is `admin`, members `active`, group chat created | `group_members`, `conversations` | Integration |
+| P1-40a | Non-admin tries to add members | 403 | Role check | Integration |
+| P1-41a | Search by email | Only exact matches with existing users; no partial email leaks | Search endpoint | Integration |
+| P1-42a | Google Contacts import (when built) | Only contacts who are SeatAll users become `friends`; nothing else stored | Import job | Integration |
+
+### 4.2c Voting
+
+| ID | Case | Expected | Enforced by | Type |
+|---|---|---|---|---|
+| P1-V1 | Participant votes, then changes vote | One row, updated; counts move | PK `(plan_id, participant_id)` + upsert | Integration |
+| P1-V2 | Vote for another plan's option | Rejected | Composite FK `(plan_id, option_id)` | Unit |
+| P1-V3 | Declined participant votes | 403 | API eligibility check | Integration |
+| P1-V4 | Tie between two options | Card shows both; organizer sees Book on each | Leading-option query | Integration |
+| P1-V5 | Non-organizer taps Book on the leading option | Not shown; API 403 | Organizer check in booking tool | Integration |
+| P1-V6 | Organizer books before everyone voted | Allowed (advisory); booking recorded with the chosen option | No threshold by design | Integration |
+| P1-V7 | Two people vote at the same moment | Both counted; live counts consistent in all windows | Row-per-voter + SSE | E2E |
+| P1-V8 | New option added after votes were cast | Existing votes kept; new option starts at 0 | `plan_votes` per option | Integration |
+
 ### 4.3 Guests and invites
 
 | ID | Case | Expected | Enforced by | Type |
@@ -209,7 +274,7 @@ Uses the booking from scenario A.
 
 ## 6. Not in scope — features the team cut
 
-Allergies, age / 21+, accessibility, max travel, transport mode, voting / deadlines / thresholds, blocked users, favorite venues, mood boards, push notifications, SMS verification (cut in v9; `DATA_MODEL.md` §2.11).
+Allergies, age / 21+, accessibility, max travel, transport mode, voting deadlines / automatic booking thresholds, blocked users, favorite venues, mood boards, push notifications, SMS verification (cut in v9; `DATA_MODEL.md` §2.11).
 
 ---
 

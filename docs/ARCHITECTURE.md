@@ -1,6 +1,6 @@
 # SeatAll — Architecture
 
-**Status:** Current (2026-10-07). Replaces the earlier version (stage-gated graph, Firestore, rooms, voting).
+**Status:** Current (2026-10-07). Replaces the earlier version (stage-gated graph, Firestore, rooms, majority-threshold voting).
 **Companion docs:** [`DATA_MODEL.md`](./DATA_MODEL.md) · [`ERD.md`](./ERD.md) · [`MEMORY.md`](./MEMORY.md) · [`AGENT_DESIGN.md`](./AGENT_DESIGN.md) · [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md) · [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md).
 
 ---
@@ -11,7 +11,7 @@ SeatAll is an AI assistant inside a web app that helps friends plan and book out
 
 1. A user starts a plan — through the step-by-step wizard, the 1:1 chat with SeatAll, or `@SeatAll` in a group chat.
 2. SeatAll works out who's coming, merges their preferences, checks calendars, and suggests venues (Google Places) or events (Luma).
-3. Invitees reply **I'm in**, **Can't make it** or **Suggest a change**. The **organizer decides** and books (no voting).
+3. Invitees reply **I'm in**, **Can't make it** or **Suggest a change**, then **vote** on the options. SeatAll shows the most popular option and the **organizer** books it (advisory voting — the organizer has the final say).
 4. Booking goes through a provider (`apps/fake_booking` demo provider for now): 5-minute hold → organizer confirms → confirmation code. The organizer can cancel.
 5. SeatAll remembers preferences and patterns across plans, privately per person.
 
@@ -28,7 +28,8 @@ SeatAll is an AI assistant inside a web app that helps friends plan and book out
 | 5 | **Web app, serverless where possible** (Cloud Run, Cloud Tasks, Cloud Scheduler); in-app alerts only |
 | 6 | Group **admin** (one per group for now) + plan **organizer** (only they book) |
 | 7 | Login: email + password and Google sign-in, cookie sessions — no Firebase |
-| 8 | Data fields follow the team inventory `Seatall_Data_Inputs_v9.xlsx`, synthesized in `DATA_MODEL.md` v2 |
+| 8 | **Friends:** `friends` table of one-sided adds (synced contacts or @handle), no request/accept flow; friends shown = those + shared-group members; the **group admin creates groups** from their friends |
+| 9 | Data fields follow the team inventory `Seatall_Data_Inputs_v9.xlsx`, synthesized in `DATA_MODEL.md` v2 |
 
 ---
 
@@ -139,7 +140,7 @@ draft ──► planning ──► ready_to_book ──► booked ──► comp
 | `cancelled` | Organizer cancels (policy/fee shown first) or the venue cancels |
 | `completed` | Event date passed → feedback, attendance, memory consolidation |
 
-RSVP: `pending` / `accepted` / `declined` + separate "Suggest a change" records (`plan_suggestions`) — the organizer decides. Guests join through a 7-day invite link without an account.
+RSVP: `pending` / `accepted` / `declined` + separate "Suggest a change" records (`plan_suggestions`) — the organizer decides. Options get **advisory votes** (one per participant, changeable); the leading option carries the organizer's **Book** button. Guests join through a 7-day invite link without an account.
 
 ---
 
@@ -149,9 +150,11 @@ RSVP: `pending` / `accepted` / `declined` + separate "Suggest a change" records 
 |---|---|---|---|---|---|
 | Chat in the thread | ✅ | ✅ | ✅ | ✅ | ✅ (plan thread) |
 | RSVP, suggest a change | ✅ | ✅ | ✅ | ✅ (change RSVP) | ✅ |
-| Book / cancel booking | only if organizer | ✅ | ❌ | ❌ | ❌ |
+| Vote (one per plan, changeable) | if participating | ✅ | ✅ | ❌ | ✅ |
+| Book / cancel booking (Book shown on the leading option) | only if organizer | ✅ | ❌ | ❌ | ❌ |
 | Hand off organizer | ❌ | ✅ (to an accepted participant) | ❌ | ❌ | ❌ |
-| Manage members, group settings | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Create a group from their friends, manage members and settings | ✅ (creator becomes admin) | ❌ | ❌ | ❌ | ❌ |
+| Add a friend (by @handle / email, or from synced contacts) | ✅ | ✅ | ✅ | ✅ | ❌ |
 
 The UI hides what a user can't do; the API enforces the same rules (403 + `activity_events` row).
 
@@ -201,8 +204,10 @@ Promotion path and step-by-step approval: [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md)
 | 1 | ReAct agent default, legacy pipeline behind a flag | Stage-gated graph; fixed pipeline only | Team decision; flexibility with rules enforced in tools |
 | 2 | Postgres only, LISTEN/NOTIFY + SSE for live chat | Firestore; WebSockets + Redis | One database to run and secure; fits one university GCP project |
 | 3 | One `conversations` table for 1:1, plan threads and group chats | Thread id on plans only | Covers all chat types without schema changes |
-| 4 | Organizer decides; no voting | Majority voting | Team decision (v9) |
+| 4 | Advisory voting: most-voted option gets the organizer's Book button; no deadline or automatic threshold | No voting (v9); automatic majority threshold | Team decision 2026-10-08 (TEST_001) |
 | 5 | Group admin + plan organizer | Owner only | Decided 2026-10-07; works when the admin isn't attending |
 | 6 | Single prod environment, local acceptance first | Staging + prod | University project; replayable migrations keep it safe |
 | 7 | Web-only, in-app alerts | Push + SMS verification | Simpler, no extra providers |
 | 8 | Own login (cookie sessions, Google sign-in) | Firebase Auth | No Firebase dependency |
+| 9 | `friends` table, one-sided adds, no request flow; admin creates groups | Mutual friend requests (`friendships`) | v9 GR-15; simplest flow, matches Figma; adding only enables invites, which can be declined |
+| 10 | Contacts: @handle / email search first, Google Contacts import later (proposed) | Phone contact picker | Browsers can't read phone contacts except Chrome on Android; only matches with existing users are stored |

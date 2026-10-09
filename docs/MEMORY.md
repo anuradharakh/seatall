@@ -73,7 +73,7 @@ Postgres tables (truth) ──────────────┬───�
 | Unclear, about yourself | "I'm trying to eat less meat" | `memory_suggestions` → the person taps **Save to profile?** | Immediately (suggestion) |
 | One-off, about yourself | "Not sushi tonight" | `plan_participants.plan_prefs` | Immediately (plan only) |
 | About someone else | "Jen hates sushi" | `plan_prefs` with `plan_prefs_source = stated_by_friend` | Immediately (plan only, never Jen's profile) |
-| Behaviour | RSVPs, chosen options, rejection reasons, feedback, attendance | `user_signals` | Nightly job |
+| Behaviour | RSVPs, votes, chosen options, rejection reasons, feedback, attendance | `user_signals` | Nightly job |
 | Patterns | "This group books brunch twice a month" | Store facts / notes, `groups.summary` | After a plan completes |
 
 ### 4.3 Store items (`PostgresStore`)
@@ -145,6 +145,7 @@ Never extracted: anything from a field in `declined_fields`; health details beyo
 | A friend's statement never changes another person's profile | `plan_prefs_source = stated_by_friend` |
 | Profile changes from suggestions need the person's own tap | `memory_suggestions` accept endpoint |
 | Every user can view and delete what's remembered | Profile → "What SeatAll remembers about me" |
+| Contacts: only matches with existing SeatAll users are saved (as `friends` rows); the address book is never stored | Contacts import / search |
 
 ### User data lifecycle
 

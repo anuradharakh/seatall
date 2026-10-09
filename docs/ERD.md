@@ -20,7 +20,7 @@ erDiagram
     USERS ||--o{ USER_SESSIONS : "signs in"
     USERS ||--o{ PASSWORD_RESET_TOKENS : "resets"
     USERS ||--o{ CONSENTS : "grants"
-    USERS ||--o{ FRIENDSHIPS : "has"
+    USERS ||--o{ FRIENDS : "adds"
     USERS ||--o{ GROUP_MEMBERS : "joins"
     GROUPS ||--o{ GROUP_MEMBERS : "has"
     USERS ||--o{ GROUPS : "creates"
@@ -82,11 +82,11 @@ erDiagram
         timestamptz granted_at
         timestamptz revoked_at
     }
-    FRIENDSHIPS {
-        uuid user_id PK, FK
+    FRIENDS {
+        uuid user_id PK, FK "who added"
         uuid friend_id PK, FK
-        text status "pending, accepted"
-        uuid requested_by FK
+        text source "contacts or handle, no request flow"
+        timestamptz created_at
     }
     CALENDAR_CONNECTIONS {
         uuid user_id PK, FK
@@ -133,6 +133,8 @@ erDiagram
     PLAN_PARTICIPANTS ||--o{ AVAILABILITY_SLOTS : "offers"
     PLANS ||--o{ PLAN_OPTIONS : "proposes"
     PLAN_OPTIONS ||--o{ BOOKINGS : "booked as"
+    PLAN_OPTIONS ||--o{ PLAN_VOTES : "receives"
+    PLAN_PARTICIPANTS ||--o| PLAN_VOTES : "casts one"
     PLANS ||--o{ BOOKINGS : "has"
     PLAN_OPTIONS ||--o{ EVENT_REGISTRATIONS : "registered for"
     PLAN_PARTICIPANTS ||--o{ EVENT_REGISTRATIONS : "registers"
@@ -218,6 +220,13 @@ erDiagram
         jsonb snapshot
         timestamptz snapshot_at
         text rejected_reason
+    }
+    PLAN_VOTES {
+        uuid plan_id PK, FK
+        uuid participant_id PK, FK "same plan"
+        uuid option_id FK "same plan"
+        timestamptz created_at
+        timestamptz updated_at
     }
     BOOKINGS {
         uuid id PK
@@ -319,7 +328,7 @@ erDiagram
         uuid sender_guest_id FK
         text text
         jsonb card
-        text card_type "options, rsvp, suggestion, booking, availability"
+        text card_type "options, vote, rsvp, suggestion, booking, availability"
         boolean mentions_agent
         bigint reply_to_id FK
         uuid client_msg_id "dedupe"

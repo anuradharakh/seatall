@@ -25,6 +25,8 @@
 | Secrets | Secret Manager; calendar tokens encrypted with Cloud KMS |
 | Backups | Cloud SQL automated backups + point-in-time recovery |
 | Deployment | Serverless web: Cloud Run (API + web app, worker, demo booking provider), Cloud Tasks, Cloud Scheduler. Cloud SQL is the one always-on piece (smallest tier, stoppable) |
+| Voting | Advisory voting (decision 2026-10-08): each accepted/pending participant has one vote per plan and can change it; the option with the most votes is **leading**; SeatAll posts a "most popular" card and the **organizer** sees **Book** on the leading option (on each tied option if there's a tie). No deadline and no automatic booking at a threshold |
+| Friends & groups | `friends` table: one-sided adds (from synced contacts or @handle), no request/accept flow. Friends shown = `friends` rows + shared-group members. Groups are created by the admin from their friends. Contacts: search by @handle / email first; Google Contacts import later (proposed) — only matches with existing users are stored (decisions 2026-10-08) |
 | Agent | LangGraph ReAct agent is the main path; legacy node pipeline when `SEATALL_USE_AGENT=false` (decision 2026-10-07) |
 
 ## 1.2 Login
@@ -73,7 +75,7 @@
 
 | Principle | Applied as |
 |---|---|
-| Model the full product, but not features the team cut | No tables for votes, mood boards, saved items, blocked users, allergies (all cut in v9). Each can be added later with one migration |
+| Model the full product, but not features the team cut | No tables for mood boards, saved items, blocked users, allergies (all cut in v9). Each can be added later with one migration |
 | Real foreign keys over generic IDs | Participants and senders use `user_id` **or** `guest_id` with a CHECK constraint, instead of an untyped `person_id` |
 | Coarse status in the DB, fine-grained steps in the agent | `plans.status` drives the UI (draft → planning → ready to book → booked…); the agent's internal steps live in the checkpoint |
 | Store instants, display in local time | `timestamptz` for all times + `plans.timezone` = venue timezone (v9 FC#11/#12) |
@@ -159,16 +161,15 @@
 | `declined_fields` | text[] | Yes | `'{}'` | | "Prefer not to say" — never asked again | Onboarding | PR-11 |
 | `field_meta` | jsonb | Yes | `'{}'` | | Per field `{source: onboarding\|profile\|chat\|accepted_suggestion, updated_at}` — for "is this stale?" | System | PR-12 |
 
-### `friendships`
+### `friends`
 
 | Column | Type | Required | Default | Constraints | Description | v9 |
 |---|---|---|---|---|---|---|
-| `user_id` | uuid | Yes | | PK (with `friend_id`), FK → `users` | Stored in both directions | GR-15 |
-| `friend_id` | uuid | Yes | | PK, FK → `users`, ≠ `user_id` | | |
-| `status` | text | Yes | `'pending'` | IN (`pending`, `accepted`) | | |
-| `requested_by` | uuid | Yes | | FK → `users` | | |
+| `user_id` | uuid | Yes | | PK (with `friend_id`), FK → `users` | The person who added the friend | GR-15 |
+| `friend_id` | uuid | Yes | | PK, FK → `users`, ≠ `user_id` | The friend | GR-15 |
+| `source` | text | Yes | | IN (`contacts`, `handle`) | Matched from the user's synced contacts, or added by @handle | GR-15, GR-18 |
 
-"Recent contacts" (GR-16) is derived from `plan_participants`, not stored. Contacts sync is not in scope (v9 GR-18).
+Table named `friends` to match the app's Friends tab and v9 "Friend list"; not `friendships` (implies mutual agreement) or `contacts` (confused with the phone address book, which is never stored). **No request / accept flow** (v9 GR-15, decision 2026-10-08). Adding is one-sided: it lets you put someone in a group or invite them to a plan; they can always leave a group or decline a plan. **Friends shown in the app** = rows here **plus** everyone the user shares a group with (derived by query, not stored). **Groups are created by the admin**, picking members from these friends. Contacts sync stores **only matches with existing SeatAll users**, never the raw address book. "Recent contacts" (GR-16) is derived from `plan_participants`, not stored.
 
 ### `calendar_connections`
 
@@ -293,7 +294,7 @@ CHECK: exactly one of `user_id`, `guest_id`. UNIQUE `(plan_id, user_id)`, UNIQUE
 | `proposed_start_at` | timestamptz | No | | | For `time` | |
 | `proposed_option_id` | uuid | No | | FK → `plan_options` | For `venue` | |
 | `note` | text | No | | ≤ 500 chars | | |
-| `status` | text | Yes | `'open'` | IN (`open`, `accepted`, `dismissed`) | **Organizer decides** (no voting — team decision) | |
+| `status` | text | Yes | `'open'` | IN (`open`, `accepted`, `dismissed`) | **Organizer decides** | |
 | `resolved_at` | timestamptz | No | | | | |
 
 ### `availability_slots` — times a participant offers for this plan
@@ -325,6 +326,17 @@ Availability precedence (FC#14): connected calendar → these slots → `preferr
 | `snapshot` | jsonb | Yes | | | Address, lat/lng, rating, reviews, photos refs, maps URL, reservable, phone; for Luma: start/end, capacity, sold out, approval required, URL | PLC-02…15, LUM-03…10 |
 | `snapshot_at` | timestamptz | Yes | `now()` | | Refresh before booking; never show a stale slot | |
 | `rejected_reason` | text | No | | IN (`too_far`, `too_pricey`, `cuisine`, `vibe`, `dietary`, `been_there`, `other`) | Rejected suggestion + reason — learning signal | SYS-09 |
+
+### `plan_votes` — advisory votes
+
+| Column | Type | Required | Default | Constraints | Description | v9 |
+|---|---|---|---|---|---|---|
+| `plan_id` | uuid | Yes | | PK (with `participant_id`), FK → `plans` | | PL-20 |
+| `participant_id` | uuid | Yes | | PK; composite FK `(plan_id, participant_id)` → `plan_participants(plan_id, id)` | One vote per participant per plan; voter must belong to this plan | PL-20 |
+| `option_id` | uuid | Yes | | Composite FK `(plan_id, option_id)` → `plan_options(plan_id, id)` | Must be one of **this** plan's options | PL-20 |
+| `created_at`, `updated_at` | timestamptz | Yes | `now()` | | Changing a vote updates the row | |
+
+Only `accepted` / `pending` participants vote (API). **Leading option** = most votes (`GROUP BY option_id`). SeatAll posts a "most popular" card when the count changes and when everyone eligible has voted; the **organizer** sees **Book** on the leading option (each tied option on a tie) and decides. No deadline, no automatic booking. To support the composite FKs, `plan_participants` and `plan_options` each have `UNIQUE (plan_id, id)`.
 
 ### `bookings` — dining reservations (demo provider for now)
 
@@ -428,7 +440,7 @@ CHECK: exactly the key matching `kind` is set. Who can read: `assistant` → own
 | `sender_guest_id` | uuid | No | | FK → `guests`; required when `guest` | | |
 | `text` | text | No | | ≤ 2000 chars | | CV-02 |
 | `card` | jsonb | No | | | Structured card: venue options, RSVP, suggestion, booking | CV-11 |
-| `card_type` | text | No | | IN (`options`, `rsvp`, `suggestion`, `booking`, `availability`) | | |
+| `card_type` | text | No | | IN (`options`, `vote`, `rsvp`, `suggestion`, `booking`, `availability`) | | |
 | `mentions_agent` | boolean | Yes | `false` | | `@SeatAll` | CV-07 |
 | `reply_to_id` | bigint | No | | FK → `messages` | | |
 | `client_msg_id` | uuid | No | | UNIQUE `(conversation_id, client_msg_id)` | Ignore duplicate sends | |
@@ -527,12 +539,13 @@ Kept 1 year. Feeds the activity feed and the analytics funnel (SYS-10).
 users ─┬── user_preferences
        ├── calendar_connections
        ├─< user_sessions, consents, user_signals, memory_suggestions, notifications
-       ├─< friendships >── users
+       ├─< friends >── users
        ├─< group_members >── groups ──── conversations (kind=group)
        ├── conversations (kind=assistant)
        └─< plans (organizer) ─┬─< plan_participants >── users | guests
                               ├─< plan_suggestions
                               ├─< availability_slots
+                              ├─< plan_votes >── plan_options
                               ├─< plan_options ─< bookings
                               │                └< event_registrations
                               ├─< plan_invites ─< guests
@@ -560,13 +573,13 @@ Created by `PostgresSaver.setup()` / `PostgresStore.setup()`; used only through 
 
 | Item | v9 rows | Add later as |
 |---|---|---|
-| Votes, voting deadline, booking threshold | PL-20, PL-22, PL-30 | `plan_votes` table |
+| Voting deadline, automatic booking threshold | PL-22, PL-30 | Columns on `plans` |
 | Allergies, age / 21+, accessibility | PR-02, PR-14, PR-15 | Columns on `user_preferences` |
 | Max travel, transport mode, budget per category | PR-08, PR-09, PR-18 | Columns on `user_preferences` |
 | Special requests, cancellation reason | PL-18, PL-23 | Columns on `plans` |
 | Favorite / blocked venues, blocked users | PR-16, GR-17 | Tables |
 | Group aliases, type, icon, presence | GR-03, GR-04, GR-19…24 | Columns on `groups` |
-| Contacts sync, guest contact details, invite delivery | GR-18, GU-04, GU-07 | Tables |
+| Guest contact details, invite delivery | GU-04, GU-07 | Tables |
 | Push tokens, SMS verification | SYS-03, U-15 | `push_tokens`, `phone_verified_at` |
 | Mood boards, saved items, read receipts | PR-22, SYS-13, CV-12 | Tables |
 | Writing events to Google Calendar | CAL-06 | `.ics` invite first; `calendar_event_id` on bookings later |
@@ -580,7 +593,8 @@ Created by `PostgresSaver.setup()` / `PostgresStore.setup()`; used only through 
 | `group_members` | `(user_id)`; partial unique `(group_id) WHERE role = 'admin'` | "My groups"; one admin per group |
 | `plans` | `(organizer_id, status)`, `(group_id, status)` | Plans tab, group's open plans |
 | `plan_participants` | `(user_id, response_status)`, `(plan_id)` | "Plans I'm invited to", attendees |
-| `plan_options` | unique `(plan_id, source, external_id)` | No duplicate options |
+| `plan_options` | unique `(plan_id, source, external_id)`; unique `(plan_id, id)` | No duplicate options; vote FK target |
+| `plan_votes` | PK `(plan_id, participant_id)`; `(plan_id, option_id)` | One vote each; vote counts per option |
 | `bookings` | partial unique `(plan_id, option_id) WHERE status IN ('held','confirmed')`; `(status, hold_expires_at)` | No double booking; hold expiry sweep |
 | `messages` | `(conversation_id, id)`, `(plan_id)` | Chat paging, replay; plan's messages |
 | `conversations` | unique `(owner_user_id) WHERE kind = 'assistant'` | One assistant chat per user |
@@ -604,3 +618,5 @@ Created by `PostgresSaver.setup()` / `PostgresStore.setup()`; used only through 
 | 6 | Phone + separate country code | One `phone_e164` column | E.164 already contains the country code |
 | 7 | Per-plan override + guest prefs (separate concepts) | One `plan_participants.plan_prefs` column | Same shape, same lifetime (the plan) |
 | 8 | Times "ISO 8601 with tz offset" | `timestamptz` + `plans.timezone` | Postgres stores the instant; the venue timezone is kept for display |
+| 9 | Friend list derived from shared groups only (GR-15); contacts sync cut (GR-18) | `friends` table for one-sided adds (contacts / @handle) + shared-group members; admin builds groups from friends | Admin needs a way to find people before a group exists; still no request flow |
+| 10 | No voting; organizer decides (PL-20 out of MVP, PL-30) | **Advisory voting**: `plan_votes`, leading option gets the organizer's Book button; still no deadline or automatic threshold | Team decision 2026-10-08 (TEST_001); the organizer keeps the final say |
