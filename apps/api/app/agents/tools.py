@@ -5,15 +5,12 @@
 # reliable part). user_id / group_id are injected from the run config, never
 # provided by the model.
 
-from datetime import date as _date
 from typing import Optional
 
 from langchain_core.tools import tool
 from langchain_core.runnables import RunnableConfig
 
 from app.agents.context import current_ids, current_timezones
-from app.services import clock
-from app.registry import loader as registry
 from app.services.user_db import (
     get_user_profile,
     find_mentioned_users,
@@ -30,9 +27,7 @@ from app.services.group_resolver import (
 from app.services.availability_service import get_availability
 from app.services.places_service import PlacesService
 from app.services.consensus import score_and_rank
-from app.services.reservation_service import check_reservations
-from app.services import availability_mock
-from app.services import resolution
+from app.services import booking_flow, resolution
 from app.persistence import plans as plan_store
 
 _places = PlacesService()
@@ -273,138 +268,64 @@ def rank_venues(
     return {"count": len(ranked), "ranked_venues": ranked}
 
 
-# ── 5. Check table availability (MOCK backend) ───────────────────────────────
+# ── 5. Check table availability (demo booking provider) ──────────────────────
 @tool
 def check_table_availability(
-    venue: dict,
+    option_id: str,
     date: Optional[str] = None,
     time_of_day: Optional[str] = None,
     party_size: Optional[int] = None,
-    category: str = "dining",
-    subcategory: str = "casual_dinner",
     config: RunnableConfig = None,
 ) -> dict:
-    """Check whether a specific venue has a table for this date/time/party size.
+    """Check whether a ranked venue has a table for this date/time/party size.
 
-    Call this AFTER the user has picked a specific venue and a time, BEFORE you
-    book. It returns a `status`:
+    `option_id` is the id rank_venues returned for the venue the user picked —
+    never a venue you wrote yourself. Call this AFTER the user picked a venue and
+    a time, BEFORE booking. It returns a `status`:
       - "available"       — the table is open; you may proceed to book_reservation.
-      - "slot_full"       — that time is taken; use `alternatives` (a list of nearby
-                            HH:MM times) to propose other times, or suggest another
+      - "slot_full"       — that time is taken; use `alternatives` (HH:MM times that
+                            ARE open) to propose other times, or suggest another
                             venue, then re-check.
-      - "party_over_max"  — the group is larger than the venue seats (`max_party`);
-                            suggest splitting or a bigger venue.
-      - "closed"          — the venue is closed that day; pick another day/venue.
+      - "needs_time"      — no time was given; `alternatives` lists the open times.
+      - "party_over_max"  — the group is larger than the venue seats (`max_party`).
+      - "closed"          — no open tables that day; pick another day/venue.
       - "timeout"         — the booking system didn't respond; tell the user and
                             offer to retry.
-    Don't claim a table is held — this only checks. NOTE: availability is simulated
-    for this pilot, so treat the result as the source of truth for the conversation.
+    `cancellation_policy` (if any) is a late-cancellation fee to mention before booking.
+    This only checks; it does not hold a table.
     """
-    _, group_id = current_ids(config)
-    return availability_mock.check_slot(
-        venue, date, time_of_day, party_size, category, subcategory, group_id
-    )
+    _, chat_id = current_ids(config)
+    return booking_flow.check_table(chat_id, option_id, date, time_of_day, party_size)
 
 
 # ── 6. Book (GUARDED) ────────────────────────────────────────────────────────
 @tool
 def book_reservation(
-    venue: dict,
+    option_id: str,
     date: Optional[str] = None,
     time_of_day: Optional[str] = None,
     party_size: Optional[int] = None,
-    category: str = "dining",
-    subcategory: str = "casual_dinner",
+    confirmed: bool = False,
+    accept_cancellation_policy: bool = False,
+    phone: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
-    """Book (or produce a confirmable reservation link for) the chosen venue.
+    """Book the chosen venue (GUARDED — refuses unless every rule holds).
 
-    This tool is GUARDED: it will REFUSE unless the required facts for this outing
-    type are present (date, party size, and a resolved group/who). If it refuses,
-    it tells you exactly what's missing — gather that from the user, then retry.
-    Only call this once the user has picked a specific venue and confirmed they
-    want to book it. `venue` is the chosen ranked venue dict.
+    `option_id` is the id rank_venues returned for the venue the user picked.
+    It refuses unless: the caller is the plan's organizer; `confirmed` is true
+    (set it ONLY after the user explicitly said yes to this venue, date, time and
+    party size); date, time and party size are known; a mobile `phone` is known
+    (ask the user for it at this step if the tool says it's missing); the table is
+    really open; and, when the venue charges a late-cancellation fee, the user has
+    been told and agreed (`accept_cancellation_policy`). When it refuses it says why
+    (and `alternatives` for a full time) — fix that and retry. Never say something
+    is booked unless it returned booked=true.
     """
-    user_id, group_id = current_ids(config)
+    user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
-
-    # ── Deterministic gate: enforce the registry's required slots. ──
-    present = {
-        "date": bool(date),
-        "party_size": bool(party_size),
-        "who": bool(user_id),  # at minimum the requester; group already resolved upstream
-    }
-    required = registry.required_slots(category, subcategory)
-    missing = [slot for slot in required if not present.get(slot, False)]
-    if missing:
-        return {
-            "booked": False,
-            "reason": "missing_required_slots",
-            "missing": missing,
-            "message": f"Can't book yet — still need: {', '.join(missing)}.",
-        }
-
-    # Date sanity: no booking in the past. "Past" is judged on the VENUE's clock —
-    # a 7pm Chicago dinner is still bookable at 5pm Chicago even when the server
-    # (or the user, planning from another zone) has already rolled over to tomorrow.
-    try:
-        if date and _date.fromisoformat(date) < clock.today_in(venue_tz):
-            return {
-                "booked": False,
-                "reason": "date_in_past",
-                "message": f"{date} is already past in {clock.abbrev(venue_tz)} — pick an upcoming date.",
-            }
-    except ValueError:
-        return {
-            "booked": False,
-            "reason": "bad_date_format",
-            "message": "Date must be YYYY-MM-DD.",
-        }
-
-    # ── Final availability confirm (MOCK): the table may have vanished since we
-    # last checked. If it's not available now, REFUSE and hand back the reason +
-    # alternatives so the agent can replan instead of falsely confirming. ──
-    slot = availability_mock.check_slot(
-        venue, date, time_of_day, party_size, category, subcategory, group_id
-    )
-    if slot["status"] != availability_mock.AVAILABLE:
-        return {
-            "booked": False,
-            "reason": slot["status"],
-            "alternatives": slot.get("alternatives", []),
-            "max_party": slot.get("max_party"),
-            "message": slot["message"],
-        }
-
-    # ── Passed every gate: produce the confirmable reservation. ──
-    annotated = check_reservations(
-        [venue],
-        date=date,
-        time_of_day=time_of_day,
-        party_size=party_size,
-        city=None,
-    )
-    res = annotated[0] if annotated else {}
-    reservation = res.get("reservation", {})
-    # The time is venue-local — say so, so a user booking from another zone can't
-    # read "7:00 PM" as their own clock.
-    tz_label = clock.abbrev(venue_tz)
-    when = reservation.get("for_time") or time_of_day
-    return {
-        "booked": True,
-        "venue_name": venue.get("name"),
-        "date": date,
-        "time": when,
-        "timezone": tz_label,
-        "party_size": party_size,
-        "status": reservation.get("status"),
-        "opentable_url": reservation.get("opentable_search_url"),
-        "message": (
-            f"Reservation prepared for {venue.get('name')} on {date}"
-            f"{(f' at {when} {tz_label}') if when else ''} for {party_size}. "
-            f"{reservation.get('note', '')}"
-        ),
-    }
+    return booking_flow.book(chat_id, user_id, option_id, date, time_of_day, party_size,
+                             confirmed, accept_cancellation_policy, phone, venue_tz)
 
 
 ALL_TOOLS = [
