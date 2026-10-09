@@ -70,15 +70,15 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 
 ## Status (update this section after every commit)
 
-Branch `feature/postgres-memory` (tracks origin; pushed through S7d, S8 not pushed yet).
+Branch `feature/postgres-memory` (tracks origin; pushed through S7d — S8, S9 and the S10 pre-run are local commits, not pushed).
 
 - Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory, S7a messages saved, S7b plans/participants/options (+ `GET /api/plans/{id}`), S7c booking via fake_booking (organizer-only, guarded), S7d cancel (policy/fee preview, then cancel).
 - S3 (Cloud SQL early check) not done — needs GCP approval.
-- S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
+- S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db`, chat remembers across an API restart.
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
 - S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory`, S9d learned signals, S9e consolidation after a plan completes — S9 done.
 - **S10 local acceptance: pre-run done by Claude** (results in `docs/QA_TEST_PLAN.md` §7: Scenarios A/C pass, B passes except B3, TEST_001 passes the steps that exist). **Still open: the team's own run in two real browsers**, and S15-dependent steps (RSVP/suggest-a-change/rename/plain-chat plans). Next: team acceptance → S11 promote to Cloud SQL (needs GCP approval).
-- S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser. Next: S9 long-term memory → S10 local acceptance (whole team) → S11 promote to Cloud SQL.
+- S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser.
 
 ## Known gaps (fix in the step noted)
 
