@@ -328,6 +328,22 @@ def book_reservation(
                              confirmed, accept_cancellation_policy, phone, venue_tz)
 
 
+# ── 7. Cancel the booking (GUARDED) ──────────────────────────────────────────
+@tool
+def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
+    """Cancel this plan's booking (only the plan's organizer can).
+
+    Call it FIRST with confirmed=false: it returns the venue's cancellation policy
+    and the fee that applies right now — tell the user in plain words and ask if
+    they really want to cancel. Only after the user explicitly says yes, call it
+    again with confirmed=true. Never say it is cancelled unless the tool returned
+    cancelled=true.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = plan_store.current_plan_id(chat_id)
+    return booking_flow.cancel_booking(plan_id, user_id, confirmed)
+
+
 ALL_TOOLS = [
     resolve_participants,
     check_availability,
@@ -335,4 +351,5 @@ ALL_TOOLS = [
     rank_venues,
     check_table_availability,
     book_reservation,
+    cancel_booking,
 ]

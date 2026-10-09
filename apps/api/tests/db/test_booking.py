@@ -128,9 +128,60 @@ def test_no_policy_venue_books_without_acceptance(options, seeded):
     out = book_reservation.func(option_id=opt, date=DAY, time_of_day="20:00", party_size=2, confirmed=True,
                                 phone="+1 (312) 555-0199", config=cfg(chat=chat))
     assert out["booked"] is True and out["cancellation_policy"] is None
+    with session_scope() as s:
+        assert s.scalar(select(Booking.cancellation_policy).where(Booking.external_ref.is_not(None), Booking.party_size == 2)) is None
 
 
 def test_provider_down_is_reported_not_raised(options, monkeypatch):
     monkeypatch.setenv("BOOKING_PROVIDER_URL", "http://127.0.0.1:1")
     assert check(options["Cheap Eats"])["status"] == "timeout"
     assert book(options["Cheap Eats"])["reason"] in ("timeout", "plan_already_booked")
+
+
+# ── S7d: cancel ──────────────────────────────────────────────────────────────
+from app.agents.tools import cancel_booking          # noqa: E402
+from app.db.models import Message                    # noqa: E402
+from app.services import booking_provider            # noqa: E402
+
+
+def test_cancel_previews_the_policy_and_fee_before_anything_changes(options, monkeypatch):
+    assert cancel_booking.func(confirmed=False, config=cfg(BESTE))["reason"] == "not_organizer"
+
+    early = cancel_booking.func(confirmed=False, config=cfg())
+    assert early["needs_confirmation"] and early["fee_cents"] == 0 and early["cancellation_policy"]["fee_cents"] == 2000
+
+    real = booking_provider.get_reservation
+    monkeypatch.setattr(booking_provider, "get_reservation",
+                        lambda rid: {**real(rid), "free_cancellation_until": "2020-01-01T00:00:00Z"})
+    assert cancel_booking.func(confirmed=False, config=cfg())["fee_cents"] == 2000     # inside the late window
+    with session_scope() as s:
+        assert s.query(Booking).filter_by(status="confirmed").count() == 2             # preview changed nothing
+
+
+def test_confirmed_cancel_updates_booking_plan_and_posts_a_system_message(options):
+    out = cancel_booking.func(confirmed=True, config=cfg())
+    assert out["cancelled"] is True and out["venue_name"] == "Fancy Place"
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == CHAT, Plan.status == "cancelled"))
+        b = s.scalar(select(Booking).where(Booking.plan_id == plan.id))
+        assert (b.status, b.cancelled_reason, plan.status) == ("cancelled", "by_user", "cancelled") and plan.cancelled_at
+        msg = s.scalar(select(Message).where(Message.plan_id == plan.id, Message.sender_type == "system"))
+        assert "cancelled" in msg.text
+    assert cancel_booking.func(confirmed=True, config=cfg())["reason"] == "no_plan"    # nothing left to cancel
+
+    # the chat can plan and book again
+    again = rank_venues.func(venues=[CHEAP], config=cfg())["ranked_venues"][0]["option_id"]
+    assert book(again, time_of_day="8pm")["booked"] is True
+
+
+def test_cancel_endpoint_is_organizer_only_and_previews_without_confirm(options):
+    from fastapi.testclient import TestClient
+    from main import app
+    client = TestClient(app)
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == "booking-chat-2"))
+    url = f"/api/plans/{plan.id}/cancel"
+    assert client.post(url, params={"user_id": BESTE, "confirm": True}).status_code == 403
+    assert client.post(url, params={"user_id": ALBERTO}).json()["needs_confirmation"] is True
+    assert client.post(url, params={"user_id": ALBERTO, "confirm": True}).json()["cancelled"] is True
+    assert client.post(url, params={"user_id": ALBERTO, "confirm": True}).status_code == 404

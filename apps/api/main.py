@@ -112,6 +112,19 @@ def get_plan(plan_id: str, user_id: str):
     return view
 
 
+@app.post("/api/plans/{plan_id}/cancel")
+def cancel_plan_booking(plan_id: str, user_id: str, confirm: bool = False):
+    """Cancel the plan's booking (organizer only). Without confirm=true it only
+    previews the cancellation policy and fee."""
+    from app.services import booking_flow
+    result = booking_flow.cancel_booking(plan_id, user_id, confirm)
+    if result.get("reason") == "not_organizer":
+        raise HTTPException(status_code=403, detail=result["message"])
+    if result.get("reason") in ("no_plan", "no_booking"):
+        raise HTTPException(status_code=404, detail=result["message"])
+    return result
+
+
 @app.get("/calendar/google/connect")
 def calendar_connect(user_id: str):
     """Return the Google consent URL for this user to start the OAuth flow."""
