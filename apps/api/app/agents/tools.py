@@ -29,6 +29,7 @@ from app.services.places_service import PlacesService
 from app.services.consensus import score_and_rank
 from app.services import booking_flow, resolution
 from app.db.session import session_scope
+from app.memory import notes as notes_memory
 from app.memory import preferences as prefs_memory
 from app.memory.preferences import plan_overrides
 from app.persistence import plans as plan_store
@@ -363,7 +364,21 @@ def remember_preference(
     return prefs_memory.record(chat_id, user_id, kind, field, values, about, quote)
 
 
-# ── 8. Cancel the booking (GUARDED) ──────────────────────────────────────────
+# ── 8. Recall long-term notes ────────────────────────────────────────────────
+@tool
+def recall_memory(query: str = "", config: RunnableConfig = None) -> dict:
+    """Look up what SeatAll has learned about this group and the people in this plan
+    (habits, past favourite places, things to skip). Call it once after
+    resolve_participants, before searching, with a short description of the outing as
+    `query` ("birthday dinner", "Friday brunch"). Treat the results as soft hints: stated
+    preferences and what people say now always win. Use them in aggregate — never say
+    who a note is about, and never quote it as one person's private information.
+    """
+    user_id, chat_id = current_ids(config)
+    return notes_memory.recall_for_plan(chat_id, user_id, query)
+
+
+# ── 9. Cancel the booking (GUARDED) ──────────────────────────────────────────
 @tool
 def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Cancel this plan's booking (only the plan's organizer can).
@@ -388,4 +403,5 @@ ALL_TOOLS = [
     book_reservation,
     cancel_booking,
     remember_preference,
+    recall_memory,
 ]
