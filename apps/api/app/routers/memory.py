@@ -2,7 +2,9 @@
 
 from fastapi import APIRouter, HTTPException
 
-from app.memory import suggestions
+from app.memory import notes, suggestions
+from app.memory import store as store_mod
+from app.persistence.messages import _uuid
 from app.memory.suggestions import SuggestionError
 
 router = APIRouter(prefix="/api/me", tags=["memory"])
@@ -29,3 +31,18 @@ def accept(suggestion_id: str, user_id: str):
 @router.post("/suggestions/{suggestion_id}/dismiss")
 def dismiss(suggestion_id: str, user_id: str):
     return _resolve(user_id, suggestion_id, False)
+
+
+@router.get("/notes")
+def get_notes(user_id: str):
+    """What SeatAll remembers about you (only you can see it)."""
+    if _uuid(user_id) is None:
+        raise HTTPException(status_code=403, detail="Unknown user")
+    return {"notes": notes.list_notes(store_mod.get_store(), user_id)}
+
+
+@router.delete("/notes/{key}")
+def delete_note(key: str, user_id: str):
+    if _uuid(user_id) is None or not notes.delete_note(store_mod.get_store(), user_id, key):
+        raise HTTPException(status_code=404, detail="Note not found")
+    return {"deleted": True}
