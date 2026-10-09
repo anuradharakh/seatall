@@ -70,13 +70,14 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 
 ## Status (update this section after every commit)
 
-Branch `feature/postgres-memory` (tracks origin; several local commits not pushed yet).
+Branch `feature/postgres-memory` (tracks origin; pushed through S7d).
 
 - Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory, S7a messages saved, S7b plans/participants/options (+ `GET /api/plans/{id}`), S7c booking via fake_booking (organizer-only, guarded), S7d cancel (policy/fee preview, then cancel).
 - S3 (Cloud SQL early check) not done — needs GCP approval.
 - S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db` (25 passed), chat remembers across an API restart.
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
-- Next: S8 live group chat → S9 long-term memory → S10 local
+- S8 in progress: S8a message API + access rules + plan thread (uncommitted until approved). Then S8b SSE live stream → S8c agent in group chat → S8d friends/groups API → S8e voting → S8f web screens → S8g two-server check.
+- After S8: live group chat → S9 long-term memory → S10 local
   acceptance (whole team) → S11 promote to Cloud SQL.
 
 ## Known gaps (fix in the step noted)

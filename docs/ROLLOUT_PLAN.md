@@ -210,13 +210,13 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 
 Uses `conversations` + `messages` from S2 — no schema change.
 
-- [ ] Conversations: `group` per group, `plan` per plan once it has 2+ participants, `assistant` per user
-- [ ] API: `POST /api/conversations/{id}/messages` (membership check, `client_msg_id` dedupe), `GET /api/conversations/{id}/messages?before=<id>` (history)
+- [x] (S8a; group conversations for new groups arrive with S8d) Conversations: `group` per group, `plan` per plan once it has 2+ participants, `assistant` per user
+- [x] (S8a, `app/chat/service.py` + `app/routers/chat.py`; `user_id` query param until S12) API: `POST /api/conversations/{id}/messages` (membership check, `client_msg_id` dedupe), `GET /api/conversations/{id}/messages?before=<id>` (history)
 - [ ] Live: `GET /api/me/stream` (SSE) carries events for all the user's conversations; heartbeat every 25 s
 - [ ] Fan-out: after saving, `NOTIFY conversation_events` with IDs only; each server instance holds one LISTEN connection and forwards to its connected members
 - [ ] Reconnect: browser sends `Last-Event-ID`; server replays newer messages
 - [ ] Agent rule: runs only on `@SeatAll` or when an action is needed; one run per conversation at a time (Postgres advisory lock); agent gets `sender_user_id` so preferences apply to the speaker only
-- [ ] Access: `group` → active members, `plan` → participants, `assistant` → owner; otherwise 403
+- [x] (S8a) Access: `group` → active members, `plan` → participants, `assistant` → owner; otherwise 403
 - [ ] Friends: `GET /api/users/search?q=` (by @handle or exact email, members only), `POST /api/me/friends` (`source = handle`), list = `friends` rows + shared-group members; no request/accept
 - [ ] Groups: admin creates a group from their friends (`POST /api/groups` → creator is `admin`, members `active`, a `group` conversation created)
 - [ ] Voting: options card with vote buttons; `POST /api/plans/{id}/votes` (accepted/pending participants only; upsert to change vote); live vote counts over the stream; "most popular" card when counts change and when everyone eligible has voted; **Book** on the leading option for the organizer only (each tied option on a tie)

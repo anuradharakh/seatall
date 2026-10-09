@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.db.models import Booking, Group, Plan, PlanOption, PlanParticipant, User
 from app.db.session import session_scope
+from app.chat.service import ensure_plan_conversation
 from app.persistence.messages import _uuid
 from app.services.consensus import _price_tier
 
@@ -78,6 +79,8 @@ def sync_participants(session, plan: Plan, member_ids: list[str]) -> None:
             invited_by=plan.organizer_id, plan_prefs_source="self",
         ))
     plan.party_size = len(wanted)
+    session.flush()
+    ensure_plan_conversation(session, plan.id)
 
 
 def _tier(price_level) -> int | None:
