@@ -352,7 +352,10 @@ def remember_preference(
         ("not sushi tonight"): this plan only. "unclear" — vague or aspirational ("I'm
         trying to eat less meat"): it becomes a suggestion the person can accept.
       - field: dietary | cuisines_like | cuisines_dislike | vibes | budget_tier.
-        dietary values: vegetarian, vegan, gluten_free, halal, kosher, dairy_free, pescatarian.
+        dietary = medical/ethical needs only: vegetarian, vegan, gluten_free, halal, kosher,
+        dairy_free, pescatarian. Everything else about food goes in cuisines_like /
+        cuisines_dislike — cuisines, dishes and food styles alike ("sushi", "spicy food",
+        "mushrooms", "Thai"). So "hates spicy food" is cuisines_dislike ["spicy food"].
       - values: what was said, e.g. ["sushi"]; budget_tier as ["2"] or ["$$"].
       - about: the first name of ANOTHER person in the plan when the speaker is talking
         about them ("Jen hates mushrooms" -> about="Jen"). That only ever applies to this
