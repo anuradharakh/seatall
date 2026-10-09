@@ -1,5 +1,7 @@
 # Environment & virtual environments
 .env
+# Seed: real/test account emails stay local
+apps/api/seed/accounts.local.json
 .env*.local
 .venv/
 

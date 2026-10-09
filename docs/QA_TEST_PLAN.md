@@ -36,9 +36,9 @@ Run **TEST_001** first, then A → B → C, first locally, then on prod. Every s
 
 | Item | Value |
 |---|---|
-| Users | `@minhae`, `@anu`, `@beste` exist with full preferences (seed) |
-| Preferences used for checks | Minhae: vegan, likes Thai / Korean / Mediterranean, budget $$ · Anu: vegetarian, likes Japanese / Italian / Indian, budget $$ · Beste: no restrictions, likes Japanese / Mexican / Pizza, budget $$$ |
-| Calendars | Sunday 10:00–12:00 is busy for at least one of the three; all three are free Sunday 13:00 (connected calendar or mock busy slots) |
+| Users | `@minhae`, `@anu`, `@beste` exist (`make seed`), mapped to the test Gmail accounts in `apps/api/seed/accounts.local.json` |
+| Preferences used for checks (seed personas) | Minhae: **vegan**, likes Thai / Korean / Mediterranean, dislikes steakhouses, budget **$** · Anu: **gluten-free**, likes Indian / Thai / Italian, budget **declined** (never asked again) · Beste: **no restrictions**, likes Japanese / Mexican / Pizza, budget **$$$** |
+| Calendars | In the test Gmail calendars (seatall.test.anu / beste / minhae): add a busy event Sunday 10:00–12:00 for at least one of them; all three free Sunday 13:00. Each account connected via Profile → Google Calendar and listed as a test user on the OAuth consent screen |
 | Browsers | Three sessions: Minhae (Chrome), Anu (Safari), Beste (Chrome incognito). Before login exists, pick each user in the user picker |
 | Services | API `:8080`, demo booking provider `:8090`, Postgres up |
 | Friends | Minhae has Anu and Beste in `friends` (or shares a group with them) |
@@ -52,10 +52,10 @@ Run **TEST_001** first, then A → B → C, first locally, then on prod. Every s
 | T03 | Minhae | "Let's go out this Saturday, I'm in Chicago, how about evening?" | Message visible to Anu and Beste in < 1 s. SeatAll may post a short acknowledgment or stay quiet | `messages` row; `plans` row: organizer Minhae, `group_id` = 3 Girls, Saturday evening, `status` draft/planning; 3 `plan_participants` (Minhae `is_organizer`) |
 | T04 | Anu | "Yes, I'm in" | Shown as Going | Anu `response_status = accepted` |
 | T05 | Beste | "I can't make it, can we do Sunday morning?" | Treated as a suggestion, **not** a decline | `plan_suggestions` (`kind = time`, by Beste); Beste **not** `declined`; plan moves to Sunday, `plans.revision = 2`; **Anu's RSVP resets to `pending`** (date changed) |
-| T06 | SeatAll | Replies in the group | "Sunday 10–12 doesn't work for everyone; you're all free at 1 pm — does that work? Downtown or nearby?" Uses group-level wording only — **no one's calendar details** | Agent message (`sender_type = agent`); checkpoint rows for the plan thread; merged preferences of all 3 used (vegan + vegetarian, budget $$) |
+| T06 | SeatAll | Replies in the group | "Sunday 10–12 doesn't work for everyone; you're all free at 1 pm — does that work? Downtown or nearby?" Uses group-level wording only — **no one's calendar details** | Agent message (`sender_type = agent`); checkpoint rows for the plan thread; merged preferences of all 3 used (vegan + gluten-free; budget between $ and $$$, Anu's declined budget ignored) |
 | T07 | Anu | "Downtown" | — | `plans.area_preference = 'downtown'`; Anu `accepted` again |
 | T08 | Minhae | "Yes" | — | Minhae `accepted`; `plans.start_at` = Sunday 13:00 Chicago time |
-| T09 | SeatAll | Posts options | Top 3 downtown venues for Sunday 1 pm, each with a score and short reasons ("vegan + vegetarian options, $$"); **vote buttons** visible to all three | 3 `plan_options` (`source = google_places`, `price_tier` 1–4, `match_score`, `match_reasons`); a `messages` row with an options/vote card |
+| T09 | SeatAll | Posts options | Top 3 downtown venues for Sunday 1 pm, each with a score and short reasons ("vegan + gluten-free options, $$"); **vote buttons** visible to all three | 3 `plan_options` (`source = google_places`, `price_tier` 1–4, `match_score`, `match_reasons`); a `messages` row with an options/vote card |
 | T10 | Minhae, Beste | Vote for option 1 (e.g. "Shanghai Noodles") | Vote counts update live for everyone (option 1: 2 votes) | 2 rows in `plan_votes` for option 1 (one per participant) |
 | T11 | SeatAll | Posts a **"most popular"** card | "2 of 3 voted for Shanghai Noodles." Minhae sees a **Book** button on that option; Anu and Beste see the card **without** Book | Agent `messages` row with `card_type = vote`; leading option = option 1; no booking yet |
 | T12 | Anu, Beste | Look for a Book button | **Not shown** to them; a direct API call returns 403 | No `bookings` row |

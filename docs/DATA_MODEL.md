@@ -159,7 +159,7 @@
 | `home_city` | text | No | | | Pilot check ("not in your city yet") | System | FC#13 |
 | `preferred_times` | text[] | No | | values IN (`weekday_morning`, `weekday_afternoon`, `weekday_evening`, `weekend_morning`, `weekend_afternoon`, `weekend_evening`) | 6 toggles on Profile | Profile | PR-10 |
 | `declined_fields` | text[] | Yes | `'{}'` | | "Prefer not to say" — never asked again | Onboarding | PR-11 |
-| `field_meta` | jsonb | Yes | `'{}'` | | Per field `{source: onboarding\|profile\|chat\|accepted_suggestion, updated_at}` — for "is this stale?" | System | PR-12 |
+| `field_meta` | jsonb | Yes | `'{}'` | | Per field `{source: onboarding\|profile\|chat\|accepted_suggestion\|inferred, updated_at}` — for "is this stale?" | System | PR-12 |
 
 ### `friends`
 
