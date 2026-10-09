@@ -14,11 +14,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from dotenv import load_dotenv
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-load_dotenv()
+from app.env import load_env
+
+load_env()
 
 API_DIR = Path(__file__).resolve().parents[2]
 TEST_URL = os.getenv("TEST_DATABASE_URL")

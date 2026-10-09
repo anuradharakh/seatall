@@ -9,11 +9,12 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import Iterator
 
-from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-load_dotenv()
+from app.env import load_env
+
+load_env()
 
 
 def get_database_url() -> str:
@@ -23,7 +24,7 @@ def get_database_url() -> str:
         raise RuntimeError(
             "DATABASE_URL is not set. For local development add "
             "DATABASE_URL=postgresql+psycopg://seatall:seatall@localhost:5432/seatall "
-            "to apps/api/.env and start Postgres with `docker compose up -d`."
+            "to apps/api/.env (copy apps/api/.env.example) and start Postgres with `make db-up`."
         )
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]

@@ -1,5 +1,5 @@
-from dotenv import load_dotenv
-load_dotenv()
+from app.env import load_env
+load_env()  # apps/api/.env only (see app/env.py)
 
 import json
 import os
