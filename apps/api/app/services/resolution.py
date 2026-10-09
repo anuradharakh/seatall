@@ -266,15 +266,27 @@ def _is_stale(updated_at: str | None, today: date | None = None) -> bool:
         return False
 
 
+def _with_overrides(person: dict, override: dict | None) -> dict:
+    """The person as they are for THIS plan: one-off or friend-stated preferences layered on
+    their profile (lists add up, a budget replaces). Their stored profile is untouched."""
+    if not override:
+        return person
+    prefs = dict(person.get("preferences") or {})
+    for key, value in override.items():
+        prefs[key] = value if key == "budget_tier" else sorted(set(prefs.get(key) or []) | set(value))
+    return {**person, "preferences": prefs}
+
+
 def build_plan_profile(organizer_id: str, member_ids: list[str], guest_ids: list[str] | None = None,
                        extra_guests: list[dict] | None = None, group: dict | None = None,
-                       food: bool = True, pending_ids: list[str] | None = None) -> dict:
+                       food: bool = True, pending_ids: list[str] | None = None,
+                       overrides: dict[str, dict] | None = None) -> dict:
     """Combine everyone's preferences for ONE outing, applying the agreed fallbacks.
 
     member_ids: SeatAll users in the plan. guest_ids: GUESTS records in the plan.
     extra_guests: new-shape dicts for people described only in chat (no id yet).
     """
-    people = [USERS[m] for m in member_ids if m in USERS]
+    people = [_with_overrides(USERS[m], (overrides or {}).get(m)) for m in member_ids if m in USERS]
     people += [GUESTS[g] for g in (guest_ids or []) if g in GUESTS]
     people += list(extra_guests or [])
     names = _display_names(people)
