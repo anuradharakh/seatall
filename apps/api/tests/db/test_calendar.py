@@ -174,10 +174,11 @@ def test_the_endpoints(google, monkeypatch):
     assert client.get(f"/users/{ANU}/calendar/status").json()["status"] == "none"
 
     monkeypatch.setattr(google_calendar, "exchange_code", lambda code: TOKEN)
-    ok = client.get("/calendar/google/callback", params={"code": "abc", "state": ANU})
+    from app.security import oauth_state
+    ok = client.get("/calendar/google/callback", params={"code": "abc", "state": oauth_state.issue(ANU)})
     assert "Connected anu.test@gmail.com" in ok.text and calendar.status(ANU)["connected"]
     monkeypatch.setattr(google_calendar, "exchange_code", lambda code: {"email": "x@gmail.com"})   # no refresh token
-    assert "Couldn't connect" in client.get("/calendar/google/callback", params={"code": "abc", "state": BESTE}).text
+    assert "Couldn't connect" in client.get("/calendar/google/callback", params={"code": "abc", "state": oauth_state.issue(BESTE)}).text
     assert "cancelled" in client.get("/calendar/google/callback", params={"error": "access_denied"}).text
 
     assert [c["id"] for c in client.get("/api/me/calendars", params={"user_id": ANU}).json()["calendars"]][0] == "anu.test@gmail.com"

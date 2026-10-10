@@ -78,5 +78,6 @@ def test_unticking_a_permission_gives_a_clear_message_and_stores_nothing(monkeyp
         raise gc.ScopeNotGranted("SeatAll needs both calendar permissions (calendarlist.readonly was not approved). Connect again and keep all the boxes ticked.")
 
     monkeypatch.setattr(gc, "exchange_code", partial)
-    page = TestClient(app).get("/calendar/google/callback", params={"code": "c", "state": "00000000-0000-0000-0000-000000000000"}).text
+    from app.security import oauth_state
+    page = TestClient(app).get("/calendar/google/callback", params={"code": "c", "state": oauth_state.issue("00000000-0000-0000-0000-000000000000")}).text
     assert "keep all the boxes ticked" in page and "Calendar connected" not in page
