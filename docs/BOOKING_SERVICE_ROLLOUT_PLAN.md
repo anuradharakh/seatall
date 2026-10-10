@@ -86,11 +86,11 @@ BK1 schema ──► BK2 SQL store ──► BK3 wiring ──┬─► BK4 hard
 
 ### BK5 — SeatAll integration
 
-- [ ] SeatAll migration `0005`: the new `bookings` columns from the data model (`end_at`, `confirmed_at`, `cancelled_at`, `cancellation_fee_cents`, `currency`, `deposit_cents`, `provider_slot_id`, `provider_status`, `last_synced_at`, `special_requests`)
-- [ ] `booking_flow` stores them; the provider client sends the credential
-- [ ] `GET /v1/reservations/{id}/events` on the provider; SeatAll **reconciles** (reads the reservation when the plan is viewed or worked on and `last_synced_at` is over 5 minutes old)
-- [ ] **Venue-cancel demo endpoint** (guarded by a `BOOKING_DEMO_TOOLS` switch so it can be on for the judges and off elsewhere): the venue cancels, SeatAll marks the booking `cancelled` (`by_venue`), the plan returns to `planning` with its options kept, the group is notified, and the agent offers to replan
-- [ ] Docs: `DATA_MODEL.md` updated for the new columns
+- [x] SeatAll migration `0005`: the new `bookings` columns from the data model (`end_at`, `confirmed_at`, `cancelled_at`, `cancellation_fee_cents`, `currency`, `deposit_cents`, `provider_slot_id`, `provider_status`, `last_synced_at`, `special_requests`)
+- [x] `booking_flow` stores them; the provider client sends the credential
+- [x] `GET /v1/reservations/{id}/events` on the provider; SeatAll **reconciles** (reads the reservation when the plan is viewed or worked on and `last_synced_at` is over 5 minutes old)
+- [x] **Venue-cancel demo endpoint** (guarded by a `BOOKING_DEMO_TOOLS` switch so it can be on for the judges and off elsewhere): the venue cancels, SeatAll marks the booking `cancelled` (`by_venue`), the plan returns to `planning` with its options kept, the group is notified, and the agent offers to replan
+- [x] Docs: `DATA_MODEL.md` updated for the new columns
 
 **Done when:** cancelling a reservation directly at the provider makes SeatAll notice, tell the group, and replan, shown in a test and live with Gemini.
 

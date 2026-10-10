@@ -15,6 +15,7 @@ from app.agents.orchestrator import agent
 from app.persistence import plans as plan_store
 from app.data.directory import USERS
 from app.persistence.messages import save_message
+from app.services import booking_sync
 from app.services.resolution import group_for_chat
 
 
@@ -137,6 +138,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     # The server decides which plan this message is about (the model never does). The agent's memory is
     # that plan's own thread, so a new plan starts clean; until the chat has a plan it is the chat's.
     plan = plan_id or plan_store.run_default_plan_id(group_id, user_id)
+    booking_sync.reconcile_plan(plan)     # did the venue cancel since we last looked? (best effort, throttled)
     start_key = plan or group_id
     already = len(_messages(start_key))   # where this turn begins in the starting memory
     # Shared by every tool call of this run. `started_at` and `user_message` are what the confirmation gate

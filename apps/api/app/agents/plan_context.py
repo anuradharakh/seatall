@@ -64,6 +64,11 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                                 f"{when_text(booking.start_at, plan.timezone)}, code {booking.confirmation_number}")
             else:
                 booking_line = "none"
+                last = s.scalar(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at.desc()))
+                if last is not None and last.status == "cancelled" and last.cancelled_reason == "by_venue":
+                    booking_line = (f"none. The venue cancelled the earlier reservation at {s.get(PlanOption, last.option_id).name} "
+                                    f"({when_text(last.start_at, plan.timezone)}); nobody was charged. Offer to find another table "
+                                    "(another time or another option) and book again only when the organizer confirms")
 
             open_suggestions = []
             for sug in s.scalars(select(PlanSuggestion).where(PlanSuggestion.plan_id == plan.id, PlanSuggestion.status == "open")):
