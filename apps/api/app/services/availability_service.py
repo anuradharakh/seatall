@@ -1,14 +1,13 @@
 # app/services/availability_service.py
 # Generic availability check for ONE or MANY users. For each user it pulls real
-# busy intervals from Google Calendar when connected, and falls back to the mock
-# calendar otherwise. Computes the common free windows across connected members.
+# busy intervals from their connected Google Calendar (Postgres-backed connection). Computes the common free windows across connected members.
 
 from datetime import datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 
 from app.data.directory import MOCK_USERS
-from app.persistence import tokens
-from app.services import clock, google_calendar
+from app.persistence import calendar
+from app.services import clock
 
 # Free windows are computed and labelled on the VENUE's clock: a 9am–10pm window
 # means the outing's local day, not the organizer's. The zone is a parameter (not
@@ -105,37 +104,23 @@ def get_availability(user_ids, days_ahead: int = 7, venue_tz: str = None) -> dic
     for uid in user_ids:
         profile = MOCK_USERS.get(uid, {})
         name = profile.get("name", uid)
-        tok = tokens.get_token(uid)
+        intervals = calendar.busy(uid, time_min, time_max)      # None: no working connection (none, expired, ...)
 
-        if tok:
-            try:
-                raw = google_calendar.free_busy(tok, time_min, time_max)
-                intervals = [(_parse_rfc3339(b["start"]), _parse_rfc3339(b["end"])) for b in raw]
-                all_busy.extend(intervals)
-                connected.append(name)
-                members.append({
-                    "user_id": uid, "name": name, "connected": True, "provider": "google",
-                    "email": tok.get("email"),
-                    "busy_intervals": [
-                        {"start": s.isoformat(), "end": e.isoformat()} for s, e in intervals
-                    ],
-                })
-                continue
-            except Exception as e:
-                # Token bad/expired — treat as not connected, surface the reason.
-                not_connected.append(name)
-                members.append({
-                    "user_id": uid, "name": name, "connected": False, "provider": None,
-                    "error": str(e),
-                    "mock_busy_slots": profile.get("calendar", {}).get("mock_busy_slots", []),
-                })
-                continue
-
-        not_connected.append(name)
-        members.append({
-            "user_id": uid, "name": name, "connected": False, "provider": None,
-            "mock_busy_slots": profile.get("calendar", {}).get("mock_busy_slots", []),
-        })
+        if intervals is not None:
+            all_busy.extend(intervals)
+            connected.append(name)
+            members.append({
+                "user_id": uid, "name": name, "connected": True, "provider": "google",
+                "email": calendar.status(uid).get("email"),
+                "busy_intervals": [{"start": s.isoformat(), "end": e.isoformat()} for s, e in intervals],
+            })
+        else:
+            not_connected.append(name)
+            members.append({
+                "user_id": uid, "name": name, "connected": False, "provider": None,
+                "needs_reconnect": calendar.status(uid).get("needs_reconnect", False),
+                "mock_busy_slots": profile.get("calendar", {}).get("mock_busy_slots", []),
+            })
 
     common = _common_free_windows(now, days_ahead, all_busy, tz) if connected else []
 

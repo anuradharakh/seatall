@@ -1,22 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, ScrollView, Pressable, Linking, StyleSheet } from "react-native";
 
-import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
 import { getSuggestions, resolveSuggestion } from "../services/chatApi";
+import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
 import { Suggestion, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import { PrimaryButton, GhostButton } from "./Buttons";
 import { CalendarIcon } from "./Icons";
-
-type CalendarStatus = {
-  connected: boolean;
-  email?: string | null;
-  provider?: string | null;
-  configured?: boolean;
-};
 
 type Props = {
   user: User;
@@ -96,39 +89,38 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props
   const [cal, setCal] = useState<CalendarStatus | null>(null);
   const [calError, setCalError] = useState<string>("");
 
+  const [calendars, setCalendars] = useState<GoogleCalendar[]>([]);
+
   const fetchStatus = () => {
-    fetch(`${API_BASE_URL}/users/${user.user_id}/calendar/status`)
-      .then((r) => r.json())
-      .then(setCal)
-      .catch(() => {});
+    getCalendarStatus(user.user_id).then(setCal).catch(() => {});
   };
 
   useEffect(fetchStatus, [user.user_id]);
 
+  // When connected, list the person's calendars so they can choose which ones count.
+  useEffect(() => {
+    if (!cal?.connected) { setCalendars([]); return; }
+    getCalendars(user.user_id).then(setCalendars).catch((e) => setCalError(e.message));
+  }, [cal?.connected, user.user_id]);
+
   const connect = async () => {
     setCalError("");
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/calendar/google/connect?user_id=${user.user_id}`
-      );
-      const data = await res.json();
-      if (data.auth_url) {
-        Linking.openURL(data.auth_url);
-      } else {
-        setCalError(data.error || "Calendar sync isn't configured on the server.");
-      }
-    } catch {
-      setCalError("Couldn't reach the server.");
-    }
+    const problem = await startCalendarConnect(user.user_id);
+    if (problem) setCalError(problem);
   };
 
   const disconnect = async () => {
-    try {
-      await fetch(`${API_BASE_URL}/users/${user.user_id}/calendar/disconnect`, {
-        method: "POST",
-      });
-    } catch {}
+    await disconnectCalendar(user.user_id);
     fetchStatus();
+  };
+
+  const toggle = async (id: string) => {
+    const next = calendars.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c));
+    const chosen = next.filter((c) => c.selected).map((c) => c.id);
+    if (chosen.length === 0) { setCalError("Keep at least one calendar selected."); return; }
+    setCalError("");
+    setCalendars(next);
+    try { await selectCalendars(user.user_id, chosen); } catch (e: any) { setCalError(e.message); fetchStatus(); }
   };
 
   return (
@@ -159,11 +151,29 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props
               Connected{cal.email ? ` · ${cal.email}` : ""}
             </Text>
             <Text style={styles.calSub}>
-              SeatAll checks your real free/busy when planning.
+              SeatAll only sees when you're busy, never event details. Choose the calendars that count:
             </Text>
+            {calendars.map((c) => (
+              <Pressable key={c.id} onPress={() => toggle(c.id)} style={styles.calRow}>
+                <View style={[styles.calBox, c.selected && styles.calBoxOn]}>{c.selected && <Text style={styles.calTick}>✓</Text>}</View>
+                <Text style={styles.calName} numberOfLines={1}>{c.summary}{c.primary ? " (primary)" : ""}</Text>
+              </Pressable>
+            ))}
             <GhostButton onPress={disconnect} style={styles.calBtn}>
               Disconnect
             </GhostButton>
+          </>
+        ) : cal?.needs_reconnect ? (
+          <>
+            <Text style={styles.calErr}>
+              Your connection{cal.email ? ` (${cal.email})` : ""} expired, so SeatAll can't see when you're free.
+            </Text>
+            <PrimaryButton onPress={connect} style={styles.calBtn}>
+              Reconnect Google Calendar
+            </PrimaryButton>
+            <Pressable onPress={fetchStatus} hitSlop={8}>
+              <Text style={styles.calRefresh}>I've reconnected — refresh</Text>
+            </Pressable>
           </>
         ) : (
           <>
@@ -295,6 +305,11 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 10,
   },
+  calRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
+  calBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
+  calBoxOn: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  calTick: { color: "#fff", fontSize: 12, fontFamily: FONT.bold },
+  calName: { flex: 1, fontFamily: FONT.regular, fontSize: 13.5, color: COLORS.text },
   calErr: {
     fontFamily: FONT.regular,
     fontSize: 12.5,

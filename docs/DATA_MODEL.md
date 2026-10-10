@@ -178,8 +178,8 @@ Table named `friends` to match the app's Friends tab and v9 "Friend list"; not `
 | `user_id` | uuid | Yes | | PK, FK → `users` | | CAL-01 |
 | `provider` | text | Yes | `'google'` | IN (`google`) | | |
 | `account_email` | text | Yes | | | | CAL-02 |
-| `encrypted_refresh_token` | bytea | Yes | | | Cloud KMS | CAL-01 |
-| `kms_key_version` | text | Yes | | | | |
+| `encrypted_refresh_token` | bytea | Yes | | | Only the long-lived refresh token, encrypted (Cloud KMS in production, a local Fernet key in development, `app/security/crypto.py`); access tokens are minted per call and never stored | CAL-01 |
+| `kms_key_version` | text | Yes | | | The KMS key version that encrypted it, or `local-v1` for the development key | |
 | `selected_calendar_ids` | text[] | Yes | `'{primary}'` | | Which calendars count for availability (scenario: Personal / Work / Family) | |
 | `status` | text | Yes | `'active'` | IN (`active`, `expired`, `revoked`) | Expired → non-blocking "reconnect" banner | CAL-03 |
 | `last_synced_at` | timestamptz | No | | | | |
