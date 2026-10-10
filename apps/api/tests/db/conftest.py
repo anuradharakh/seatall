@@ -1,9 +1,13 @@
 """Shared fixture: a migrated and seeded seatall_test database (never Cloud SQL)."""
 
 import os
+import socket
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
+import requests
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine
@@ -14,6 +18,7 @@ from app.env import load_env
 load_env()
 
 API_DIR = Path(__file__).resolve().parents[2]
+PROVIDER_DIR = API_DIR.parent / "fake_booking"
 TEST_URL = os.getenv("TEST_DATABASE_URL")
 
 
@@ -66,3 +71,47 @@ def seeded(test_db_url):
     else:
         os.environ["DATABASE_URL"] = previous
     eng.dispose()
+
+
+@pytest.fixture(scope="module")
+def provider(monkeypatch_module):
+    py = PROVIDER_DIR / ".venv" / "bin" / "python"
+    if not py.exists():
+        pytest.skip("demo provider venv missing — run `make booking` once")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    # The provider keeps its state in Postgres: point it at the test database, never the dev one.
+    env = {
+        **os.environ,
+        "BOOKING_ENV": "local",
+        "BOOKING_API_KEY": "test-service-key",     # the provider refuses callers without it
+        "BOOKING_DATABASE_URL": os.getenv("TEST_BOOKING_DATABASE_URL", "postgresql+psycopg://booking_app:booking_app@localhost:5432/seatall_test"),
+        "BOOKING_ADMIN_DATABASE_URL": os.getenv("TEST_BOOKING_ADMIN_DATABASE_URL", "postgresql+psycopg://seatall:seatall@localhost:5432/seatall_test"),
+    }
+    for step in (["-m", "scripts.setup_database"], ["-m", "alembic", "upgrade", "head"]):
+        subprocess.run([str(py), *step], cwd=PROVIDER_DIR, env=env, check=True, capture_output=True)
+    proc = subprocess.Popen([str(py), "-m", "uvicorn", "main:app", "--port", str(port)], cwd=PROVIDER_DIR, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(60):
+        try:
+            if requests.get(url + "/health", timeout=1).ok:
+                break
+        except requests.RequestException:
+            time.sleep(0.5)
+    else:
+        proc.kill()
+        pytest.fail("demo provider did not start")
+    assert requests.get(url + "/v1/venues", timeout=5).status_code == 401      # no key, no service
+    requests.post(url + "/v1/debug/reset", headers={"X-Service-Key": "test-service-key"}, timeout=5).raise_for_status()
+    monkeypatch_module.setenv("BOOKING_PROVIDER_URL", url)
+    monkeypatch_module.setenv("BOOKING_PROVIDER_KEY", "test-service-key")   # the backend's client sends it
+    yield url
+    proc.terminate()
+
+
+@pytest.fixture(scope="module")
+def monkeypatch_module():
+    with pytest.MonkeyPatch.context() as mp:
+        yield mp

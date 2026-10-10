@@ -250,7 +250,9 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "bookings": [{
             "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),
             "party_size": b.party_size, "confirmation_number": b.confirmation_number,
-            "cancellation_policy": b.cancellation_policy,
+            "cancellation_policy": b.cancellation_policy, "end_at": _iso(b.end_at),
+            "cancelled_at": _iso(b.cancelled_at), "cancelled_reason": b.cancelled_reason,
+            "cancellation_fee_cents": b.cancellation_fee_cents,
         } for b in bookings],
     }
 

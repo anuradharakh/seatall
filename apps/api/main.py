@@ -5,6 +5,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 import os
+import uuid
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -110,6 +111,8 @@ def recent_contacts(user_id: str, limit: int = 8):
 @app.get("/api/plans/{plan_id}")
 def get_plan(plan_id: str, user_id: str):
     """A plan from the database. Only its participants may read it (real login: S12)."""
+    from app.services import booking_sync
+    booking_sync.reconcile_plan(plan_id)      # picks up a venue-side cancellation (throttled)
     status, view = plan_store.get_plan_view(plan_id, user_id)
     if status == "not_found":
         raise HTTPException(status_code=404, detail="Plan not found")
@@ -129,6 +132,34 @@ def cancel_plan_booking(plan_id: str, user_id: str, confirm: bool = False):
     if result.get("reason") in ("no_plan", "no_booking"):
         raise HTTPException(status_code=404, detail=result["message"])
     return result
+
+
+@app.post("/api/demo/plans/{plan_id}/venue-cancel")
+def demo_venue_cancel(plan_id: str, user_id: str, reason: str | None = None):
+    """Demo only (SEATALL_DEMO_TOOLS): the venue cancels this plan's reservation. SeatAll notices right away,
+    tells the group, and puts the plan back to planning so the agent can offer another table."""
+    from app.services import booking_provider, booking_sync
+    if not booking_sync.demo_tools_enabled():
+        raise HTTPException(status_code=404, detail="Not found")
+    status, view = plan_store.get_plan_view(plan_id, user_id)
+    if status == "not_found":
+        raise HTTPException(status_code=404, detail="Plan not found")
+    if status == "forbidden":
+        raise HTTPException(status_code=403, detail="Not a participant of this plan")
+    booking = next((b for b in view["bookings"] if b["status"] == "confirmed"), None)
+    if booking is None:
+        raise HTTPException(status_code=404, detail="This plan has no confirmed booking")
+    from app.db.models import Booking
+    from app.db.session import session_scope
+    with session_scope() as s:
+        reference = s.get(Booking, uuid.UUID(booking["id"])).external_ref
+    try:
+        booking_provider.venue_cancel(reference, reason)
+    except booking_provider.ProviderUnavailable:
+        raise HTTPException(status_code=503, detail="The booking system didn't respond")
+    except booking_provider.ProviderError as exc:
+        raise HTTPException(status_code=502, detail=exc.message)
+    return {"noticed": booking_sync.reconcile_plan(plan_id, force=True)}
 
 
 @app.get("/availability")

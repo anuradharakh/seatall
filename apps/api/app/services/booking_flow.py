@@ -13,7 +13,7 @@ import logging
 import re
 import uuid
 from datetime import date as _date
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -25,7 +25,7 @@ from app.persistence.messages import _uuid, save_message
 from app.persistence import plan_chat
 from app.persistence.plans import current_plan
 from app.services import booking_provider as provider
-from app.services import clock
+from app.services import booking_sync, clock
 from app.services.reservation_service import _to_clock
 
 log = logging.getLogger(__name__)
@@ -155,6 +155,10 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
     given it replaces the `confirmed` flag: it is called once everything is validated, right before anything
     touches the provider, and returns None only if this exact booking was just confirmed by the person."""
     caller = _uuid(user_id)
+    with session_scope() as s:                            # a venue may have cancelled since: look before refusing
+        known = current_plan(s, thread_id, plan_id)
+        known_id = str(known.id) if known else None
+    booking_sync.reconcile_plan(known_id, force=True)   # booking is rare and matters: never trust a stale read
     with session_scope() as s:
         plan, option, err = _plan_and_option(s, thread_id, option_id, plan_id)
         if err:
@@ -236,7 +240,11 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                 plan_id=plan_pk, option_id=opt_id, booked_by=caller, provider="mock", status="confirmed",
                 start_at=starts, party_size=party_size, booking_phone_e164=phone_e164,
                 hold_expires_at=datetime.fromisoformat(hold["expires_at"].replace("Z", "+00:00")),
-                confirmation_number=res["confirmation_code"], deposit_required=False,
+                confirmation_number=res["confirmation_code"], deposit_cents=None,
+                end_at=datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00")),
+                confirmed_at=datetime.fromisoformat(res["created_at"].replace("Z", "+00:00")),
+                provider_slot_id=res["slot_id"], provider_status="confirmed", last_synced_at=datetime.now(timezone.utc),
+                special_requests=res.get("special_requests"),
                 **({"cancellation_policy": {**res["cancellation_policy"], "free_cancellation_until": res["free_cancellation_until"]}}
                    if res.get("cancellation_policy") else {}),   # no policy = SQL NULL, not JSON null
                 provider_venue_id=venue["venue_id"], provider_hold_id=hold["hold_id"],
@@ -270,6 +278,7 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
     """
     from app.db.models import Plan
     caller, pid = _uuid(user_id), _uuid(plan_id)
+    booking_sync.reconcile_plan(plan_id, force=True)      # it may already have been cancelled at the venue
     with session_scope() as s:
         plan = s.get(Plan, pid) if pid else None
         if plan is None:
@@ -305,6 +314,9 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
     with session_scope() as s:
         booking = s.scalar(select(Booking).where(Booking.external_ref == reservation_id))
         booking.status, booking.cancelled_reason = "cancelled", "by_user"
+        booking.provider_status, booking.last_synced_at = "cancelled", datetime.now(timezone.utc)
+        booking.cancellation_fee_cents = fee_cents
+        booking.cancelled_at = datetime.fromisoformat(res["cancelled_at"].replace("Z", "+00:00")) if res.get("cancelled_at") else datetime.now(timezone.utc)
         plan = s.get(Plan, booking.plan_id)
         plan.status, plan.cancelled_at, plan.version = "cancelled", func.now(), plan.version + 1
         plan_chat.notify(s, plan, "booking_cancelled", f"The booking at {venue_name} was cancelled.", actor=caller)

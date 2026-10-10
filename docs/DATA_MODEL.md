@@ -355,16 +355,27 @@ Only `accepted` / `pending` participants vote (API). **Leading option** = most v
 | `hold_expires_at` | timestamptz | No | | | 5-minute hold | |
 | `booking_phone_e164` | text | Yes | | E.164 | Phone given at the reservation step (may differ from profile) | RES-10 |
 | `confirmation_number` | text | No | | | | RES-07 |
-| `deposit_required` | boolean | No | | | Shown before confirming | RES-08 |
+| `deposit_cents` | int | No | | ≥ 0 | Deposit shown before confirming (NULL = none; the demo never asks for one). Replaced `deposit_required` in migration `0005` | RES-08 |
 | `cancellation_policy` | jsonb | No | | | `{fee_cents, currency, free_cancellation_hours}` — same shape as `apps/fake_booking` | RES-08 |
 | `deep_link` | text | No | | | OpenTable / venue link | RES-02 |
 | `provider_venue_id` | text | No | | | Provider's venue ID (fake_booking maps `place_id` → `venue_id`) | |
 | `provider_hold_id` | text | No | | | Provider's hold ID while `held` | |
 | `external_ref` | text | No | | | Provider's reservation ID | |
 | `idempotency_key` | text | Yes | | UNIQUE | Double-tap / two people confirming | Scenario |
-| `cancelled_reason` | text | No | | IN (`by_user`, `by_venue`) | Venue-side cancellation → notify group, resurface options | Scenario |
+| `cancelled_reason` | text | No | | IN (`by_user`, `by_venue`) | Venue-side cancellation → notify group, resurface options (provider `guest` → `by_user`, `venue` → `by_venue`) | Scenario |
+| `end_at` | timestamptz | No | | | End of the sitting, from the provider (migration `0005`) | |
+| `confirmed_at` | timestamptz | No | | | When the provider confirmed it | |
+| `cancelled_at` | timestamptz | No | | | When it was cancelled | |
+| `cancellation_fee_cents` | int | No | | ≥ 0 | Fee actually recorded at cancellation (NULL until cancelled; 0 = free, also always 0 for a venue cancellation) | |
+| `currency` | char(3) | Yes | `'USD'` | | For every money field | |
+| `provider_slot_id` | text | No | | | The exact sitting at the provider (audit trail) | |
+| `provider_status` | text | No | | IN (`confirmed`, `cancelled`) | What the provider last said: the reconciliation signal | |
+| `last_synced_at` | timestamptz | No | | | When SeatAll last read the reservation (a read happens when a plan is opened or worked on and this is older than `BOOKING_SYNC_SECONDS`, 5 minutes; always before booking or cancelling) | |
+| `special_requests` | text | No | | ≤ 500 chars | What the person asked the venue for | |
 
 Partial unique index: at most one `held` or `confirmed` booking per plan **per option** (allows two tables / dinner + event later).
+
+**Reconciliation** (`app/services/booking_sync.py`): the provider can cancel without SeatAll asking. When it says `cancelled`, the booking becomes `cancelled` (`cancelled_reason = by_venue`, fee 0), the plan goes back to `planning` with its options kept, everyone in the plan gets a `booking_cancelled` alert and a system line in the chat, and the agent's plan block tells it to offer another table. The provider's own data lives in its own schema; see `BOOKING_SERVICE_DATA_MODEL.md`.
 
 ### `pending_actions` — an action waiting for the person's own "yes"
 

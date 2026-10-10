@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CHAR,
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
@@ -252,7 +253,11 @@ class Booking(Base):
         enum_check("provider", ["mock", "opentable"]),
         enum_check("status", ["held", "confirmed", "failed", "not_reservable", "cancelled"]),
         enum_check("cancelled_reason", ["by_user", "by_venue"]),
+        enum_check("provider_status", ["confirmed", "cancelled"]),
         CheckConstraint("party_size > 0", name="party_size_positive"),
+        CheckConstraint("cancellation_fee_cents >= 0", name="cancellation_fee_nonnegative"),
+        CheckConstraint("deposit_cents >= 0", name="deposit_nonnegative"),
+        CheckConstraint("char_length(special_requests) <= 500", name="special_requests_length"),
         CheckConstraint("booking_phone_e164 ~ '^\\+[1-9][0-9]{6,14}$'", name="booking_phone_e164_format"),
         Index(
             "uq_bookings_one_active_per_option",
@@ -281,7 +286,7 @@ class Booking(Base):
     hold_expires_at: Mapped[datetime | None] = mapped_column(TS)
     booking_phone_e164: Mapped[str] = mapped_column(Text, nullable=False)
     confirmation_number: Mapped[str | None] = mapped_column(Text)
-    deposit_required: Mapped[bool | None] = mapped_column(Boolean)
+    deposit_cents: Mapped[int | None] = mapped_column(Integer)
     cancellation_policy: Mapped[dict | None] = mapped_column(JSONB)
     deep_link: Mapped[str | None] = mapped_column(Text)
     provider_venue_id: Mapped[str | None] = mapped_column(Text)
@@ -289,6 +294,15 @@ class Booking(Base):
     external_ref: Mapped[str | None] = mapped_column(Text)
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     cancelled_reason: Mapped[str | None] = mapped_column(Text)
+    end_at: Mapped[datetime | None] = mapped_column(TS)
+    confirmed_at: Mapped[datetime | None] = mapped_column(TS)
+    cancelled_at: Mapped[datetime | None] = mapped_column(TS)
+    cancellation_fee_cents: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(CHAR(3), nullable=False, server_default=text("'USD'"))
+    provider_slot_id: Mapped[str | None] = mapped_column(Text)
+    provider_status: Mapped[str | None] = mapped_column(Text)
+    last_synced_at: Mapped[datetime | None] = mapped_column(TS)
+    special_requests: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_at()
     updated_at: Mapped[datetime] = updated_at()
 

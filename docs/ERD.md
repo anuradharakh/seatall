@@ -241,7 +241,7 @@ erDiagram
         timestamptz hold_expires_at
         text booking_phone_e164
         text confirmation_number
-        boolean deposit_required
+        int deposit_cents
         jsonb cancellation_policy
         text deep_link
         text provider_venue_id
@@ -249,6 +249,15 @@ erDiagram
         text external_ref
         text idempotency_key UK
         text cancelled_reason "by_user, by_venue"
+        timestamptz end_at
+        timestamptz confirmed_at
+        timestamptz cancelled_at
+        int cancellation_fee_cents
+        char currency
+        text provider_slot_id
+        text provider_status "confirmed, cancelled"
+        timestamptz last_synced_at
+        text special_requests
     }
     EVENT_REGISTRATIONS {
         uuid plan_id PK, FK

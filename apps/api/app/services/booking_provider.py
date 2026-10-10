@@ -82,3 +82,13 @@ def get_reservation(reservation_id: str) -> dict:
 
 def cancel_reservation(reservation_id: str) -> dict:
     return _call("POST", f"/v1/reservations/{reservation_id}/cancel")
+
+
+def get_events(reservation_id: str) -> list[dict]:
+    """The reservation's history (what happened and who did it)."""
+    return _call("GET", f"/v1/reservations/{reservation_id}/events")
+
+
+def venue_cancel(reservation_id: str, reason: str | None = None) -> dict:
+    """Demo only: make the venue cancel the reservation (the provider must have its demo tools on)."""
+    return _call("POST", f"/v1/demo/reservations/{reservation_id}/venue-cancel", json={"reason": reason})
