@@ -57,7 +57,7 @@ def root():
     return {
         "service": "SeatAll Demo Booking Provider",
         "version": "0.2.0",
-        "storage": "in-memory pandas DataFrames",
+        "storage": "postgres (schema booking)",
         "booking_mode": "demo",
         "docs": "/docs",
     }
@@ -182,7 +182,7 @@ def cancel_reservation(reservation_id: str):
 
 @app.get("/v1/debug/state", response_model=StateSummary)
 def debug_state():
-    """Development-only summary of the in-memory DataFrames."""
+    """Development-only summary of what is stored."""
     return store.state_summary()
 
 

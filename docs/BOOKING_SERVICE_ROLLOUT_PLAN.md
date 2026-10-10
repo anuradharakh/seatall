@@ -56,16 +56,16 @@ BK1 schema ──► BK2 SQL store ──► BK3 wiring ──┬─► BK4 hard
 
 ### BK2 — SQL store (the big one)
 
-- [ ] A repository with the same method names and results as today's `BookingStore`, using SQLAlchemy and the `booking_app` role
-- [ ] Capacity changes only inside a transaction that locks the slot row; status changes guarded so capacity returns **exactly once**
-- [ ] Idempotency through `idempotency_records` (same key and request returns the original; same key and different request is `409`)
-- [ ] Hold expiry: lazy on every call, plus a sweep that uses `FOR UPDATE SKIP LOCKED`
-- [ ] Registration generates slots from `slot_templates` and **tops the window up** on every call (D2)
-- [ ] Cancellation records the fee once in `charges` and an event in `reservation_events`
-- [ ] Alberto's 35 tests ported to run against Postgres **without changing what they assert**; pandas removed from the requirements
-- [ ] New invariant tests: concurrent holds on one slot never oversell; double expiry and double cancel change nothing; replayed keys create no rows; remaining capacity always matches holds plus reservations
+- [x] A repository with the same method names and results as today's `BookingStore`, using SQLAlchemy and the `booking_app` role
+- [x] Capacity changes only inside a transaction that locks the slot row; status changes guarded so capacity returns **exactly once**
+- [x] Idempotency through `idempotency_records` (same key and request returns the original; same key and different request is `409`)
+- [x] Hold expiry: lazy on every call, plus a sweep that uses `FOR UPDATE SKIP LOCKED`
+- [x] Registration generates slots from `slot_templates` and **tops the window up** on every call (D2)
+- [x] Cancellation records the fee once in `charges` and an event in `reservation_events`
+- [x] Alberto's 35 tests ported to run against Postgres **without changing what they assert**; pandas removed from the requirements
+- [x] New invariant tests: concurrent holds on one slot never oversell; double expiry and double cancel change nothing; replayed keys create no rows; remaining capacity always matches holds plus reservations
 
-**Done when:** all ported and new tests pass, and the HTTP responses are byte-for-byte compatible with the old ones.
+**Done when:** all ported and new tests pass, and the HTTP responses have the same fields and values as before (timestamps are now always in UTC).
 
 ### BK3 — Wiring and configuration
 

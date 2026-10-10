@@ -324,7 +324,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 Detailed plan: [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md). Design: [`BOOKING_SERVICE_DATA_MODEL.md`](./BOOKING_SERVICE_DATA_MODEL.md) (approved 2026-10-10, decisions D1–D7 taken). The API contract does not change, so the SeatAll backend keeps working throughout.
 
 - [x] **BK1** Schema `booking`, role `booking_app`, Alembic migrations, permission tests
-- [ ] **BK2** SQL store replaces the pandas one; Alberto's 35 tests ported plus invariant and concurrency tests
+- [x] **BK2** SQL store replaces the pandas one; Alberto's 35 tests ported plus invariant and concurrency tests
 - [ ] **BK3** Wiring: `BOOKING_DATABASE_URL`, readiness check, `make booking`
 - [ ] **BK4** Hardening: service credential, debug endpoints off in prod, CORS, expiry sweep
 - [ ] **BK5** SeatAll side: new `bookings` columns (migration 0005), reconciliation, venue-cancel demo endpoint and agent replan
