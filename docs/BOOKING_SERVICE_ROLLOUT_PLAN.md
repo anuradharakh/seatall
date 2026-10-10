@@ -69,9 +69,9 @@ BK1 schema ──► BK2 SQL store ──► BK3 wiring ──┬─► BK4 hard
 
 ### BK3 — Wiring and configuration
 
-- [ ] `BOOKING_DATABASE_URL`, `BOOKING_ENV`, small pool size; `/health` and a `/health/ready` that checks the database
-- [ ] `make booking` starts the service against the local Postgres; `make status` shows it
-- [ ] `docs` and the service README updated (no more "state is lost on restart")
+- [x] `BOOKING_DATABASE_URL`, `BOOKING_ENV`, small pool size; `/health` and a `/health/ready` that checks the database
+- [x] `make booking` starts the service against the local Postgres; `make status` shows it
+- [x] Service README updated (no more "state is lost on restart"); the API test starts the provider against `seatall_test` and resets it
 
 **Done when:** a restart keeps reservations, and the SeatAll backend books and cancels against it with no code change.
 

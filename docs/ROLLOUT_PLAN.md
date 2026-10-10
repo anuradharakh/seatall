@@ -325,7 +325,7 @@ Detailed plan: [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLA
 
 - [x] **BK1** Schema `booking`, role `booking_app`, Alembic migrations, permission tests
 - [x] **BK2** SQL store replaces the pandas one; Alberto's 35 tests ported plus invariant and concurrency tests
-- [ ] **BK3** Wiring: `BOOKING_DATABASE_URL`, readiness check, `make booking`
+- [x] **BK3** Wiring: `BOOKING_DATABASE_URL`, readiness check, `make booking`
 - [ ] **BK4** Hardening: service credential, debug endpoints off in prod, CORS, expiry sweep
 - [ ] **BK5** SeatAll side: new `bookings` columns (migration 0005), reconciliation, venue-cancel demo endpoint and agent replan
 - [ ] **BK6** Acceptance: end-to-end scenarios (incl. restart then cancel), QA scenarios re-run and logged
