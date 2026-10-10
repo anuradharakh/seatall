@@ -73,6 +73,8 @@ def sync_participants(session, plan: Plan, member_ids: list[str]) -> None:
     for row in rows:
         if row.user_id not in wanted and row.response_status != "declined":    # a decline is a record worth keeping
             session.delete(row)
+    if wanted - have or any(r.user_id not in wanted and r.response_status != "declined" for r in rows):
+        plan.version += 1                               # the roster changed
     for uid in wanted - have:
         session.add(PlanParticipant(
             plan_id=plan.id, user_id=uid, response_status="pending",
@@ -121,6 +123,7 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
         if ext not in seen:
             rank += 1
             opt.rank = rank
+    plan.version += 1                                   # the options people are looking at changed
     return out
 
 

@@ -229,7 +229,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                 external_ref=res["reservation_id"], idempotency_key=key,
             ))
             plan = current_plan(s, thread_id)
-            plan.status, plan.selected_option_id = "booked", opt_id
+            plan.status, plan.selected_option_id, plan.version = "booked", opt_id, plan.version + 1
             plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
             plan.party_size, plan.timezone = party_size, venue["timezone"]
             who = user.display_name
@@ -292,7 +292,7 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
         booking = s.scalar(select(Booking).where(Booking.external_ref == reservation_id))
         booking.status, booking.cancelled_reason = "cancelled", "by_user"
         plan = s.get(Plan, booking.plan_id)
-        plan.status, plan.cancelled_at = "cancelled", func.now()
+        plan.status, plan.cancelled_at, plan.version = "cancelled", func.now(), plan.version + 1
         plan_chat.notify(s, plan, "booking_cancelled", f"The booking at {venue_name} was cancelled.", actor=caller)
     fee_text = f" A ${fee_cents / 100:.0f} late-cancellation fee applies." if fee_cents else ""
     text = f"The booking at {venue_name} was cancelled.{fee_text}"

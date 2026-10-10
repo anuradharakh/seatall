@@ -479,6 +479,36 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
 
 
 @tool
+def set_plan_area(area: str, config: RunnableConfig = None) -> dict:
+    """Record the area the group wants ("downtown", "West Loop", "near campus") when someone
+    answers "where?". Anyone in the plan can answer. It sets the plan's area and tells the group.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    return _guarded(lambda: plan_edits.set_area(plan_id, user_id, area))
+
+
+@tool
+def update_plan_details(title: Optional[str] = None, party_size: Optional[int] = None, budget_tier: Optional[int] = None,
+                        occasion: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
+    """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY). The
+    web editor changes the same fields. Read the change back to the organizer and call again
+    with confirmed=true after their yes. For the area use set_plan_area; for the time use
+    reschedule_plan.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    changes = {k: v for k, v in {"title": title, "party_size": party_size, "budget_tier": budget_tier, "occasion": occasion}.items() if v is not None}
+    if not confirmed:
+        return {"done": False, "needs_confirmation": True, "changes": changes, "message": "Read this back to the organizer and ask them to confirm."}
+    return _guarded(lambda: plan_edits.update_details(plan_id, user_id, changes))
+
+
+@tool
 def decide_suggestion(accept: bool, confirmed: bool = False, suggestion_id: Optional[str] = None,
                       config: RunnableConfig = None) -> dict:
     """Accept or dismiss a change someone suggested (ORGANIZER ONLY). Accepting a new time moves
@@ -593,6 +623,8 @@ ALL_TOOLS = [
     set_my_rsvp,
     suggest_change,
     decide_suggestion,
+    set_plan_area,
+    update_plan_details,
     reschedule_plan,
     hand_off_plan,
     cancel_plan,
