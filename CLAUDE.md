@@ -31,7 +31,7 @@ SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group,
 ## Key decisions
 
 - Postgres only (local Docker → Cloud SQL), **no Firestore**. One environment: **GCP prod**, proven locally first.
-- ReAct agent (`create_react_agent`) is the default; legacy fixed graph behind `SEATALL_USE_AGENT=false`.
+- ReAct agent (`create_react_agent`) is the default; the fallback fixed pipeline behind `SEATALL_USE_AGENT=false` (`app/agents/legacy_runner.py`) uses the same Postgres memory (messages, checkpointer, plan tables). It has no demo-provider booking and its follow-up detection is weaker; no state lives in Python dicts.
 - Memory: short-term = LangGraph `PostgresSaver` (schema `langgraph`); long-term = `PostgresStore` +
   pgvector + `user_signals` / `memory_suggestions` tables. Postgres tables are the source of truth.
 - Live group chat: SSE + Postgres LISTEN/NOTIFY. Say "group", never "room".

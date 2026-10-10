@@ -13,13 +13,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.schemas.chat import ChatRequest
-from app.agents.graph import chat_graph
+from app.agents import legacy_runner
 
 # /chat and /chat/stream use the ReAct orchestrator (agent + tools + Postgres memory).
-# SEATALL_USE_AGENT=false switches back to the legacy fixed graph (no saved memory).
+# SEATALL_USE_AGENT=false switches to the fallback fixed pipeline (same Postgres memory, no demo-provider booking).
 USE_AGENT = os.getenv("SEATALL_USE_AGENT", "true").lower() in ("1", "true", "yes")
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
-from app.state.memory import GROUP_MEMORY
 from app.persistence import plans as plan_store, tokens
 from app.chat.broker import broker
 from app.routers.chat import router as chat_router
@@ -100,17 +99,6 @@ def get_user(user_id: str):
 @app.get("/users/{user_id}/groups")
 def get_user_groups(user_id: str):
     return get_user_groups_list(user_id)
-
-
-def _record_plan_participants(chat_id: str, user_id: str, message: str, group_info: dict) -> None:
-    """Fallback pipeline: record who this plan involved (resolved group members + names mentioned)
-    on the chat's plan, so recent contacts and voting work for it too."""
-    gi = group_info or {}
-    ids = [user_id]
-    if gi.get("resolved"):
-        ids += [m.get("user_id") for m in (gi.get("preferences", {}) or {}).get("members", []) or []]
-    ids += [u["user_id"] for u in find_mentioned_users(message, user_id)]
-    plan_store.record_participants(chat_id, user_id, gi.get("group_id"), [i for i in dict.fromkeys(ids) if i])
 
 
 @app.get("/users/{user_id}/recent-contacts")
@@ -231,127 +219,7 @@ def chat(req: ChatRequest):
             "consensus": {},
             "places": result.get("places", []),
         }
-
-    # Track group conversation memory
-    group = GROUP_MEMORY.setdefault(req.group_id, {"messages": [], "last_places": []})
-
-    # Snapshot the conversation *before* this turn so the graph sees prior context.
-    history = list(group.get("messages", []))
-    last_places = group.get("last_places", [])
-
-    group["messages"].append({
-        "role": "user",
-        "user_id": req.user_id,
-        "text": req.message,
-    })
-
-    # Build the initial state for the graph
-    result = chat_graph.invoke({
-        "group_id": req.group_id,
-        "user_id": req.user_id,
-        "message": req.message,
-        "user_timezone": req.user_timezone,
-        "history": history,
-        "last_places": last_places,
-        "user_profile": {},
-        "intent": "",
-        "should_search_places": False,
-        "preferences": {},
-        "booking": {},
-        "needs_clarification": False,
-        "missing_slots": [],
-        "asked_participants": group.get("asked_participants", False),
-        "unknown_participants": [],
-        "asked_unknown": group.get("asked_unknown", False),
-        "last_search_signature": group.get("last_search_signature", ""),
-        "group_info": {},
-        "availability": {},
-        "places": [],
-        "consensus": {},
-        "reply": "",
-    })
-
-    # Persist the assistant's reply, and remember any venues surfaced this turn so
-    # follow-up questions ("why that one?", "anything cheaper?") have context.
-    group["messages"].append({
-        "role": "assistant",
-        "text": result["reply"],
-    })
-    if result.get("places"):
-        group["last_places"] = result["places"]
-
-    _record_plan_participants(req.group_id, req.user_id, req.message, result.get("group_info", {}))
-
-    group["last_search_signature"] = result.get("last_search_signature", "")
-    group["asked_participants"] = result.get("asked_participants", False)
-    group["asked_unknown"] = result.get("asked_unknown", False)
-
-    return {
-        "reply": result["reply"],
-        "intent": result["intent"],
-        "booking": result.get("booking", {}),
-        "extracted_preferences": result["preferences"],
-        "group_info": result["group_info"],
-        "availability": result["availability"],
-        "consensus": result["consensus"],
-        "places": result["places"],
-        "group_memory": group,
-    }
-
-
-def _step_for_node(node: str, update: dict) -> str | None:
-    """Turn a graph node's actual output into a human-readable 'thinking' step."""
-    update = update or {}
-
-    # Only the group resolution carries signal here; a solo profile load is the same
-    # every turn, so we stay quiet on it (the stream also dedupes this vs last turn).
-    if node == "load_profile":
-        gi = update.get("group_info", {}) or {}
-        if gi.get("resolved"):
-            return f"Resolved {gi.get('group_name')} ({gi.get('member_count')} members)"
-        return None
-
-    # "Reading your message" ran on literally every turn — drop it and only speak up
-    # when we actually understood a plan to search for.
-    if node == "intent_router":
-        prefs = update.get("preferences", {}) or {}
-        if update.get("should_search_places"):
-            what = prefs.get("search_query") or (
-                f"{prefs.get('cuisine')} spots" if prefs.get("cuisine") else "places"
-            )
-            city = prefs.get("city")
-            where = f" in {city}" if city else ""
-            return f"Understood: find {what}{where}"
-        return None
-
-    if node == "availability_node":
-        av = update.get("availability", {}) or {}
-        not_connected = av.get("not_connected") or []
-        if not_connected:
-            return f"Checked calendars ({len(not_connected)} without one connected)"
-        return "Checked everyone's calendars"
-
-    if node == "planning_node":
-        n = len(update.get("places", []) or [])
-        return f"Found {n} venue{'' if n == 1 else 's'}"
-
-    if node == "consensus_node":
-        n = len(update.get("places", []) or [])
-        return f"Ranked {n} option{'' if n == 1 else 's'} by group fit"
-
-    if node == "reservation_node":
-        matches = (update.get("consensus", {}) or {}).get("top_matches", []) or []
-        bookable = sum(1 for m in matches if m.get("reservation", {}).get("status") == "reservable")
-        if matches:
-            return f"Checked reservations ({bookable} of {len(matches)} bookable online)"
-        return None
-
-    if node == "clarify":
-        return "Asking for a few details"
-
-    # response_node ("Writing your recommendation") and general_reply ("Thinking it
-    # over") were pure filler shown every turn — the reply itself is the signal.
-    return None
+    return legacy_runner.run(req.group_id, req.user_id, req.message, req.user_timezone)
 
 
 def _sse(payload: dict) -> str:
@@ -385,101 +253,8 @@ def chat_stream(req: ChatRequest):
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    group = GROUP_MEMORY.setdefault(req.group_id, {"messages": [], "last_places": []})
-
-    history = list(group.get("messages", []))
-    last_places = group.get("last_places", [])
-
-    group["messages"].append({
-        "role": "user",
-        "user_id": req.user_id,
-        "text": req.message,
-    })
-
-    initial_state = {
-        "group_id": req.group_id,
-        "user_id": req.user_id,
-        "message": req.message,
-        "user_timezone": req.user_timezone,
-        "history": history,
-        "last_places": last_places,
-        "user_profile": {},
-        "intent": "",
-        "should_search_places": False,
-        "preferences": {},
-        "booking": {},
-        "needs_clarification": False,
-        "missing_slots": [],
-        "asked_participants": group.get("asked_participants", False),
-        "unknown_participants": [],
-        "asked_unknown": group.get("asked_unknown", False),
-        "last_search_signature": group.get("last_search_signature", ""),
-        "group_info": {},
-        "availability": {},
-        "places": [],
-        "consensus": {},
-        "reply": "",
-    }
-
-    # Steps that stay identical turn-to-turn (group resolution, calendar check) are
-    # only worth showing when they change; the rest of the pipeline always shows.
-    DEDUP_NODES = {"load_profile", "availability_node"}
-    prev_steps = group.get("last_step_texts", {})
-
-    def event_stream():
-        acc = dict(initial_state)
-        step_texts = {}
-        try:
-            for chunk in chat_graph.stream(initial_state, stream_mode="updates"):
-                for node, update in chunk.items():
-                    if isinstance(update, dict):
-                        acc.update(update)
-                    text = _step_for_node(node, update if isinstance(update, dict) else {})
-                    if not text:
-                        continue
-                    step_texts[node] = text
-                    # Skip a sticky step if it's unchanged from last turn.
-                    if node in DEDUP_NODES and prev_steps.get(node) == text:
-                        continue
-                    yield _sse({"type": "step", "text": text})
-
-            group["last_step_texts"] = step_texts
-
-            reply = acc.get("reply", "")
-            places = acc.get("places", []) or []
-
-            group["messages"].append({"role": "assistant", "text": reply})
-            if places:
-                group["last_places"] = places
-
-            _record_plan_participants(req.group_id, req.user_id, req.message, acc.get("group_info", {}))
-
-            group["last_search_signature"] = acc.get("last_search_signature", "")
-            group["asked_participants"] = acc.get("asked_participants", False)
-            group["asked_unknown"] = acc.get("asked_unknown", False)
-
-            yield _sse({
-                "type": "result",
-                "reply": reply,
-                "intent": acc.get("intent", ""),
-                "booking": acc.get("booking", {}),
-                "extracted_preferences": acc.get("preferences", {}),
-                "group_info": acc.get("group_info", {}),
-                "availability": acc.get("availability", {}),
-                "consensus": acc.get("consensus", {}),
-                "places": places,
-            })
-        except Exception as e:
-            log.exception("chat turn failed (user=%s, chat=%s)", req.user_id, req.group_id)
-            yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
-
     return StreamingResponse(
-        event_stream(),
+        legacy_runner.stream(req.group_id, req.user_id, req.message, req.user_timezone),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-@app.get("/groups/{group_id}")
-def get_group(group_id: str):
-    return GROUP_MEMORY.get(group_id, {})

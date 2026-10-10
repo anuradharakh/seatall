@@ -1,6 +1,7 @@
 from langgraph.graph import StateGraph, END
 
 from app.agents.state import ChatState
+from app.persistence.checkpoint import get_checkpointer
 from app.agents.router import route_after_intent
 
 from app.agents.nodes.profile_node import profile_node
@@ -50,4 +51,4 @@ builder.add_edge("response_node", END)
 builder.add_edge("general_reply", END)
 builder.add_edge("clarify", END)
 
-chat_graph = builder.compile()
+chat_graph = builder.compile(checkpointer=get_checkpointer())   # Postgres: same memory as the ReAct agent

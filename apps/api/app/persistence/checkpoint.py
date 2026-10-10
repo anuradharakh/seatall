@@ -7,6 +7,7 @@ in the `langgraph` schema of the same database (DATABASE_URL). They are created 
 """
 
 import os
+from functools import lru_cache
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -30,6 +31,12 @@ def make_checkpointer(url: str | None = None) -> PostgresSaver:
     pool = ConnectionPool(_conninfo(url), min_size=1, open=True, kwargs=_CONN_KWARGS,
                           max_size=int(os.getenv("SEATALL_CHECKPOINT_POOL_SIZE", "5")))
     return PostgresSaver(pool)
+
+
+@lru_cache(maxsize=1)
+def get_checkpointer() -> PostgresSaver:
+    """The process-wide saver, shared by the ReAct agent and the fallback pipeline (one pool)."""
+    return make_checkpointer()
 
 
 def setup_tables(url: str | None = None) -> None:
