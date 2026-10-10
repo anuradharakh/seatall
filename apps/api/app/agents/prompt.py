@@ -133,6 +133,7 @@ def _time_context(user_tz: str, venue_tz: str) -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(user_tz: str, venue_tz: str) -> str:
-    """The system prompt for one turn, with that turn's clocks resolved."""
-    return _TEMPLATE.format(time_context=_time_context(user_tz, venue_tz))
+def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "") -> str:
+    """The system prompt for one turn, with that turn's clocks resolved and the plan's real state."""
+    prompt = _TEMPLATE.format(time_context=_time_context(user_tz, venue_tz))
+    return prompt + ("\n\n" + plan_context if plan_context else "")

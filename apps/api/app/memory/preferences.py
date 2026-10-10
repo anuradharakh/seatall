@@ -103,7 +103,7 @@ def _set_plan_prefs(part: PlanParticipant, field: str, value, source: str) -> No
 
 
 def record(thread_id: str, speaker_id: str, kind: str, field: str, values: list, about: str | None = None,
-           quote: str = "") -> dict:
+           quote: str = "", plan_id: str | None = None, on_plan=None) -> dict:
     """Save one stated preference where the rules say it belongs; returns what happened."""
     speaker = _uuid(speaker_id)
     try:
@@ -116,7 +116,9 @@ def record(thread_id: str, speaker_id: str, kind: str, field: str, values: list,
             shown = value if isinstance(value, list) else [str(value)]
 
             if about:                                              # someone else: this plan only
-                plan = ensure_plan(s, thread_id, speaker_id)
+                plan = ensure_plan(s, thread_id, speaker_id, None, plan_id)
+                if plan is not None and on_plan:
+                    on_plan(str(plan.id))
                 part = _find_participant(s, plan, about) if plan else None
                 if part is None:
                     return {"saved": False, "reason": "not_in_plan",
@@ -137,12 +139,16 @@ def record(thread_id: str, speaker_id: str, kind: str, field: str, values: list,
                 apply_to_profile(s, speaker, field, value, "chat")
                 where, message = "profile", f"Saved to your profile: {field.replace('_', ' ')} — {', '.join(shown)}."
             elif kind == "one_off":
-                plan = ensure_plan(s, thread_id, speaker_id)
+                plan = ensure_plan(s, thread_id, speaker_id, None, plan_id)
+                if plan is not None and on_plan:
+                    on_plan(str(plan.id))
                 part = s.scalar(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id == speaker))
                 _set_plan_prefs(part, field, value, "self")
                 where, message = "this_plan_only", f"Noted for this plan only: {field.replace('_', ' ')} — {', '.join(shown)}."
             else:
-                plan = ensure_plan(s, thread_id, speaker_id)
+                plan = ensure_plan(s, thread_id, speaker_id, None, plan_id)
+                if plan is not None and on_plan:
+                    on_plan(str(plan.id))
                 s.add(MemorySuggestion(user_id=speaker, plan_id=plan.id if plan else None, field=field,
                                        value=", ".join(shown), quote=(quote or ", ".join(shown))[:500]))
                 where, message = "suggestion", "I'll offer to save that to your profile — it's your call."
@@ -153,10 +159,10 @@ def record(thread_id: str, speaker_id: str, kind: str, field: str, values: list,
         return {"saved": False, "reason": "invalid", "message": str(exc)}
 
 
-def plan_overrides(session, thread_id: str) -> dict[str, dict]:
+def plan_overrides(session, thread_id: str, plan_id: str | None = None) -> dict[str, dict]:
     """This plan's per-person preference overrides, keyed by user id, in resolution.py's key names."""
     from app.persistence.plans import current_plan
-    plan = current_plan(session, thread_id)
+    plan = current_plan(session, thread_id, plan_id)
     if plan is None:
         return {}
     out = {}

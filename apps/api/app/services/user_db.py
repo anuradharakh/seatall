@@ -90,7 +90,7 @@ def _is_seatall_name(name: str) -> bool:
     )
 
 
-def store_guest_prefs(group_id: str, guests: list, user_id: str | None = None) -> None:
+def store_guest_prefs(group_id: str, guests: list, user_id: str | None = None, plan_id: str | None = None, on_plan=None) -> None:
     """Persist preferences the user stated in chat for off-SeatAll people (on the chat's plan).
 
     Merges into any existing record for that name (new dietary/cuisines accumulate).
@@ -115,14 +115,14 @@ def store_guest_prefs(group_id: str, guests: list, user_id: str | None = None) -
         elif _is_seatall_name(name):
             continue
         keep.append(g)
-    chat_guests.save(group_id, user_id or "", keep)
+    chat_guests.save(group_id, user_id or "", keep, plan_id, on_plan)
 
 
-def get_guest_records(group_id: str, names: list[str] | None = None) -> list[dict]:
+def get_guest_records(group_id: str, names: list[str] | None = None, plan_id: str | None = None) -> list[dict]:
     """Stored people for this chat's plan. If names is given, only those whose name matches
     (case-insensitive)."""
     from app.memory import chat_guests
-    return chat_guests.records(group_id, names)
+    return chat_guests.records(group_id, names, plan_id)
 
 
 def get_recent_contacts(user_id: str, limit: int = 8) -> list[dict]:

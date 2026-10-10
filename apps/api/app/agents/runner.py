@@ -5,17 +5,21 @@
 # and the venue cards are pulled from the search/rank tool outputs.
 
 import json
+import logging
 import os
 
 from langgraph.errors import GraphRecursionError
 
 from app.agents.orchestrator import agent
+from app.persistence import plans as plan_store
 from app.data.directory import USERS
 from app.persistence.messages import save_message
 from app.services.resolution import group_for_chat
 
 
 # Bounded cost: a turn may call at most this many tools (each costs ~2 graph steps).
+log = logging.getLogger(__name__)
+
 MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "8"))
 GAVE_UP = "That took more steps than I'm allowed in one go — tell me what to focus on and I'll continue."
 
@@ -99,11 +103,28 @@ def _places_from_tool(name: str, result: dict) -> list | None:
     return None
 
 
+def _messages(thread_key: str) -> list:
+    return agent.get_state({"configurable": {"thread_id": thread_key}}).values.get("messages", []) or []
+
+
+def _carry_over(start_key: str, end_key: str, already: int) -> None:
+    """A run can start in one memory and end on another plan (it created a plan, or switched to one).
+    The next message will be handled in the memory of the plan it ended on, so the turn that led there
+    (the question just asked, the options just shown) is copied into it. Otherwise "yes, do it" would
+    arrive in a memory that never saw the question."""
+    try:
+        turn = _messages(start_key)[already:]
+        if turn:
+            agent.update_state({"configurable": {"thread_id": end_key}}, {"messages": turn}, as_node="agent")
+    except Exception:
+        log.exception("could not carry this turn over to the plan's memory (%s -> %s)", start_key, end_key)
+
+
 def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None,
-                     shared: bool = False, persist: bool = True):
+                     shared: bool = False, persist: bool = True, plan_id: str | None = None):
     """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
     final ('result', {...}) with the reply and venues. The checkpointer persists
-    conversation state by thread_id — no manual history handling needed.
+    conversation state by thread_id (the plan's id once there is a plan) — no manual history handling.
 
     `user_timezone` is where the sender's device is right now. Injected like the
     ids so day words resolve on the user's calendar while clock times stay on the
@@ -112,11 +133,19 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     `shared` marks a group/plan thread (messages get the sender's name). `persist=False`
     leaves saving the messages to the caller (the conversation API already saved the
     user's message and saves the reply itself)."""
+    # The server decides which plan this message is about (the model never does). The agent's memory is
+    # that plan's own thread, so a new plan starts clean; until the chat has a plan it is the chat's.
+    plan = plan_id or plan_store.run_default_plan_id(group_id, user_id)
+    start_key = plan or group_id
+    already = len(_messages(start_key))   # where this turn begins in the starting memory
+    run = {"plan_id": plan}               # shared by every tool call of this run; tools that create or switch plans update it
     config = {"configurable": {
-        "thread_id": group_id,       # per-conversation session id (per-chat isolation)
+        "thread_id": start_key,           # the agent's memory
+        "chat_id": group_id,              # the chat the message belongs to (plans and chat messages are keyed by it)
         "group_id": group_id,
         "user_id": user_id,
         "user_timezone": user_timezone,
+        "run": run,
     }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
 
     places: list = []
@@ -159,16 +188,21 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                         if text.strip():
                             reply = text
 
+    end_key = run.get("plan_id") or group_id
+    if end_key != start_key:
+        _carry_over(start_key, end_key, already)
+
     if not reply.strip():
         # The model can end a turn with no words after a tool call (e.g. saving a preference).
         reply = last_tool_message or "Got it."
     if reply and persist:
-        save_message(group_id, user_id, reply, sender_type="agent")
+        save_message(group_id, user_id, reply, sender_type="agent", plan_id=run.get("plan_id"))
 
     yield "result", {
         "type": "result",
         "reply": reply,
         "places": places,
+        "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
     }
 
 

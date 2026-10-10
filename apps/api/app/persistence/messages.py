@@ -112,3 +112,21 @@ def recent_history(conversation_id: uuid.UUID, limit: int = 20) -> list[dict]:
     except Exception:
         log.exception("could not read chat history (conversation=%s)", conversation_id)
         return []
+
+
+def last_agent_plan(chat_id: str, user_id: str) -> str | None:
+    """The plan the last agent run in this chat ended on (recorded on its reply), if any.
+
+    Only the agent's own replies count, so other members' activity (votes, RSVPs) can't move the focus."""
+    try:
+        with session_scope() as s:
+            conv_id = resolve_conversation(s, chat_id, user_id)
+            if conv_id is None:
+                return None
+            plan_id = s.scalar(select(Message.plan_id).where(
+                Message.conversation_id == conv_id, Message.sender_type == "agent", Message.plan_id.is_not(None))
+                .order_by(Message.id.desc()).limit(1))
+            return str(plan_id) if plan_id else None
+    except Exception:
+        log.exception("could not read the chat's plan focus (chat=%s)", chat_id)
+        return None

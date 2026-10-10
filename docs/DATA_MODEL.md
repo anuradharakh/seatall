@@ -240,7 +240,7 @@ Allowing several admins later = drop the partial unique index.
 |---|---|---|---|---|---|---|
 | `id` | uuid | Yes | `gen_random_uuid()` | PK | Also the LangGraph `thread_id` | PL-01 |
 | `organizer_id` | uuid | Yes | | FK → `users` | **Only the organizer books.** Can be handed to an accepted participant | PL-04 |
-| `thread_id` | text | No | | Index `(thread_id, status)` | The chat (LangGraph thread) the plan was made in; how a chat finds its current plan after a restart. Added in migration `0003` (S7b, decision 2026-10-09: the thread stays the client's conversation id, the plan remembers it) | AG-01 |
+| `thread_id` | text | No | | Index `(thread_id, status)` | The chat the plan was made in; how a chat finds its plans after a restart and which chat's messages and cards a plan's news goes to. Added in migration `0003` (S7b). The agent's memory key is `plans.id`, not this column (decision 2026-10-10, plan-scoped memory); this stays the chat's id | AG-01 |
 | `group_id` | uuid | No | | FK → `groups` | Null for ad-hoc plans ("dinner with Sarah and Mike") | |
 | `title` | text | No | | | "Friday Dinner"; auto-named | PL-02 |
 | `status` | text | Yes | `'draft'` | IN (`draft`, `planning`, `ready_to_book`, `booked`, `completed`, `cancelled`) | Drives the UI; agent steps live in the checkpoint | PL-03, PL-27 |

@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.db.models import Booking, PlanOption, User
+from app.db.models import Booking, Plan, PlanOption, User
 from app.db.session import session_scope
 from app.persistence.messages import _uuid, save_message
 from app.persistence import plan_chat
@@ -59,8 +59,8 @@ def normalize_phone(raw: str | None) -> str | None:
     return candidate if E164.match(candidate) else None
 
 
-def _plan_and_option(session, thread_id: str, option_id: str):
-    plan = current_plan(session, thread_id)
+def _plan_and_option(session, thread_id: str, option_id: str, plan_id: str | None = None):
+    plan = current_plan(session, thread_id, plan_id)
     if plan is None:
         return None, None, _fail("no_plan", "There is no plan in this chat yet — rank some venues first.")
     oid = _uuid(option_id)
@@ -95,11 +95,11 @@ def _open_slots(place: dict, date: str, party_size: int):
 
 
 def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: str | None,
-                party_size: int | None) -> dict:
+                party_size: int | None, plan_id: str | None = None) -> dict:
     """Does this option have a table? status: available | slot_full | party_over_max |
     closed | needs_time | timeout | error (with `alternatives` / `max_party` where useful)."""
     with session_scope() as s:
-        plan, option, err = _plan_and_option(s, thread_id, option_id)
+        plan, option, err = _plan_and_option(s, thread_id, option_id, plan_id)
         if err:
             return {"status": "error", "message": err["message"]}
         place = {**option.snapshot, "place_id": option.external_id, "name": option.name}
@@ -148,11 +148,11 @@ def _booking_summary(venue_name: str, local_time: str, date: str, party_size: in
 
 def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of_day: str | None,
          party_size: int | None, confirmed: bool, accept_cancellation_policy: bool,
-         phone: str | None, venue_tz: str) -> dict:
+         phone: str | None, venue_tz: str, plan_id: str | None = None) -> dict:
     """Hold, confirm and record a reservation for one plan option (organizer only)."""
     caller = _uuid(user_id)
     with session_scope() as s:
-        plan, option, err = _plan_and_option(s, thread_id, option_id)
+        plan, option, err = _plan_and_option(s, thread_id, option_id, plan_id)
         if err:
             return err
         user = s.get(User, caller) if caller else None
@@ -165,7 +165,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
         attempt = s.scalar(select(func.count()).select_from(Booking).where(
             Booking.plan_id == plan.id, Booking.option_id == option.id))
         place = {**option.snapshot, "place_id": option.external_id, "name": option.name}
-        plan_id, opt_id = plan.id, option.id
+        plan_pk, opt_id = plan.id, option.id
         party_size = party_size or plan.party_size
         guest = {"name": user.full_name or user.display_name, "email": user.email}
         phone_e164 = normalize_phone(phone) or user.phone_e164
@@ -198,7 +198,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                          "again with accept_cancellation_policy=true only if they agree.",
                          cancellation_policy=policy)
 
-        key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"seatall:{plan_id}:{opt_id}:{slot['slot_id']}:{attempt}"))
+        key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"seatall:{plan_pk}:{opt_id}:{slot['slot_id']}:{attempt}"))
         hold = provider.create_hold(slot["slot_id"], user_id, party_size, f"{key}:hold")
         try:
             res = provider.confirm_reservation(
@@ -219,7 +219,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
     try:
         with session_scope() as s:
             s.add(Booking(
-                plan_id=plan_id, option_id=opt_id, booked_by=caller, provider="mock", status="confirmed",
+                plan_id=plan_pk, option_id=opt_id, booked_by=caller, provider="mock", status="confirmed",
                 start_at=starts, party_size=party_size, booking_phone_e164=phone_e164,
                 hold_expires_at=datetime.fromisoformat(hold["expires_at"].replace("Z", "+00:00")),
                 confirmation_number=res["confirmation_code"], deposit_required=False,
@@ -228,7 +228,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                 provider_venue_id=venue["venue_id"], provider_hold_id=hold["hold_id"],
                 external_ref=res["reservation_id"], idempotency_key=key,
             ))
-            plan = current_plan(s, thread_id)
+            plan = s.get(Plan, plan_pk)
             plan.status, plan.selected_option_id, plan.version = "booked", opt_id, plan.version + 1
             plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
             plan.party_size, plan.timezone = party_size, venue["timezone"]
@@ -240,7 +240,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
     except IntegrityError:
         return _fail("already_booked", "This venue is already booked for this plan.")
     if thread_id:
-        save_message(thread_id, user_id, line, sender_type="system", plan_id=str(plan_id))
+        save_message(thread_id, user_id, line, sender_type="system", plan_id=str(plan_pk))
 
     local = starts.astimezone(ZoneInfo(venue["timezone"])).strftime("%H:%M")
     return _booking_summary(venue["name"], local, date, party_size, res["confirmation_code"],
