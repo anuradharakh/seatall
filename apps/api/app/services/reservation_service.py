@@ -39,7 +39,7 @@ def _to_clock(time_of_day):
 
     # Named part of day.
     for key, clock in _PART_OF_DAY.items():
-        if key in s:
+        if re.search(rf"\b{key}\b", s):      # whole words: "afternoon" must not match "noon"
             return clock
 
     # 12h clock like "7pm" or "7:30 pm".

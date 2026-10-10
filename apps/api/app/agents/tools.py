@@ -454,12 +454,21 @@ def _plan_id_or_none(config, chat_id: str):
     return plan_store.current_plan_id(chat_id, current_plan_ref(config))
 
 
-def _when(date: str, time_of_day: str, venue_tz: str) -> str:
-    """'2026-10-18' + '1pm' as an ISO datetime at the venue's clock."""
+def _when(date: str | None, time_of_day: str | None, venue_tz: str, plan_id: str | None = None) -> str:
+    """'2026-10-18' + '1pm' (or a named time like 'lunch' or 'afternoon') as an ISO datetime at the venue's clock.
+
+    With no date, the plan's own day is used: "can we do lunch instead?" means the same day."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
+    from app.db.models import Plan
+    from app.persistence.messages import _uuid
     from app.services.reservation_service import _to_clock
     clock_time = _to_clock(time_of_day)
+    if not date and plan_id:
+        with session_scope() as s:
+            plan = s.get(Plan, _uuid(plan_id))
+            if plan is not None and plan.start_at is not None:
+                date = plan.start_at.astimezone(ZoneInfo(plan.timezone or venue_tz)).date().isoformat()
     if not date or not clock_time:
         raise PlanActionError("invalid", "I need the date (YYYY-MM-DD) and the time")
     return datetime.fromisoformat(f"{date}T{clock_time}").replace(tzinfo=ZoneInfo(venue_tz)).isoformat()
@@ -477,7 +486,10 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
                    option_id: Optional[str] = None, note: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Record that the speaker would like something changed, WITHOUT declining. Use it for
     "I can't make it, can we do Sunday morning?" or "can we go somewhere else?".
-      - kind "time": give `date` (YYYY-MM-DD) and `time_of_day`.
+      - kind "time": give `time_of_day` exactly as the person said it ("lunch", "afternoon", "11am", "7:30pm"; the
+        server turns a named time into a clock time) and `date` (YYYY-MM-DD) only if they named a different day;
+        without a date it is the plan's own day. Never ask the person for an exact clock time when they gave a
+        named one: record the suggestion and let the organizer decide.
       - kind "venue": give the `option_id` of one of this plan's options.
       - kind "other": give a `note`.
     The organizer decides; nothing changes until they accept. Tell the speaker that.
@@ -488,7 +500,7 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     return _guarded(lambda: plan_suggestions.create(
-        plan_id, user_id, kind, _when(date, time_of_day, venue_tz) if kind == "time" else None, option_id, note))
+        plan_id, user_id, kind, _when(date, time_of_day, venue_tz, plan_id) if kind == "time" else None, option_id, note))
 
 
 @tool
@@ -588,8 +600,11 @@ def _not_organizer(plan_id: str, user_id: str) -> dict | None:
 
 
 @tool
-def reschedule_plan(date: str, time_of_day: str, confirmed: bool = False, config: RunnableConfig = None) -> dict:
+def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to confirm again.
+
+    `time_of_day` can be a named time ("lunch", "afternoon", "evening") or a clock time; `date` is only needed
+    for a different day (it is the plan's own day otherwise).
 
     Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
     organizer and wait for their own "yes" in their next message, then call again with the same
@@ -605,7 +620,7 @@ def reschedule_plan(date: str, time_of_day: str, confirmed: bool = False, config
     if refused:
         return refused
     try:
-        when = _when(date, time_of_day, venue_tz)
+        when = _when(date, time_of_day, venue_tz, plan_id)
     except PlanActionError as exc:
         return {"done": False, "message": exc.message}
     moment = plan_edits.parse_when(when, venue_tz)
