@@ -201,7 +201,7 @@ Promotion path and step-by-step approval: [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md)
 
 | # | Decision | Alternatives | Why |
 |---|---|---|---|
-| 1 | ReAct agent default, legacy pipeline behind a flag | Stage-gated graph; fixed pipeline only | Team decision; flexibility with rules enforced in tools |
+| 1 | ReAct agent default, fallback pipeline behind a flag (same Postgres memory since S16a) | Stage-gated graph; fixed pipeline only | Team decision; flexibility with rules enforced in tools |
 | 2 | Postgres only, LISTEN/NOTIFY + SSE for live chat | Firestore; WebSockets + Redis | One database to run and secure; fits one university GCP project |
 | 3 | One `conversations` table for 1:1, plan threads and group chats | Thread id on plans only | Covers all chat types without schema changes |
 | 4 | Advisory voting: most-voted option gets the organizer's Book button; no deadline or automatic threshold | No voting (v9); automatic majority threshold | Team decision 2026-10-08 (TEST_001) |
@@ -211,3 +211,4 @@ Promotion path and step-by-step approval: [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md)
 | 8 | Own login (cookie sessions, Google sign-in) | Firebase Auth | No Firebase dependency |
 | 9 | `friends` table, one-sided adds, no request flow; admin creates groups | Mutual friend requests (`friendships`) | v9 GR-15; simplest flow, matches Figma; adding only enables invites, which can be declined |
 | 10 | Contacts: @handle / email search first, Google Contacts import later (proposed) | Phone contact picker | Browsers can't read phone contacts except Chrome on Android; only matches with existing users are stored |
+| 11 | The demo booking provider (`apps/fake_booking`) moves to the same Cloud SQL **instance** later, in its own schema with its own database role, never sharing tables with the app | Separate instance; same schema as the app; staying in memory | It stands in for an outside system (OpenTable/Resy), so it must stay behind HTTP and must not read or write app tables (the boundary is what is being tested). Sharing the instance costs nothing extra and survives restarts and several instances (today a restart wipes its bookings). Decided 2026-10-10; not built yet |

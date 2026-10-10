@@ -243,6 +243,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Backup: `gcloud sql backups create --instance=seatall-db`
 - [ ] Through the proxy: `alembic upgrade head` → LangGraph `setup()` → `python scripts/seed.py`
 - [ ] Run the app on your laptop against Cloud SQL; re-run TEST_001 and scenarios A, B, C
+- [ ] (later, decided 2026-10-10) Give the demo booking provider durable state: the same Cloud SQL instance, its own schema and database role (no shared tables with the app), replacing its in-memory DataFrames; it stays a separate HTTP service. Not needed for acceptance
 
 ### S12 — Login
 
