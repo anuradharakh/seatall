@@ -115,4 +115,12 @@ export type PlanView = {
   votes: VoteSummary;
   my_vote: string | null;
   book_option_ids: string[];
+  timezone?: string;
+  start_at?: string | null;
+  options?: { id: string; name: string }[];
+  bookings?: {
+    id: string; option_id: string; status: string; start_at: string; party_size: number;
+    confirmation_number: string | null; cancelled_reason?: string | null;
+    cancellation_policy?: { fee_cents: number; free_cancellation_hours: number } | null;
+  }[];
 };

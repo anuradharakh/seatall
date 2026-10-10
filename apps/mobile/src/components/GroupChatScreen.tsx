@@ -7,6 +7,7 @@ import { castVote, getMessages, getPlan, postMessage } from "../services/chatApi
 import { subscribe } from "../services/liveStream";
 import { ConvMessage, MyGroup, OptionVenue, PlanView, User, VoteSummary } from "../types";
 import Chip from "./Chip";
+import { BookPanel, BookingBanner } from "./BookPanel";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { ArrowRightIcon, ChevronLeftIcon, PinIcon, SparkleIcon, StarIcon, CheckIcon } from "./Icons";
 
@@ -79,7 +80,7 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
   // How many vote cards exist per plan: when it changes, cards refetch the plan (counts, my vote, Book).
   const voteTicks = useMemo(() => {
     const t: Record<string, number> = {};
-    messages.forEach((m) => { if (m.card_type === "vote" && m.plan_id) t[m.plan_id] = (t[m.plan_id] || 0) + 1; });
+    messages.forEach((m) => { if ((m.card_type === "vote" || m.sender_type === "system") && m.plan_id) t[m.plan_id] = (t[m.plan_id] || 0) + 1; });
     return t;
   }, [messages]);
 
@@ -189,7 +190,9 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
 }) {
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
   const planId = card.plan_id;
+  const refresh = useCallback(() => { if (planId) getPlan(me.user_id, planId).then(setPlan).catch(() => {}); }, [planId, me.user_id]);
 
   useEffect(() => {
     if (!planId) return;
@@ -207,9 +210,23 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   };
 
   const closed = !!plan && !["draft", "planning", "ready_to_book"].includes(plan.status);
+  const active = plan?.bookings?.find((b) => b.status === "confirmed");
+  const activeName = plan?.options?.find((o) => o.id === active?.option_id)?.name ?? "Your table";
+  const activeWhen = active ? new Date(active.start_at).toLocaleString([], {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: plan?.timezone,
+  }) + ` · party of ${active.party_size}` : "";
   const votes = (id?: string) => plan?.votes.options.find((o) => o.option_id === id)?.votes ?? 0;
 
   return (
+    <View>
+    {!!active && !!planId && (
+      <BookingBanner userId={me.user_id} planId={planId} venueName={activeName} when={activeWhen}
+        code={active.confirmation_number} isOrganizer={plan?.organizer_id === me.user_id} onChanged={refresh} />
+    )}
+    {!!booking && !!planId && (
+      <BookPanel key={booking.optionId} userId={me.user_id} planId={planId} optionId={booking.optionId} venueName={booking.name}
+        onClose={() => setBooking(null)} onDone={refresh} />
+    )}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.carousel} contentContainerStyle={{ gap: 10, paddingHorizontal: 4 }}>
       {card.venues.slice(0, 5).map((v, i) => {
         const leading = !!v.option_id && !!plan?.votes.leading_option_ids.includes(v.option_id);
@@ -245,7 +262,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
                   </Pressable>
                   <Text style={styles.count}>{votes(v.option_id)} {votes(v.option_id) === 1 ? "vote" : "votes"}</Text>
                   {canBook && !closed && (
-                    <Pressable style={styles.bookBtn} onPress={() => onSendNow(`@SeatAll let's book ${v.name}`)}>
+                    <Pressable style={styles.bookBtn} onPress={() => setBooking({ optionId: v.option_id!, name: v.name })}>
                       <Text style={styles.bookText}>Book</Text>
                     </Pressable>
                   )}
@@ -256,6 +273,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         );
       })}
     </ScrollView>
+    </View>
   );
 }
 

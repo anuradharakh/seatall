@@ -35,6 +35,19 @@ export const postMessage = (u: string, conversationId: string, text: string) =>
     post({ text, client_msg_id: uuid(), user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
 
 export const getPlan = (u: string, planId: string) => call<PlanView>(`/api/plans/${planId}`, u);
+export type BookResult = {
+  booked: boolean; reason?: string; message?: string; missing?: string[]; alternatives?: string[];
+  confirmation?: { summary: string }; confirmation_code?: string; venue_name?: string;
+  cancellation_policy?: { fee_cents: number; free_cancellation_hours: number } | null;
+};
+export type BookOverrides = { date?: string; time?: string; party_size?: number; phone?: string };
+// The organizer's Book button: without `confirm` it only says what would be booked.
+export const bookPlan = (u: string, planId: string, optionId: string, confirm: boolean, o: BookOverrides = {}) =>
+  call<BookResult>(`/api/plans/${planId}/book`, u, post({ option_id: optionId, confirm, ...o }));
+export type CancelResult = { cancelled?: boolean; needs_confirmation?: boolean; message: string; fee_cents?: number; reason?: string };
+export const cancelBooking = (u: string, planId: string, confirm: boolean) =>
+  call<CancelResult>(`/api/plans/${planId}/cancel`, u, { method: "POST" }, { confirm: String(confirm) });
+
 export const castVote = (u: string, planId: string, optionId: string) =>
   call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
 

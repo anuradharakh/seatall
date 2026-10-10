@@ -43,6 +43,15 @@ class CancelPlan(BaseModel):
     expected_version: int | None = None
 
 
+class BookRequest(BaseModel):
+    option_id: str
+    date: str | None = None           # YYYY-MM-DD; defaults to the plan's day
+    time: str | None = None           # "18:30" or "6:30pm"; defaults to the plan's time
+    party_size: int | None = None     # defaults to the plan's party size
+    phone: str | None = None          # defaults to the organizer's profile phone
+    confirm: bool = False             # false: only preview what would be booked
+
+
 class Slot(BaseModel):
     start_at: str
     end_at: str
@@ -123,6 +132,42 @@ def post_hand_off(plan_id: str, body: HandOff, user_id: str):
 @router.post("/{plan_id}/cancel-plan")
 def post_cancel_plan(plan_id: str, body: CancelPlan, user_id: str):
     return _act(plan_edits.cancel_plan, plan_id, user_id, body.with_booking, body.expected_version)
+
+
+@router.post("/{plan_id}/book")
+def book_plan(plan_id: str, body: BookRequest, user_id: str):
+    """Book a venue for the plan (organizer only), the way the Book button does it.
+
+    Without `confirm` nothing is booked: the answer says exactly what would be (venue, day, time, party and
+    any cancellation fee) as `needs_confirmation`, or why it cannot be booked (`missing`, or `alternatives`
+    when the time is full). With `confirm: true` the person has seen that summary and clicked, which is
+    their own confirmation (the chat's "say yes" gate is for the agent, not for a button)."""
+    from zoneinfo import ZoneInfo
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.persistence.messages import _uuid
+    from app.services import booking_flow
+
+    pid = _uuid(plan_id)
+    with session_scope() as s:
+        plan = s.get(Plan, pid) if pid else None
+        if plan is None:
+            raise HTTPException(status_code=404, detail="Plan not found")
+        thread, tz, start, party = plan.thread_id or "", plan.timezone, plan.start_at, plan.party_size
+    local = start.astimezone(ZoneInfo(tz)) if start else None
+    date = body.date or (local.date().isoformat() if local else None)
+    time = body.time or (local.strftime("%H:%M") if local else None)
+
+    def preview(plan_pk, summary, params):      # report instead of booking
+        return {"needs_confirmation": True, "confirmation": {"summary": summary, "params": params}}
+
+    result = booking_flow.book(thread, user_id, body.option_id, date, time, body.party_size or party, body.confirm,
+                               body.confirm, body.phone, tz, plan_id, gate=(lambda *_: None) if body.confirm else preview)
+    if result.get("reason") == "not_organizer":
+        raise HTTPException(status_code=403, detail=result["message"])
+    if result.get("reason") in ("no_plan", "unknown_option"):
+        raise HTTPException(status_code=404, detail=result["message"])
+    return result
 
 
 @router.put("/{plan_id}/availability")
