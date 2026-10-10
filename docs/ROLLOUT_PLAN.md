@@ -243,7 +243,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Backup: `gcloud sql backups create --instance=seatall-db`
 - [ ] Through the proxy: `alembic upgrade head` → LangGraph `setup()` → `python scripts/seed.py`
 - [ ] Run the app on your laptop against Cloud SQL; re-run TEST_001 and scenarios A, B, C
-- [ ] (later, decided 2026-10-10) Give the demo booking provider durable state: the same Cloud SQL instance, its own schema and database role (no shared tables with the app), replacing its in-memory DataFrames; it stays a separate HTTP service. Not needed for acceptance
+- [ ] (decided 2026-10-10) The demo booking provider gets durable state: see **Booking service (BK1–BK8)** below
 
 ### S12 — Login
 
@@ -318,6 +318,19 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] LangSmith tracing with `plan_id`, `conversation_id`; structured JSON logs; Cloud Monitoring alerts on 5xx and DB connection errors
 
 ---
+
+### Booking service (BK1–BK8) — durable demo provider on the shared database
+
+Detailed plan: [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md). Design: [`BOOKING_SERVICE_DATA_MODEL.md`](./BOOKING_SERVICE_DATA_MODEL.md) (approved 2026-10-10, decisions D1–D7 taken). The API contract does not change, so the SeatAll backend keeps working throughout.
+
+- [ ] **BK1** Schema `booking`, role `booking_app`, Alembic migrations, permission tests
+- [ ] **BK2** SQL store replaces the pandas one; Alberto's 35 tests ported plus invariant and concurrency tests
+- [ ] **BK3** Wiring: `BOOKING_DATABASE_URL`, readiness check, `make booking`
+- [ ] **BK4** Hardening: service credential, debug endpoints off in prod, CORS, expiry sweep
+- [ ] **BK5** SeatAll side: new `bookings` columns (migration 0005), reconciliation, venue-cancel demo endpoint and agent replan
+- [ ] **BK6** Acceptance: end-to-end scenarios (incl. restart then cancel), QA scenarios re-run and logged
+- [ ] **BK7** Deploy both services on Cloud Run with Cloud SQL (**needs your GCP approval**; folds into S13)
+- [ ] **BK8** Demo readiness: one-command reset, rehearsal, runbook
 
 ## 7. Risks
 
