@@ -47,10 +47,10 @@ BK1 schema ──► BK2 SQL store ──► BK3 wiring ──┬─► BK4 hard
 
 ### BK1 — Schema, role and migrations
 
-- [ ] Alembic inside `apps/fake_booking` with its version table in schema `booking`
-- [ ] Migration `0001` creates the eight tables from the data model (`venues`, `slot_templates`, `slots`, `holds`, `reservations`, `charges`, `idempotency_records`, `reservation_events`) with every constraint and index
-- [ ] A local setup script creates role `booking_app` and schema `booking` (and grants nothing on `public`); `make migrate` runs it, then both services' migrations
-- [ ] Tests on `seatall_test`: upgrade and downgrade are clean; each `CHECK`, unique and foreign key rejects bad data; **`seatall_app` cannot read `booking` and `booking_app` cannot read `public`**
+- [x] Alembic inside `apps/fake_booking` with its version table in schema `booking`
+- [x] Migration `0001` creates the eight tables from the data model (`venues`, `slot_templates`, `slots`, `holds`, `reservations`, `charges`, `idempotency_records`, `reservation_events`) with every constraint and index
+- [x] A local setup script creates role `booking_app` and schema `booking` (and grants nothing on `public`); `make migrate` runs it, then both services' migrations
+- [x] Tests on `seatall_test`: upgrade and downgrade are clean; each `CHECK`, unique and foreign key rejects bad data; **`seatall_app` cannot read `booking` and `booking_app` cannot read `public`**
 
 **Done when:** `make migrate` builds both schemas; the permission test proves the boundary.
 
