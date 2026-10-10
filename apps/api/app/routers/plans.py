@@ -3,7 +3,8 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.persistence import votes
+from app.persistence import rsvp, votes
+from app.persistence.plan_chat import HTTP_STATUS, PlanActionError
 from app.persistence.votes import VoteError
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
@@ -14,12 +15,24 @@ class NewVote(BaseModel):
     option_id: str
 
 
+class NewRsvp(BaseModel):
+    status: str   # pending | accepted | declined
+
+
 @router.post("/{plan_id}/votes")
 def post_vote(plan_id: str, body: NewVote, user_id: str):
     try:
         return votes.cast_vote(plan_id, user_id, body.option_id)
     except VoteError as exc:
         raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.post("/{plan_id}/rsvp")
+def post_rsvp(plan_id: str, body: NewRsvp, user_id: str):
+    try:
+        return rsvp.set_rsvp(plan_id, user_id, body.status)
+    except PlanActionError as exc:
+        raise HTTPException(status_code=HTTP_STATUS[exc.kind], detail=exc.message)
 
 
 @router.post("/{plan_id}/complete")

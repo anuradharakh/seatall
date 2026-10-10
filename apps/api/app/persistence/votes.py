@@ -10,9 +10,9 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.chat.service import ensure_plan_conversation
 from app.db.models import Conversation, Plan, PlanOption, PlanParticipant, PlanVote, User
 from app.db.session import session_scope
+from app.persistence import plan_chat
 from app.persistence.messages import _uuid, save_message
 from app.persistence.plans import OPEN
 
@@ -61,18 +61,6 @@ def _headline(card: dict) -> str:
     return ("Everyone has voted. " if card["all_voted"] else f"{card['voted']} of {card['eligible']} voted. ") + lead
 
 
-def _vote_conversation(session, plan: Plan) -> uuid.UUID | None:
-    """Where a vote card is posted: the group chat the plan was made in (that is where its
-    participants are reading), otherwise the plan's own thread (made once it has 2+ people)."""
-    origin = _uuid(plan.thread_id)
-    chat = session.get(Conversation, origin) if origin else None
-    if chat is not None and chat.kind == "group":
-        return chat.id
-    ensure_plan_conversation(session, plan.id)
-    session.flush()
-    return session.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
-
-
 def cast_vote(plan_id: str, user_id: str, option_id: str) -> dict:
     """Record or change this participant's vote; posts a live vote card when counts change."""
     pid, uid, oid = _uuid(plan_id), _uuid(user_id), _uuid(option_id)
@@ -94,7 +82,7 @@ def cast_vote(plan_id: str, user_id: str, option_id: str) -> dict:
                       .on_conflict_do_update(index_elements=["plan_id", "participant_id"],
                                              set_={"option_id": option.id, "updated_at": func.now()}))
         card = summary(s, plan)
-        conv = _vote_conversation(s, plan)
+        conv = plan_chat.conversation_id(s, plan)
         voter = s.get(User, uid).display_name
         changed = before != str(option.id)
     if changed and conv:
