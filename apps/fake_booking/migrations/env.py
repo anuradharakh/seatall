@@ -1,0 +1,35 @@
+"""Alembic environment for the booking service: schema `booking`, own version table."""
+
+import os
+from logging.config import fileConfig
+
+from alembic import context
+from sqlalchemy import create_engine, pool, text
+
+from app.config import SCHEMA, get_url
+
+config = context.config
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+
+
+def _url() -> str:
+    # Tests point Alembic at another database with ALEMBIC_BOOKING_URL.
+    return os.getenv("ALEMBIC_BOOKING_URL") or get_url("BOOKING_DATABASE_URL")
+
+
+def run_migrations_online() -> None:
+    engine = create_engine(_url(), poolclass=pool.NullPool)
+    with engine.connect() as connection:
+        connection.execute(text(f"SET search_path TO {SCHEMA}"))
+        connection.commit()
+        context.configure(
+            connection=connection,
+            target_metadata=None,
+            version_table_schema=SCHEMA,
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+
+
+run_migrations_online()
