@@ -16,6 +16,7 @@ unchanged. Rules that keep the data correct, whatever happens concurrently:
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -71,7 +72,7 @@ RESERVATION_SQL = """
     SELECT r.reservation_id, r.confirmation_code, r.hold_id, r.slot_id, s.venue_id, v.name AS venue_name,
            r.user_ref AS user_id, r.guest_name, r.guest_email, r.guest_phone, r.party_size,
            s.starts_at, s.ends_at, s.seating_type, r.special_requests, r.status, r.created_at,
-           r.cancelled_at, r.cancellation_fee_cents, r.free_cancellation_hours, r.free_cancellation_until,
+           r.cancelled_at, r.cancelled_by, r.cancellation_fee_cents, r.free_cancellation_hours, r.free_cancellation_until,
            COALESCE((SELECT SUM(c.amount_cents) FROM booking.charges c
                      WHERE c.reservation_id = r.reservation_id AND c.status = 'recorded'), 0)
                AS cancellation_fee_charged_cents
@@ -612,6 +613,7 @@ class BookingStore:
             "status": record["status"],
             "created_at": record["created_at"],
             "cancelled_at": record.get("cancelled_at"),
+            "cancelled_by": record.get("cancelled_by"),
             "cancellation_policy": BookingStore._policy(record),
             "free_cancellation_until": record.get("free_cancellation_until"),
             "cancellation_fee_charged_cents": int(record.get("cancellation_fee_charged_cents") or 0),
@@ -633,11 +635,12 @@ class BookingStore:
                 {"u": user_id or None, "st": status or None}).mappings().all()
             return [self._reservation_public(dict(r)) for r in rows]
 
-    def cancel_reservation(self, reservation_id: str, cancelled_by: str = "guest") -> dict:
+    def cancel_reservation(self, reservation_id: str, cancelled_by: str = "guest",
+                           reason: str | None = None) -> dict:
         """Cancel once; a repeat returns the reservation unchanged.
 
         A late guest cancellation records the venue's fee once. A cancellation by the
-        venue never charges the guest.
+        venue never charges the guest; its optional `reason` is kept in the event.
         """
         now = self._now()
         with self._tx() as conn:
@@ -669,8 +672,21 @@ class BookingStore:
                     INSERT INTO booking.reservation_events (reservation_id, type, actor, data, created_at)
                     VALUES (:r, 'cancelled', :by, CAST(:data AS jsonb), :now)
                 """), {"r": reservation_id, "by": cancelled_by, "now": now,
-                       "data": f'{{"fee_cents": {charged}}}'})
+                       "data": json.dumps({"fee_cents": charged, **({"reason": reason} if reason else {})})})
             return self._reservation_public(self._reservation_by_id(conn, reservation_id))
+
+    def list_events(self, reservation_id: str, after: int = 0) -> list[dict]:
+        """A reservation's history, oldest first. `after` is the last event_id the caller has seen."""
+        with self._tx() as conn:
+            if not conn.execute(text("SELECT 1 FROM booking.reservations WHERE reservation_id = :r"),
+                                {"r": reservation_id}).first():
+                raise BookingError(404, "reservation_not_found", "The reservation does not exist.")
+            rows = conn.execute(text("""
+                SELECT event_id, reservation_id, type, actor, data, created_at
+                FROM booking.reservation_events
+                WHERE reservation_id = :r AND event_id > :after ORDER BY event_id
+            """), {"r": reservation_id, "after": after}).mappings().all()
+            return [dict(r) for r in rows]
 
     def state_summary(self) -> dict:
         self._expire_holds()

@@ -127,6 +127,7 @@ class ReservationResponse(StrictModel):
     status: Literal["confirmed", "cancelled"]
     created_at: datetime
     cancelled_at: datetime | None = None
+    cancelled_by: Literal["guest", "venue"] | None = None
     cancellation_policy: CancellationPolicy | None = None
     free_cancellation_until: datetime | None = None
     cancellation_fee_charged_cents: int = 0
@@ -139,3 +140,16 @@ class StateSummary(StrictModel):
     open_slots: int
     holds_by_status: dict[str, int]
     reservations_by_status: dict[str, int]
+
+
+class ReservationEvent(StrictModel):
+    event_id: int
+    reservation_id: str
+    type: Literal["confirmed", "cancelled"]
+    actor: Literal["guest", "venue", "system"]
+    data: dict | None = None
+    created_at: datetime
+
+
+class VenueCancel(StrictModel):
+    reason: str | None = Field(default=None, max_length=200)

@@ -19,9 +19,11 @@ from app.schemas import (
     HoldCreate,
     HoldResponse,
     ReservationCreate,
+    ReservationEvent,
     ReservationResponse,
     StateSummary,
     Venue,
+    VenueCancel,
 )
 from app.store import BookingStore
 
@@ -93,6 +95,11 @@ async def guard_and_log(request: Request, call_next):
     log.info("%s %s %s %.0fms id=%s", request.method, request.url.path, response.status_code,
              (time.perf_counter() - started) * 1000, request_id)
     return response
+
+
+def demo_tools_enabled() -> bool:
+    default = "true" if booking_env() == "local" else "false"
+    return os.getenv("BOOKING_DEMO_TOOLS", default).lower() in ("1", "true", "yes")
 
 
 def require_debug_tools() -> None:
@@ -248,6 +255,24 @@ def get_reservation(reservation_id: str):
 )
 def cancel_reservation(reservation_id: str):
     return store.cancel_reservation(reservation_id)
+
+
+@app.get("/v1/reservations/{reservation_id}/events", response_model=list[ReservationEvent])
+def reservation_events(reservation_id: str, after: int = 0):
+    """What happened to a reservation, oldest first. SeatAll reads this to learn why one changed."""
+    return store.list_events(reservation_id, after)
+
+
+@app.post("/v1/demo/reservations/{reservation_id}/venue-cancel", response_model=ReservationResponse)
+def venue_cancels(reservation_id: str, request: VenueCancel | None = None):
+    """Demo only: the venue cancels a reservation (the guest is never charged).
+
+    Lets a demo show SeatAll noticing a change it did not cause. Enabled by
+    BOOKING_DEMO_TOOLS (on by default when BOOKING_ENV is local).
+    """
+    if not demo_tools_enabled():
+        raise BookingError(404, "not_found", "Not found.")
+    return store.cancel_reservation(reservation_id, cancelled_by="venue", reason=request.reason if request else None)
 
 
 @app.get("/v1/debug/state", response_model=StateSummary)
