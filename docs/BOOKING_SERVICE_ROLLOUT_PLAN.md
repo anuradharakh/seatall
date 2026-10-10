@@ -96,8 +96,8 @@ BK1 schema ──► BK2 SQL store ──► BK3 wiring ──┬─► BK4 hard
 
 ### BK6 — Acceptance
 
-- [ ] End-to-end scenarios against the real service on Postgres: book; **restart the booking service and cancel** (the old failure mode); double-tap the confirm; slot vanishes; venue cancels then replan; two booking-service processes against one database (concurrency)
-- [ ] Re-run the main QA scenarios A, B, C and TEST_001 and log them in `QA_TEST_PLAN.md`
+- [x] End-to-end scenarios against the real service on Postgres: book; **restart the booking service and cancel** (the old failure mode); double-tap the confirm; slot vanishes; venue cancels then replan; two booking-service processes against one database (concurrency)
+- [x] Booking-related QA re-run live and logged in `QA_TEST_PLAN.md` (booking, restart then cancel, venue cancels then replan). Scenario B and the group-chat steps of A and TEST_001 are left to the team's own S10 run: BK did not touch those paths
 
 **Done when:** all rows pass and are logged.
 

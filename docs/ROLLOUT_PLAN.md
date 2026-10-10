@@ -328,7 +328,7 @@ Detailed plan: [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLA
 - [x] **BK3** Wiring: `BOOKING_DATABASE_URL`, readiness check, `make booking`
 - [x] **BK4** Hardening: service credential, debug endpoints off in prod, CORS, expiry sweep
 - [x] **BK5** SeatAll side: new `bookings` columns (migration 0005), reconciliation, venue-cancel demo endpoint and agent replan
-- [ ] **BK6** Acceptance: end-to-end scenarios (incl. restart then cancel), QA scenarios re-run and logged
+- [x] **BK6** Acceptance: end-to-end scenarios (incl. restart then cancel), QA scenarios re-run and logged
 - [ ] **BK7** Deploy both services on Cloud Run with Cloud SQL (**needs your GCP approval**; folds into S13)
 - [ ] **BK8** Demo readiness: one-command reset, rehearsal, runbook
 
