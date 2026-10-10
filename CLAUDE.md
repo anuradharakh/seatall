@@ -78,6 +78,7 @@ Branch `feature/postgres-memory` (tracks origin; pushed through the S10 pre-run,
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
 - S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory`, S9d learned signals, S9e consolidation after a plan completes — S9 done.
 - **S10 local acceptance: pre-run done by Claude** (results in `docs/QA_TEST_PLAN.md` §7: Scenarios A/C pass, B passes except B3, TEST_001 passes the steps that exist). **Still open: the team's own run in two real browsers**, and S15-dependent steps (RSVP/suggest-a-change/rename/plain-chat plans). Next: team acceptance → S11 promote to Cloud SQL (needs GCP approval).
+- S15a RSVP and S15b suggest-a-change / reschedule / hand-off / cancel-plan done (committed locally); S15c availability slots and S15d versioning next.
 - S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser.
 
 ## Known gaps (fix in the step noted)

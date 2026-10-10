@@ -34,6 +34,7 @@ from app.memory import preferences as prefs_memory
 from app.memory.preferences import plan_overrides
 from app.persistence import plans as plan_store
 from app.persistence import rsvp as rsvp_store
+from app.persistence import plan_edits, plan_suggestions
 from app.persistence.plan_chat import PlanActionError
 
 _places = PlacesService()
@@ -405,7 +406,134 @@ def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
         return {"saved": False, "message": exc.message}
 
 
-# ── 10. Cancel the booking (GUARDED) ──────────────────────────────────────────
+# ── 10. Change the plan ───────────────────────────────────────────────────────
+def _plan_id_or_none(chat_id: str):
+    return plan_store.current_plan_id(chat_id)
+
+
+def _when(date: str, time_of_day: str, venue_tz: str) -> str:
+    """'2026-10-18' + '1pm' as an ISO datetime at the venue's clock."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.services.reservation_service import _to_clock
+    clock_time = _to_clock(time_of_day)
+    if not date or not clock_time:
+        raise PlanActionError("invalid", "I need the date (YYYY-MM-DD) and the time")
+    return datetime.fromisoformat(f"{date}T{clock_time}").replace(tzinfo=ZoneInfo(venue_tz)).isoformat()
+
+
+def _guarded(fn):
+    try:
+        return {"done": True, **(fn() or {})}
+    except PlanActionError as exc:
+        return {"done": False, "message": exc.message}
+
+
+@tool
+def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[str] = None,
+                   option_id: Optional[str] = None, note: Optional[str] = None, config: RunnableConfig = None) -> dict:
+    """Record that the speaker would like something changed, WITHOUT declining. Use it for
+    "I can't make it, can we do Sunday morning?" or "can we go somewhere else?".
+      - kind "time": give `date` (YYYY-MM-DD) and `time_of_day`.
+      - kind "venue": give the `option_id` of one of this plan's options.
+      - kind "other": give a `note`.
+    The organizer decides; nothing changes until they accept. Tell the speaker that.
+    """
+    user_id, chat_id = current_ids(config)
+    _, venue_tz = current_timezones(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    return _guarded(lambda: plan_suggestions.create(
+        plan_id, user_id, kind, _when(date, time_of_day, venue_tz) if kind == "time" else None, option_id, note))
+
+
+@tool
+def decide_suggestion(accept: bool, confirmed: bool = False, suggestion_id: Optional[str] = None,
+                      config: RunnableConfig = None) -> dict:
+    """Accept or dismiss a change someone suggested (ORGANIZER ONLY). Accepting a new time moves
+    the plan and asks everyone to confirm again. With no `suggestion_id` it acts on the one open
+    suggestion; if several are open it lists them and you ask which. Call with confirmed=false
+    first to read it back to the organizer, then with confirmed=true after their explicit yes.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    try:
+        open_ones = [x for x in plan_suggestions.list_for(plan_id, user_id) if x["status"] == "open"]
+    except PlanActionError as exc:
+        return {"done": False, "message": exc.message}
+    chosen = [x for x in open_ones if suggestion_id in (None, x["id"])]
+    if len(chosen) != 1:
+        return {"done": False, "message": "Which suggestion? Ask the organizer." if chosen else "There is no open suggestion.", "open": chosen or open_ones}
+    if not confirmed:
+        return {"done": False, "needs_confirmation": True, "suggestion": chosen[0],
+                "message": "Read this suggestion back to the organizer and ask whether to " + ("accept" if accept else "dismiss") + " it."}
+    return _guarded(lambda: plan_suggestions.resolve(plan_id, chosen[0]["id"], user_id, accept))
+
+
+@tool
+def reschedule_plan(date: str, time_of_day: str, confirmed: bool = False, config: RunnableConfig = None) -> dict:
+    """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to
+    confirm again, so first tell the organizer that and call again with confirmed=true only
+    after they say yes. A booked plan can't be moved: the booking has to be cancelled first.
+    """
+    user_id, chat_id = current_ids(config)
+    _, venue_tz = current_timezones(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    if not confirmed:
+        return {"done": False, "needs_confirmation": True,
+                "message": "Moving the plan asks everyone to confirm again. Ask the organizer to confirm, then call again with confirmed=true."}
+    return _guarded(lambda: plan_edits.reschedule(plan_id, user_id, _when(date, time_of_day, venue_tz)))
+
+
+@tool
+def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig = None) -> dict:
+    """Give the plan to another person who has accepted it (ORGANIZER ONLY): they become the
+    organizer and the only one who can book. `to_name` is their first name. Ask the organizer
+    to confirm first, then call again with confirmed=true.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    if not confirmed:
+        return {"done": False, "needs_confirmation": True, "message": f"Ask the organizer to confirm handing the plan to {to_name}, then call again with confirmed=true."}
+
+    def run():
+        from app.persistence.plans import current_plan
+        with session_scope() as s:
+            part = prefs_memory._find_participant(s, current_plan(s, chat_id), to_name)
+            target = str(part.user_id) if part else None
+        if not target:
+            raise PlanActionError("invalid", f"{to_name} isn't in this plan")
+        return plan_edits.hand_off(plan_id, user_id, target)
+    try:
+        return _guarded(run)
+    except prefs_memory.PreferenceError as exc:
+        return {"done": False, "message": str(exc)}
+
+
+@tool
+def cancel_plan(confirmed: bool = False, with_booking: bool = False, config: RunnableConfig = None) -> dict:
+    """Cancel the whole plan and tell everyone (ORGANIZER ONLY). If the plan has a booking,
+    cancelling it also cancels that booking (possibly with a fee): tell the organizer, and
+    only after they say yes call again with confirmed=true and with_booking=true. To cancel
+    just a booking and see its fee first, use cancel_booking instead.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    if not confirmed:
+        return {"done": False, "needs_confirmation": True, "message": "Ask the organizer to confirm cancelling the whole plan, then call again with confirmed=true."}
+    return _guarded(lambda: plan_edits.cancel_plan(plan_id, user_id, with_booking))
+
+
+# ── 11. Cancel the booking (GUARDED) ──────────────────────────────────────────
 @tool
 def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Cancel this plan's booking (only the plan's organizer can).
@@ -432,4 +560,9 @@ ALL_TOOLS = [
     remember_preference,
     recall_memory,
     set_my_rsvp,
+    suggest_change,
+    decide_suggestion,
+    reschedule_plan,
+    hand_off_plan,
+    cancel_plan,
 ]
