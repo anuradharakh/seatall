@@ -6,6 +6,8 @@
 | [`DATA_MODEL.md`](./DATA_MODEL.md) | Every table and column (type, required, default, constraints), architecture decisions for storage, login, chat, memory | Current — **source of truth for the schema** |
 | [`ERD.md`](./ERD.md) | Entity relationship diagrams (Mermaid) | Current, follows `DATA_MODEL.md` |
 | [`MEMORY.md`](./MEMORY.md) | Persistent, short-term and long-term memory; privacy and retention | Current |
+| [`BOOKING_SERVICE_DATA_MODEL.md`](./BOOKING_SERVICE_DATA_MODEL.md) | The demo booking service's own tables (schema `booking`), invariants, and what SeatAll keeps about a confirmed booking | **Approved 2026-10-10** |
+| [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md) | Steps BK1–BK8 to make the booking service durable and wire it into SeatAll | Plan |
 | [`AGENT_DESIGN.md`](./AGENT_DESIGN.md) | ReAct vs deterministic; guardrails inside the agent's tools | Current |
 | [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md) | Step-by-step build plan, laptop → prod, review-and-approve workflow | Current |
 | [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md) | Happy path TEST_001 ("3 Girls"), acceptance scenarios A/B/C, P0/P1 cases, group chat cases, results log | Current |
