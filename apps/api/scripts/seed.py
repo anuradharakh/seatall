@@ -102,6 +102,8 @@ def main() -> int:
         print(f"WARNING: unknown handles in accounts.local.json (ignored): {', '.join(sorted(unknown))}")
 
     print(f"Seeding {url.host}:{url.port}/{url.database} — {len(emails)} test Gmail account(s)")
+    if not emails:
+        print("  (no apps/api/seed/accounts.local.json: everyone gets <handle>@example.com. Run `make accounts` to set it up.)")
     for name, n in seed(emails).items():
         print(f"  {name:<17} {n}")
     print("OK")
