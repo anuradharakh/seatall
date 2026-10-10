@@ -6,6 +6,7 @@ import pytest
 
 from app.errors import BookingError
 from app.store import BookingStore, CHICAGO
+from tests.conftest import query
 
 
 def test_expired_hold_restores_capacity():
@@ -49,7 +50,7 @@ def test_concurrent_registration_creates_one_inventory():
     assert len({venue["venue_id"] for venue in venues}) == 1
     assert store.state_summary()["venues"] == 1
     assert store.state_summary()["slots"] == 8
-    assert store.slots_df["slot_id"].is_unique
+    assert len(query("SELECT DISTINCT slot_id FROM booking.slots")) == 8
 
 
 def test_venue_ids_and_inventory_are_independent_of_registration_order():
@@ -62,15 +63,15 @@ def test_venue_ids_and_inventory_are_independent_of_registration_order():
     ]
     for place in places:
         first.register_google_place(**place)
+    first_venues = {v["google_place_id"]: v for v in first.list_venues()}
+    first_slots = query("SELECT * FROM booking.slots ORDER BY slot_id")
+
+    second.reset()
     for place in reversed(places):
         second.register_google_place(**place)
 
-    assert {
-        v["google_place_id"]: v for v in first.list_venues()
-    } == {v["google_place_id"]: v for v in second.list_venues()}
-    assert first.slots_df.set_index("slot_id").sort_index().equals(
-        second.slots_df.set_index("slot_id").sort_index()
-    )
+    assert first_venues == {v["google_place_id"]: v for v in second.list_venues()}
+    assert first_slots == query("SELECT * FROM booking.slots ORDER BY slot_id")
 
 
 def test_availability_uses_each_venues_local_date():
@@ -91,7 +92,7 @@ def test_availability_uses_each_venues_local_date():
         ]
 
 
-def test_availability_excludes_past_slots_and_repeat_registration_does_not_reseed():
+def test_availability_excludes_past_slots_and_repeat_registration_keeps_bookings():
     clock = [datetime(2026, 8, 5, 20, tzinfo=CHICAGO)]
     store = BookingStore(seed_days=2, now_fn=lambda: clock[0])
     place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
@@ -99,11 +100,28 @@ def test_availability_excludes_past_slots_and_repeat_registration_does_not_resee
     slots = store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]
     assert len(slots) == 1
     assert slots[0]["starts_at"].astimezone(CHICAGO).hour == 21
+    hold = store.create_hold(
+        slot_id=slots[0]["slot_id"], user_id="user_001", party_size=4, idempotency_key="keep-me",
+    )
 
-    clock[0] += timedelta(days=2)
+    # Two days later registration tops the window up with the missing days (decision D2);
+    # it changes nothing already stored.
+    clock[0] = datetime(2026, 8, 7, 12, tzinfo=CHICAGO)
     assert store.register_google_place(**place) == venue
-    assert store.state_summary()["slots"] == 8
-    assert store.availability(venue["venue_id"], clock[0].date(), 4)["slots"] == []
+    assert store.state_summary()["slots"] == 16
+    assert len(store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]) == 4
+    assert store.get_hold(hold["hold_id"])["status"] == "expired"
+    old_slot = query("SELECT remaining_capacity, total_capacity FROM booking.slots WHERE slot_id = :s",
+                     s=slots[0]["slot_id"])[0]
+    assert old_slot["remaining_capacity"] == old_slot["total_capacity"]  # the hold lapsed, capacity is back
+
+
+def test_repeat_registration_within_the_window_adds_nothing():
+    store = BookingStore(seed_days=3)
+    place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
+    store.register_google_place(**place)
+    store.register_google_place(**place)
+    assert store.state_summary()["slots"] == 12
 
 
 def test_seed_window_must_not_be_empty():
@@ -162,7 +180,7 @@ def test_policy_venue_requires_acceptance_and_keeps_hold():
     assert exc.value.status_code == 409
     assert exc.value.code == "cancellation_policy_not_accepted"
 
-    hold = store._records(store.holds_df)[0]
+    hold = query("SELECT hold_token, status FROM booking.holds")[0]
     assert hold["status"] == "held"
     reservation = store.confirm_reservation(
         hold_token=hold["hold_token"], user_id="user_001",

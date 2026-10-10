@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from main import app, store
 from app.store import CHICAGO
+from tests.conftest import query
 
 
 client = TestClient(app)
@@ -50,7 +51,7 @@ def first_slot(party_size: int = 4) -> dict:
         "/v1/availability",
         params={
             "venue_id": venue["venue_id"],
-            "date": store.slots_df["starts_at"].min().date().isoformat(),
+            "date": query("SELECT min(starts_at AT TIME ZONE 'America/Chicago')::date AS d FROM booking.slots")[0]["d"].isoformat(),
             "party_size": party_size,
         },
     )
