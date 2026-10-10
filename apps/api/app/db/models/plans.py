@@ -293,6 +293,28 @@ class Booking(Base):
     updated_at: Mapped[datetime] = updated_at()
 
 
+class PendingAction(Base):
+    """An action the agent proposed that waits for the person's own "yes" (never for a flag the model sets)."""
+
+    __tablename__ = "pending_actions"
+    __table_args__ = (
+        enum_check("kind", ["book", "cancel_booking", "cancel_plan", "reschedule", "hand_off"]),
+        enum_check("status", ["pending", "confirmed", "superseded"]),
+        Index("ix_pending_actions_lookup", "plan_id", "user_id", "kind", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("plans.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    params: Mapped[dict] = mapped_column(JSONB, nullable=False)        # exactly what was proposed; a changed detail needs a new "yes"
+    summary: Mapped[str] = mapped_column(Text, nullable=False)         # what the person was shown
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'pending'"))
+    created_at: Mapped[datetime] = created_at()
+    expires_at: Mapped[datetime] = mapped_column(TS, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(TS)
+
+
 class EventRegistration(Base):
     """Luma events: registration status per participant (link-only)."""
 
@@ -333,5 +355,5 @@ class PlanSummary(Base):
 
 __all__ = [
     "Plan", "PlanParticipant", "PlanSuggestion", "AvailabilitySlot", "PlanOption", "PlanVote",
-    "Booking", "EventRegistration", "PlanSummary", "PLAN_STATUSES", "REJECTION_REASONS",
+    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PLAN_STATUSES", "REJECTION_REASONS",
 ]

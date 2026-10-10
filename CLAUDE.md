@@ -60,7 +60,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 ## Code map (data + memory)
 
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
-- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`.
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
   uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
 - `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
@@ -80,7 +80,7 @@ Branch `feature/postgres-memory` (tracks origin; pushed through the S10 pre-run,
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
 - S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory`, S9d learned signals, S9e consolidation after a plan completes — S9 done.
 - **S10 local acceptance: pre-run done by Claude** (results in `docs/QA_TEST_PLAN.md` §7: Scenarios A/C pass, B passes except B3, TEST_001 passes the steps that exist). **Still open: the team's own run in two real browsers**, and S15-dependent steps (RSVP/suggest-a-change/rename/plain-chat plans). Next: team acceptance → S11 promote to Cloud SQL (needs GCP approval). TEST_001 steps T04/T05/T07/T08 and B3 now pass (S15); only T02 (group rename) and plain-chat plans remain.
-- **Plan-scoped agent memory done** (P0-11 resolved): thread per plan, server-injected `plan_id`, plan block from the tables, trimmed history, `switch_plan`, focus follows the last agent reply, turns carried to the plan a run ends on. Still to harden: make "confirmed" a code-enforced pending confirmation instead of a model-set flag.
+- **Plan-scoped agent memory done** (P0-11 resolved): thread per plan, server-injected `plan_id`, plan block from the tables, trimmed history, `switch_plan`, focus follows the last agent reply, turns carried to the plan a run ends on. **Code-enforced confirmation done** for book / cancel booking / cancel plan / reschedule / hand off (`pending_actions`; lower-risk edits such as `update_plan_details` and `decide_suggestion` still use the model-set `confirmed` flag).
 - **S16a done** (calendar connections in Postgres, encrypted; SQLite removed from the code; the fallback pipeline and chat-described people also moved off Python dicts). The free/busy-only Google scope and the signed OAuth state are in (S16b done); S16c (Contacts import) is not built. Google console must list those scopes under Data Access and the test Gmail accounts under Audience → Test users.
 - S15a RSVP and S15b suggest-a-change / reschedule / hand-off / cancel-plan done (committed locally); S15c availability slots and S15d `plans.version` done — **S15 plan flows complete** (committed locally, not pushed). Next: S16 calendar in Postgres + contacts import.
 - S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser.

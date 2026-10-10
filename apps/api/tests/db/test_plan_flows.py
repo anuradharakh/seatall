@@ -15,6 +15,7 @@ from app.agents.tools import (cancel_plan, hand_off_plan, rank_venues, reschedul
 from app.db.models import Booking, Message, Notification, Plan, PlanOption, PlanParticipant, PlanSuggestion
 from app.db.session import session_scope
 from scripts.seed import sid
+from tests.db.confirm import confirm_flow
 
 ANU, BESTE, MINHAE, ALBERTO, DIEGO = (str(sid("user", h)) for h in ("anu", "beste", "minhae", "alberto", "diego"))
 TEAM = str(sid("group-chat", "seatall_team"))             # Anu (admin) + Beste, Minhae, Alberto
@@ -200,11 +201,11 @@ def test_the_chat_tools_follow_the_same_rules(seeded):
     asked = reschedule_plan.func(date=day, time_of_day="1pm", config=cfg(ALBERTO))
     assert asked["done"] is False and asked["needs_confirmation"] is True
     assert reschedule_plan.func(date=day, time_of_day="1pm", confirmed=True, config=cfg(others[0]))["done"] is False   # not the organizer
-    moved = reschedule_plan.func(date=day, time_of_day="1pm", confirmed=True, config=cfg(ALBERTO))
+    moved = confirm_flow(reschedule_plan, cfg(ALBERTO), date=day, time_of_day="1pm")
     assert moved["done"] is True and moved["revision"] == 2
 
     assert cancel_plan.func(config=cfg(ALBERTO))["needs_confirmation"] is True
-    assert cancel_plan.func(confirmed=True, config=cfg(ALBERTO))["done"] is True
+    assert confirm_flow(cancel_plan, cfg(ALBERTO))["done"] is True
     assert hand_off_plan.func(to_name="Nobody", confirmed=True, config=cfg(ALBERTO))["done"] is False
 
 

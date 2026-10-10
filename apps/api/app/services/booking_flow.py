@@ -148,8 +148,12 @@ def _booking_summary(venue_name: str, local_time: str, date: str, party_size: in
 
 def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of_day: str | None,
          party_size: int | None, confirmed: bool, accept_cancellation_policy: bool,
-         phone: str | None, venue_tz: str, plan_id: str | None = None) -> dict:
-    """Hold, confirm and record a reservation for one plan option (organizer only)."""
+         phone: str | None, venue_tz: str, plan_id: str | None = None, gate=None) -> dict:
+    """Hold, confirm and record a reservation for one plan option (organizer only).
+
+    `gate(plan_pk, summary, params)` is the agent's confirmation check (persistence/confirmations.py). When
+    given it replaces the `confirmed` flag: it is called once everything is validated, right before anything
+    touches the provider, and returns None only if this exact booking was just confirmed by the person."""
     caller = _uuid(user_id)
     with session_scope() as s:
         plan, option, err = _plan_and_option(s, thread_id, option_id, plan_id)
@@ -160,7 +164,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             return _fail("not_organizer", "Only the plan's organizer can book.")
         if plan.status == "booked":
             return _fail("plan_already_booked", "This plan is already booked. Cancel that booking first to book again.")
-        if not confirmed:
+        if gate is None and not confirmed:
             return _fail("not_confirmed", "Ask the user to confirm this exact venue, date, time and party size, then call again with confirmed=true.")
         attempt = s.scalar(select(func.count()).select_from(Booking).where(
             Booking.plan_id == plan.id, Booking.option_id == option.id))
@@ -191,6 +195,16 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
         if slot is None:
             return _fail("slot_full", f"{venue['name']} has no table at {want}.", alternatives=[t for t, _ in slots])
         policy = venue.get("cancellation_policy")
+        if gate is not None:
+            local = next(t for t, sl in slots if sl is slot)
+            fee = (f"A ${policy['fee_cents'] / 100:.0f} fee applies if cancelled within {policy['free_cancellation_hours']} hours."
+                   if policy else "Free to cancel.")
+            summary = (f"Book {venue['name']} on {_date.fromisoformat(date):%a %b %-d} at {datetime.strptime(local, '%H:%M'):%-I:%M %p} "
+                       f"{clock.abbrev(venue['timezone'])} for {party_size}. {fee}")
+            blocked = gate(plan_pk, summary, {"option": str(opt_id), "date": date, "time": local, "party_size": party_size})
+            if blocked is not None:
+                return {"booked": False, "reason": "needs_confirmation", **blocked}
+            accept_cancellation_policy = True        # the confirmed summary named the fee
         if policy and not accept_cancellation_policy:
             return _fail("cancellation_policy_not_accepted",
                          f"{venue['name']} charges ${policy['fee_cents'] / 100:.0f} for a cancellation within "
