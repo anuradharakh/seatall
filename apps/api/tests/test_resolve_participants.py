@@ -10,6 +10,29 @@ from app.agents.tools import resolve_participants  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("mock_directory")
 
+
+@pytest.fixture(autouse=True)
+def in_memory_guest_store(monkeypatch):
+    """These scenarios use fixture users (ids like user_001), which are not database rows, so the
+    chat-described-people store is replaced by a dict. The Postgres-backed store is tested in
+    tests/db/test_chat_guests.py."""
+    from app.memory import chat_guests
+    people = {}
+
+    def save(thread_id, speaker_id, guests):
+        for g in guests:
+            key = (thread_id, g["name"].strip().lower())
+            people[key] = {**people.get(key, {"name": g["name"], "prefs": {}}), "prefs": chat_guests._merge(people.get(key, {}).get("prefs", {}), g)}
+
+    def records(thread_id, names=None):
+        wanted = None if names is None else {n.strip().lower() for n in names}
+        return [{"name": v["name"], "cuisines": v["prefs"].get("cuisines_like", []), "dietary": v["prefs"].get("dietary", []),
+                 "avoid": v["prefs"].get("cuisines_dislike", []), "budget_per_person": v["prefs"].get("budget_per_person")}
+                for (t, k), v in people.items() if t == thread_id and (wanted is None or k in wanted)]
+
+    monkeypatch.setattr(chat_guests, "save", save)
+    monkeypatch.setattr(chat_guests, "records", records)
+
 _call = resolve_participants.func
 
 

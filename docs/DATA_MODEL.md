@@ -277,7 +277,7 @@ Allowing several admins later = drop the partial unique index.
 | `response_status` | text | Yes | `'pending'` | IN (`pending`, `accepted`, `declined`) | UI: Going · Waiting · Can't make it | PL-14, FC#9 |
 | `responded_at` | timestamptz | No | | | | PL-24 |
 | `plus_ones` | smallint | Yes | `0` | 0–10 | | PL-15 |
-| `plan_prefs` | jsonb | No | | | Per-plan overrides (members) or preferences (guests): `{dietary, cuisines_like, cuisines_dislike, budget_tier, area}` | PR-13, GU-05 |
+| `plan_prefs` | jsonb | No | | | Per-plan overrides (members) or preferences (guests): `{dietary, cuisines_like, cuisines_dislike, budget_tier, area}`; for people described in chat (guests without an invite) also `budget_per_person` in dollars as said | PR-13, GU-05 |
 | `plan_prefs_source` | text | No | | IN (`self`, `stated_by_friend`) | A friend's statement never reaches the friend's profile (edge case #55) | GU-05 |
 | `invited_by` | uuid | No | | FK → `users` | | GU-03 |
 | `last_reminded_at` | timestamptz | No | | | "Jen hasn't responded — remind?" | |
