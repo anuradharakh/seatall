@@ -8,11 +8,12 @@
 import os
 
 from langchain.chat_models import init_chat_model
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt import create_react_agent
 
-from app.agents.context import current_timezones
+from app.agents import plan_context
+from app.agents.context import current_ids, current_plan_ref, current_timezones
 from app.agents.tools import ALL_TOOLS
 from app.agents.prompt import build_system_prompt
 from app.persistence.checkpoint import get_checkpointer
@@ -45,23 +46,33 @@ def clean_history(messages: list) -> list:
     return [m for m in messages if not (isinstance(m, AIMessage) and not m.tool_calls and not _has_text(m))]
 
 
-def _prompt(state, config: RunnableConfig = None):
-    """Build the system prompt fresh for every turn.
+CONTEXT_MESSAGES = int(os.getenv("SEATALL_CONTEXT_MESSAGES", "24"))
 
-    It has to be a callable, not a constant: the prompt states today's date and
-    the user's time zone, and both are per-request. As a module-level f-string the
-    date was frozen at import, so a server left running overnight kept telling the
-    model it was still yesterday. LangGraph passes `config` because it's annotated
-    as RunnableConfig, which is how the injected time zones reach us.
+
+def trim(messages: list) -> list:
+    """Keep only the most recent messages (starting on a person's message, never splitting a tool call
+    from its result). Facts that must survive come from the database block, not from old turns."""
+    return trim_messages(messages, max_tokens=CONTEXT_MESSAGES, token_counter=len, strategy="last",
+                         start_on="human", include_system=False, allow_partial=False)
+
+
+def _prompt(state, config: RunnableConfig = None):
+    """Build the system prompt fresh for every model call.
+
+    It has to be a callable, not a constant: it states today's date, the user's time zone and the
+    plan's current state, all per-request (and the plan can change between two steps of one run:
+    a tool creates it, ranks venues, records a vote). LangGraph passes `config` because it's annotated
+    as RunnableConfig, which is how the injected ids and time zones reach us.
     """
     user_tz, venue_tz = current_timezones(config)
+    user_id, chat_id = current_ids(config)
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
-    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz))] + clean_history(list(messages))
+    block = plan_context.build(chat_id, current_plan_ref(config), user_id)
+    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block))] + trim(clean_history(list(messages)))
 
 
-agent = create_react_agent(
-    _build_llm(),
-    tools=ALL_TOOLS,
-    prompt=_prompt,
-    checkpointer=get_checkpointer(),  # Postgres: survives restarts, shared across instances
-)
+def build_agent(llm, checkpointer):
+    return create_react_agent(llm, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
+
+
+agent = build_agent(_build_llm(), get_checkpointer())  # Postgres memory: survives restarts, shared across instances

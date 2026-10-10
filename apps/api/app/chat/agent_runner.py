@@ -45,13 +45,14 @@ def should_run(kind: str, mentions_agent: bool) -> bool:
 
 
 def _context(conversation_id: str) -> tuple[str, str, str | None]:
-    """(kind, agent thread id, plan id) for a conversation."""
+    """(kind, chat id, plan id) for a conversation. Only a plan's own thread names its plan; in any
+    other chat the server picks the chat's default plan."""
     with session_scope() as s:
         conv = s.get(Conversation, _uuid(conversation_id))
         thread, plan_id = str(conv.id), None
         if conv.kind == "plan":
             plan = s.get(Plan, conv.plan_id)
-            thread, plan_id = plan.thread_id or str(conv.id), str(plan.id)   # keep the plan's own agent memory
+            thread, plan_id = plan.thread_id or str(conv.id), str(plan.id)
         return conv.kind, thread, plan_id
 
 
@@ -68,14 +69,15 @@ def run_for_message(conversation_id: str, user_id: str, message: str, user_timez
     try:
         kind, thread, plan_id = _context(conversation_id)
         with conversation_lock(conversation_id):
-            reply, places = "", []
+            reply, places, ended_on = "", [], None
             for event, payload in runner.run_agent_stream(
-                    user_id, thread, message, user_timezone, shared=kind != "assistant", persist=False):
+                    user_id, thread, message, user_timezone, shared=kind != "assistant", persist=False, plan_id=plan_id):
                 if event == "result":
-                    reply, places = payload.get("reply", ""), payload.get("places", [])
-            card = _options_card(places, plan_id or plan_store.current_plan_id(thread))
+                    reply, places, ended_on = payload.get("reply", ""), payload.get("places", []), payload.get("plan_id")
+            ended_on = ended_on or plan_id or plan_store.run_default_plan_id(thread, user_id)
+            card = _options_card(places, ended_on)
             if reply or card:
-                save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=plan_id,
+                save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=ended_on,
                              card=card, card_type="options" if card else None)
     except Exception:
         log.exception("agent run failed (conversation=%s, user=%s)", conversation_id, user_id)

@@ -30,16 +30,18 @@ def _merge(prefs: dict, g: dict) -> dict:
     return out
 
 
-def save(thread_id: str, speaker_id: str, guests: list[dict]) -> None:
+def save(thread_id: str, speaker_id: str, guests: list[dict], plan_id: str | None = None, on_plan=None) -> None:
     """Remember what the speaker said about these people, for this chat's plan. Best effort."""
     uid = _uuid(speaker_id)
     if not guests or uid is None:
         return
     try:
         with session_scope() as s:
-            plan = ensure_plan(s, thread_id, speaker_id)
+            plan = ensure_plan(s, thread_id, speaker_id, None, plan_id)
             if plan is None:
                 return
+            if on_plan:
+                on_plan(str(plan.id))
             existing = {
                 (g.display_name or "").strip().lower(): (g, p)
                 for g, p in s.execute(select(Guest, PlanParticipant).join(PlanParticipant, PlanParticipant.guest_id == Guest.id)
@@ -66,11 +68,11 @@ def save(thread_id: str, speaker_id: str, guests: list[dict]) -> None:
         log.exception("could not save chat-described people (thread=%s)", thread_id)
 
 
-def records(thread_id: str, names: list[str] | None = None) -> list[dict]:
+def records(thread_id: str, names: list[str] | None = None, plan_id: str | None = None) -> list[dict]:
     """The stored people for this chat's plan, as {name, cuisines, dietary, avoid, budget_per_person}."""
     wanted = None if names is None else {(n or "").strip().lower() for n in names}
     with session_scope() as s:
-        plan = current_plan(s, thread_id)
+        plan = current_plan(s, thread_id, plan_id)
         if plan is None:
             return []
         rows = s.execute(select(Guest, PlanParticipant).join(PlanParticipant, PlanParticipant.guest_id == Guest.id)

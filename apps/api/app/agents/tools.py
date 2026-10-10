@@ -8,9 +8,10 @@
 from typing import Optional
 
 from langchain_core.tools import tool
+from sqlalchemy import select
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.context import current_ids, current_timezones
+from app.agents.context import bind_plan, current_ids, current_plan_ref, current_timezones
 from app.services.user_db import (
     get_user_profile,
     find_mentioned_users,
@@ -104,7 +105,8 @@ def resolve_participants(
     about dietary ONCE, who must NEVER be asked, and what to confirm.
     """
     user_id, chat_id = current_ids(config)
-    store_guest_prefs(chat_id, guest_preferences or [], user_id)
+    bind = lambda pid: bind_plan(config, pid)                      # a tool that creates a plan tells the run
+    store_guest_prefs(chat_id, guest_preferences or [], user_id, current_plan_ref(config), bind)
     visible = {p["user_id"] for p in resolution.visible_people(user_id)}
 
     # ── Group: explicit pick > this chat's group > mentioned in text ──
@@ -154,26 +156,27 @@ def resolve_participants(
 
     ids = list(dict.fromkeys(ids))  # dedupe, keep order
     with session_scope() as s:
-        left_out = rsvp_store.declined_user_ids(s, chat_id) - {user_id}   # said "can't make it": their prefs don't count
+        left_out = rsvp_store.declined_user_ids(s, chat_id, current_plan_ref(config)) - {user_id}   # said "can't make it": their prefs don't count
     ids = [i for i in ids if i not in left_out]
     member_ids_out = [i for i in ids if i in resolution.USERS]
     guest_ids = [i for i in ids if i in resolution.GUESTS]
 
     # People described only in chat (no id) — fold in unless they're already known.
     known_names = {resolution._norm(resolution._person(i)["name"]) for i in ids}
-    extra = [_chat_guest(r) for r in get_guest_records(chat_id, None)
+    extra = [_chat_guest(r) for r in get_guest_records(chat_id, None, current_plan_ref(config))
              if resolution._norm(r["name"]) not in known_names]
     described = {resolution._norm(e["name"]) for e in extra}
     unknown = [n for n in people["unknown"] if resolution._norm(n) not in described]
 
     with session_scope() as s:
-        overrides = plan_overrides(s, chat_id)       # this plan's one-off / friend-stated preferences
+        overrides = plan_overrides(s, chat_id, current_plan_ref(config))       # this plan's one-off / friend-stated preferences
     plan = resolution.build_plan_profile(
         user_id, member_ids_out, guest_ids, extra_guests=extra, group=group,
         food=food_outing, pending_ids=pending, overrides=overrides,
     )
     solo = plan["member_count"] == 1 and not unknown
-    plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out)
+    plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
+                                   current_plan_ref(config), bind)
     return {
         "resolved": not solo,
         "status": "solo" if solo else "resolved",
@@ -204,7 +207,7 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     ids = member_ids or [user_id]
-    result = availability_store.for_plan(chat_id, ids, venue_tz)
+    result = availability_store.for_plan(chat_id, ids, venue_tz, plan_id=current_plan_ref(config))
     src = result["sources"]
     return {
         "common_free_windows": [w["label"] for w in result["windows"]],
@@ -226,7 +229,7 @@ def offer_availability(date: str, start_time: str, end_time: str, config: Runnab
     from app.services.reservation_service import _to_clock
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
-    plan_id = plan_store.current_plan_id(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"saved": False, "message": "There is no plan in this chat yet."}
     t0, t1 = _to_clock(start_time), _to_clock(end_time)
@@ -306,7 +309,8 @@ def rank_venues(
     }
     ranked = score_and_rank(venues or [], wanted)
     user_id, chat_id = current_ids(config)
-    ranked = plan_store.record_options(chat_id, user_id, ranked)  # adds `option_id` to each venue
+    ranked = plan_store.record_options(chat_id, user_id, ranked, current_plan_ref(config),
+                                       lambda pid: bind_plan(config, pid))  # adds `option_id` to each venue
     return {"count": len(ranked), "ranked_venues": ranked}
 
 
@@ -337,7 +341,7 @@ def check_table_availability(
     This only checks; it does not hold a table.
     """
     _, chat_id = current_ids(config)
-    return booking_flow.check_table(chat_id, option_id, date, time_of_day, party_size)
+    return booking_flow.check_table(chat_id, option_id, date, time_of_day, party_size, current_plan_ref(config))
 
 
 # ── 6. Book (GUARDED) ────────────────────────────────────────────────────────
@@ -367,7 +371,7 @@ def book_reservation(
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     return booking_flow.book(chat_id, user_id, option_id, date, time_of_day, party_size,
-                             confirmed, accept_cancellation_policy, phone, venue_tz)
+                             confirmed, accept_cancellation_policy, phone, venue_tz, current_plan_ref(config))
 
 
 # ── 7. Remember a stated preference ──────────────────────────────────────────
@@ -400,7 +404,8 @@ def remember_preference(
     The speaker is known from the chat — never pass a user id.
     """
     user_id, chat_id = current_ids(config)
-    return prefs_memory.record(chat_id, user_id, kind, field, values, about, quote)
+    return prefs_memory.record(chat_id, user_id, kind, field, values, about, quote,
+                               current_plan_ref(config), lambda pid: bind_plan(config, pid))
 
 
 # ── 8. Recall long-term notes ────────────────────────────────────────────────
@@ -414,7 +419,7 @@ def recall_memory(query: str = "", config: RunnableConfig = None) -> dict:
     who a note is about, and never quote it as one person's private information.
     """
     user_id, chat_id = current_ids(config)
-    return notes_memory.recall_for_plan(chat_id, user_id, query)
+    return notes_memory.recall_for_plan(chat_id, user_id, query, current_plan_ref(config))
 
 
 # ── 9. RSVP ───────────────────────────────────────────────────────────────────
@@ -427,7 +432,7 @@ def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
     person stays on the plan but their preferences stop shaping the venue ranking.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = plan_store.current_plan_id(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"saved": False, "message": "There is no plan in this chat yet."}
     try:
@@ -437,8 +442,9 @@ def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
 
 
 # ── 10. Change the plan ───────────────────────────────────────────────────────
-def _plan_id_or_none(chat_id: str):
-    return plan_store.current_plan_id(chat_id)
+def _plan_id_or_none(config, chat_id: str):
+    """The plan this run is about (the server-resolved one, else the chat's default), or None."""
+    return plan_store.current_plan_id(chat_id, current_plan_ref(config))
 
 
 def _when(date: str, time_of_day: str, venue_tz: str) -> str:
@@ -471,7 +477,7 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     return _guarded(lambda: plan_suggestions.create(
@@ -484,7 +490,7 @@ def set_plan_area(area: str, config: RunnableConfig = None) -> dict:
     answers "where?". Anyone in the plan can answer. It sets the plan's area and tells the group.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     return _guarded(lambda: plan_edits.set_area(plan_id, user_id, area))
@@ -499,13 +505,37 @@ def update_plan_details(title: Optional[str] = None, party_size: Optional[int] =
     reschedule_plan.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     changes = {k: v for k, v in {"title": title, "party_size": party_size, "budget_tier": budget_tier, "occasion": occasion}.items() if v is not None}
     if not confirmed:
         return {"done": False, "needs_confirmation": True, "changes": changes, "message": "Read this back to the organizer and ask them to confirm."}
     return _guarded(lambda: plan_edits.update_details(plan_id, user_id, changes))
+
+
+@tool
+def switch_plan(plan_id: str, config: RunnableConfig = None) -> dict:
+    """Work on a different plan of this chat for the rest of this turn. The prompt lists the chat's
+    other plans ("Other plans in this chat") with their ids; use one of those when the person is
+    clearly talking about it (for example cancelling an earlier booking while a new plan is
+    open). Only plans of this chat that the speaker is part of can be chosen. The next message
+    starts on the chat's default plan again, so switch again if it is still about the other one.
+    """
+    from app.db.models import PlanParticipant
+    from app.persistence.messages import _uuid
+    user_id, chat_id = current_ids(config)
+    with session_scope() as s:
+        plan = plan_store.current_plan(s, chat_id, plan_id)            # this chat's, and still going
+        me = _uuid(user_id)
+        member = plan is not None and me is not None and s.scalar(
+            select(PlanParticipant.id).where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id == me)) is not None
+        if not member:
+            return {"switched": False, "message": "That isn't one of this chat's plans that you are part of."}
+        out = {"id": str(plan.id), "title": plan.title, "status": plan.status,
+               "when": plan.start_at.isoformat() if plan.start_at else None}
+    bind_plan(config, out["id"])
+    return {"switched": True, "plan": out, "message": "Now working on that plan."}
 
 
 @tool
@@ -517,7 +547,7 @@ def decide_suggestion(accept: bool, confirmed: bool = False, suggestion_id: Opti
     first to read it back to the organizer, then with confirmed=true after their explicit yes.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     try:
@@ -541,7 +571,7 @@ def reschedule_plan(date: str, time_of_day: str, confirmed: bool = False, config
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     if not confirmed:
@@ -557,7 +587,7 @@ def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig 
     to confirm first, then call again with confirmed=true.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     if not confirmed:
@@ -566,7 +596,7 @@ def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig 
     def run():
         from app.persistence.plans import current_plan
         with session_scope() as s:
-            part = prefs_memory._find_participant(s, current_plan(s, chat_id), to_name)
+            part = prefs_memory._find_participant(s, current_plan(s, chat_id, current_plan_ref(config)), to_name)
             target = str(part.user_id) if part else None
         if not target:
             raise PlanActionError("invalid", f"{to_name} isn't in this plan")
@@ -585,7 +615,7 @@ def cancel_plan(confirmed: bool = False, with_booking: bool = False, config: Run
     just a booking and see its fee first, use cancel_booking instead.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = _plan_id_or_none(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     if not confirmed:
@@ -605,7 +635,7 @@ def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> di
     cancelled=true.
     """
     user_id, chat_id = current_ids(config)
-    plan_id = plan_store.current_plan_id(chat_id)
+    plan_id = _plan_id_or_none(config, chat_id)
     return booking_flow.cancel_booking(plan_id, user_id, confirmed)
 
 
@@ -625,6 +655,7 @@ ALL_TOOLS = [
     decide_suggestion,
     set_plan_area,
     update_plan_details,
+    switch_plan,
     reschedule_plan,
     hand_off_plan,
     cancel_plan,

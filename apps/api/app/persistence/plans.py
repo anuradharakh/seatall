@@ -24,31 +24,59 @@ OPEN = ("draft", "planning", "ready_to_book")      # still being planned
 CURRENT = OPEN + ("booked",)                       # what a chat can still act on
 
 
-def current_plan(session, thread_id: str) -> Plan | None:
-    """The newest plan of this chat that is not finished or cancelled."""
+def current_plan(session, thread_id: str, plan_id: str | None = None) -> Plan | None:
+    """The plan a run is about, in the chat `thread_id` (the chat, not the agent's memory key).
+
+    With `plan_id` (resolved by the server and injected into the run): exactly that plan, and only
+    if it belongs to this chat and is not finished or cancelled; otherwise None, never another plan.
+    Without it: the chat's default plan, the newest one still being planned, else the newest booked one.
+    """
+    if plan_id is not None:
+        pid = _uuid(plan_id)
+        plan = session.get(Plan, pid) if pid else None
+        return plan if plan is not None and plan.thread_id == thread_id and plan.status in CURRENT else None
     return session.scalar(
         select(Plan)
         .where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
-        .order_by(Plan.created_at.desc())
+        .order_by((Plan.status == "booked").asc(), Plan.created_at.desc())
         .limit(1)
     )
 
 
-def current_plan_id(thread_id: str) -> str | None:
+def current_plan_id(thread_id: str, plan_id: str | None = None) -> str | None:
     with session_scope() as s:
-        plan = current_plan(s, thread_id)
+        plan = current_plan(s, thread_id, plan_id)
         return str(plan.id) if plan else None
 
 
-def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = None) -> Plan | None:
-    """The chat's open plan; a new one (organizer = this user) if there is none.
+def run_default_plan_id(thread_id: str, user_id: str) -> str | None:
+    """Which plan a new message in this chat is about: the one the last agent run ended on if it is
+    still going (so "yes, cancel it" stays with the plan being discussed), else the chat's default."""
+    from app.persistence.messages import last_agent_plan
+    focus = last_agent_plan(thread_id, user_id)
+    if focus:
+        picked = current_plan_id(thread_id, focus)
+        if picked:
+            return picked
+    return current_plan_id(thread_id)
+
+
+def chat_plans(session, thread_id: str) -> list[Plan]:
+    """Every plan of this chat that is still going (being planned or booked), default first."""
+    return list(session.scalars(
+        select(Plan).where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
+        .order_by((Plan.status == "booked").asc(), Plan.created_at.desc())))
+
+
+def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = None, plan_id: str | None = None) -> Plan | None:
+    """The run's plan if it is still open; otherwise a new one (organizer = this user).
 
     None when the user is not a real SeatAll user (nothing to attach a plan to).
     """
     organizer = _uuid(user_id)
     if not organizer or session.get(User, organizer) is None:
         return None
-    plan = current_plan(session, thread_id)
+    plan = current_plan(session, thread_id, plan_id)
     if plan is None or plan.status not in OPEN:
         plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
         session.add(plan)
@@ -143,26 +171,33 @@ def default_to_chat_group(session, plan: Plan, thread_id: str) -> None:
     sync_participants(session, plan, [str(m) for m in members])
 
 
-def record_participants(thread_id: str, user_id: str, group_id: str | None, member_ids: list[str]) -> None:
-    """Tool hook: resolving who is coming creates/updates the plan and its participants."""
+def record_participants(thread_id: str, user_id: str, group_id: str | None, member_ids: list[str],
+                        plan_id: str | None = None, on_plan=None) -> None:
+    """Tool hook: resolving who is coming creates/updates the plan and its participants.
+    `on_plan(plan_id)` tells the caller which plan that was (it may be a new one)."""
     try:
         with session_scope() as s:
-            plan = ensure_plan(s, thread_id, user_id, group_id)
+            plan = ensure_plan(s, thread_id, user_id, group_id, plan_id)
             if plan is not None:
                 sync_participants(s, plan, member_ids)
+                if on_plan:
+                    on_plan(str(plan.id))
     except Exception:
         log.exception("could not record participants (thread=%s)", thread_id)
 
 
-def record_options(thread_id: str, user_id: str, ranked: list[dict]) -> list[dict]:
+def record_options(thread_id: str, user_id: str, ranked: list[dict], plan_id: str | None = None, on_plan=None) -> list[dict]:
     """Tool hook: ranking writes plan options; returns the venues with `option_id` added."""
     try:
         with session_scope() as s:
-            plan = ensure_plan(s, thread_id, user_id)
+            plan = ensure_plan(s, thread_id, user_id, None, plan_id)
             if plan is None:
                 return ranked
             default_to_chat_group(s, plan, thread_id)
-            return save_options(s, plan, ranked)
+            out = save_options(s, plan, ranked)
+            if on_plan:
+                on_plan(str(plan.id))
+            return out
     except Exception:
         log.exception("could not record options (thread=%s)", thread_id)
         return ranked

@@ -192,7 +192,7 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 
 - [x] `persistence/checkpoint.py`: `SqliteSaver` → `PostgresSaver` on a connection pool, tables in schema `langgraph` of the same database
 - [x] Tables created by `scripts/setup_langgraph.py`, run by `make migrate` (and the Cloud SQL promotion), never at app start
-- [x] `thread_id` = the conversation ID the client sends. (Decision in S7b: it stays the chat id and the plan remembers it in `plans.thread_id`, instead of switching to the plan id.)
+- [x] `thread_id` = the conversation ID the client sends until the chat has a plan, then the plan's id (`plans.id`). (S7b first kept the chat id; reversed on 2026-10-10 by the plan-scoped memory step. `plans.thread_id` still records the chat.)
 - [x] `main.py`: `os.getenv("SEATALL_USE_AGENT", "true")` — ReAct agent becomes the default
 - [x] Remove `langgraph-checkpoint-sqlite`. (`seatall.db` held only Google Calendar tokens; S16a moved them to Postgres and removed SQLite from the code.)
 - [x] `tests/db/test_checkpointer.py`: state survives a restart (new pool), threads are isolated

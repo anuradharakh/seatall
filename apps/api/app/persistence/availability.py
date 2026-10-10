@@ -69,14 +69,15 @@ def calendar_busy(user_id: str, time_min: str, time_max: str):
     return calendar.busy(user_id, time_min, time_max)
 
 
-def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime | None = None, busy_for=None) -> dict:
+def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime | None = None, busy_for=None,
+             plan_id: str | None = None) -> dict:
     """The group-level answer for this chat's plan (or just `member_ids` when there is no plan yet)."""
     busy_for = busy_for or calendar_busy
     now = now or datetime.now(timezone.utc)
     time_min, time_max = now.isoformat(), (now + timedelta(days=plan_availability.DAYS_AHEAD)).isoformat()
     people = []
     with session_scope() as s:
-        plan = current_plan(s, thread_id) if thread_id else None
+        plan = current_plan(s, thread_id, plan_id) if thread_id else None
         if plan is not None:
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.response_status != "declined")))
         else:

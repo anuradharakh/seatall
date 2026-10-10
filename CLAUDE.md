@@ -32,7 +32,7 @@ SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group,
 
 - Postgres only (local Docker → Cloud SQL), **no Firestore**. One environment: **GCP prod**, proven locally first.
 - ReAct agent (`create_react_agent`) is the default; the fallback fixed pipeline behind `SEATALL_USE_AGENT=false` (`app/agents/legacy_runner.py`) uses the same Postgres memory (messages, checkpointer, plan tables). It has no demo-provider booking and its follow-up detection is weaker; no state lives in Python dicts.
-- Memory: short-term = LangGraph `PostgresSaver` (schema `langgraph`); long-term = `PostgresStore` +
+- Memory: short-term = LangGraph `PostgresSaver` (schema `langgraph`), one thread per plan (`thread_id = plans.id`; the chat's id until a plan exists), the plan chosen by the server and injected into the run, context rebuilt from the tables and the transcript trimmed (decision 2026-10-10); long-term = `PostgresStore` +
   pgvector + `user_signals` / `memory_suggestions` tables. Postgres tables are the source of truth.
 - Live group chat: SSE + Postgres LISTEN/NOTIFY. Say "group", never "room".
 - Roles: one **group admin** per group; the **plan organizer** alone sees Book. Advisory voting
@@ -79,6 +79,7 @@ Branch `feature/postgres-memory` (tracks origin; pushed through the S10 pre-run,
   `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
 - S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory`, S9d learned signals, S9e consolidation after a plan completes — S9 done.
 - **S10 local acceptance: pre-run done by Claude** (results in `docs/QA_TEST_PLAN.md` §7: Scenarios A/C pass, B passes except B3, TEST_001 passes the steps that exist). **Still open: the team's own run in two real browsers**, and S15-dependent steps (RSVP/suggest-a-change/rename/plain-chat plans). Next: team acceptance → S11 promote to Cloud SQL (needs GCP approval). TEST_001 steps T04/T05/T07/T08 and B3 now pass (S15); only T02 (group rename) and plain-chat plans remain.
+- **Plan-scoped agent memory done** (P0-11 resolved): thread per plan, server-injected `plan_id`, plan block from the tables, trimmed history, `switch_plan`, focus follows the last agent reply, turns carried to the plan a run ends on. Still to harden: make "confirmed" a code-enforced pending confirmation instead of a model-set flag.
 - **S16a done** (calendar connections in Postgres, encrypted; SQLite removed from the code; the fallback pipeline and chat-described people also moved off Python dicts). The free/busy-only Google scope is in (`calendar.freebusy` + `calendar.calendarlist.readonly`); the signed OAuth state (rest of S16b) and S16c (Contacts import) are not built. Google console must list those scopes under Data Access and the test Gmail accounts under Audience → Test users.
 - S15a RSVP and S15b suggest-a-change / reschedule / hand-off / cancel-plan done (committed locally); S15c availability slots and S15d `plans.version` done — **S15 plan flows complete** (committed locally, not pushed). Next: S16 calendar in Postgres + contacts import.
 - S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser.

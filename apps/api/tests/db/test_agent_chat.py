@@ -26,7 +26,7 @@ ASSISTANT = str(sid("assistant", "alberto"))
 def agent_calls(seeded, monkeypatch):
     calls = []
 
-    def fake(user_id, thread, message, tz=None, shared=False, persist=True):
+    def fake(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None):
         calls.append({"user": user_id, "thread": thread, "message": message, "shared": shared, "persist": persist,
                       "start": time.time()})
         time.sleep(calls[-1].get("sleep", 0))
@@ -81,7 +81,7 @@ def test_assistant_conversation_always_runs_the_agent_unshared(client, agent_cal
 def test_one_run_per_conversation_at_a_time(seeded, monkeypatch):
     spans = []
 
-    def slow(user_id, thread, message, tz=None, shared=False, persist=True):
+    def slow(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None):
         start = time.time()
         time.sleep(0.4)
         spans.append((start, time.time()))

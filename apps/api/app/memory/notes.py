@@ -71,11 +71,11 @@ def recall(store, namespaces: list[tuple], query: str, k: int = RECALL_CAP, min_
     return out
 
 
-def recall_for_plan(thread_id: str, speaker_id: str, query: str = "") -> dict:
+def recall_for_plan(thread_id: str, speaker_id: str, query: str = "", plan_id: str | None = None) -> dict:
     """What this chat's plan should remember: facts of its group + notes of people still in."""
     query = query.strip() or "dining preferences, habits and past outings"
     with session_scope() as s:
-        plan = current_plan(s, thread_id)
+        plan = current_plan(s, thread_id, plan_id)
         people, group_id = [speaker_id], None
         if plan is not None:
             group_id = plan.group_id

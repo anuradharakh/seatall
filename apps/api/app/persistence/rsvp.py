@@ -53,10 +53,10 @@ def set_rsvp(plan_id: str, user_id: str, status: str) -> dict:
     return {"status": status, "counts": {k: tally.get(k, 0) for k in STATUSES}}
 
 
-def declined_user_ids(session, thread_id: str) -> set[str]:
-    """Members who declined this chat's current plan (so planning leaves them out)."""
+def declined_user_ids(session, thread_id: str, plan_id: str | None = None) -> set[str]:
+    """Members who declined the run's plan (so planning leaves them out)."""
     from app.persistence.plans import current_plan
-    plan = current_plan(session, thread_id)
+    plan = current_plan(session, thread_id, plan_id)
     if plan is None:
         return set()
     return {str(u) for u in session.scalars(select(PlanParticipant.user_id).where(

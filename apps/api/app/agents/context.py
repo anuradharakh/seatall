@@ -4,8 +4,8 @@
 # time — the LLM never sees or fills them, so it can't spoof a different user.
 #
 # main.py passes them as:
-#   config={"configurable": {"thread_id": <group_id>, "user_id": <user_id>}}
-# where thread_id doubles as the per-conversation session id (per-chat isolation).
+#   config={"configurable": {"thread_id": <memory key>, "chat_id": <chat>, "user_id": <user_id>, "run": {"plan_id": ...}}}
+# thread_id is the agent's memory (the plan's id once there is a plan, else the chat's id).
 
 from langchain_core.runnables import RunnableConfig
 
@@ -13,11 +13,36 @@ from app.services import clock
 
 
 def current_ids(config: RunnableConfig) -> tuple[str, str]:
-    """Return (user_id, group_id) for this turn. group_id falls back to thread_id."""
+    """Return (user_id, chat_id) for this turn.
+
+    `chat_id` is the chat the message belongs to (it keys plan creation and chat messages). It is NOT
+    the agent's memory key: that is `thread_id`, which is the plan's id once the chat has a plan.
+    """
     cfg = (config or {}).get("configurable", {}) or {}
     user_id = cfg.get("user_id") or "user_001"
-    group_id = cfg.get("group_id") or cfg.get("thread_id") or "default"
-    return user_id, group_id
+    chat_id = cfg.get("chat_id") or cfg.get("group_id") or cfg.get("thread_id") or "default"
+    return user_id, chat_id
+
+
+def run_state(config: RunnableConfig) -> dict:
+    """The mutable per-run holder, shared by every tool call of one agent run.
+
+    It carries `plan_id`: the plan this run is about. The server resolves it before the run and the
+    model never supplies it; a tool that creates or switches plans updates it, so the rest of the
+    run acts on the right one.
+    """
+    cfg = (config or {}).get("configurable")
+    if cfg is None:
+        return {}
+    return cfg.setdefault("run", {})
+
+
+def current_plan_ref(config: RunnableConfig) -> str | None:
+    return run_state(config).get("plan_id")
+
+
+def bind_plan(config: RunnableConfig, plan_id: str | None) -> None:
+    run_state(config)["plan_id"] = plan_id
 
 
 def current_timezones(config: RunnableConfig) -> tuple[str, str]:
