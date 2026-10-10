@@ -7,6 +7,7 @@
 import json
 import logging
 import os
+from datetime import datetime, timezone
 
 from langgraph.errors import GraphRecursionError
 
@@ -138,7 +139,9 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     plan = plan_id or plan_store.run_default_plan_id(group_id, user_id)
     start_key = plan or group_id
     already = len(_messages(start_key))   # where this turn begins in the starting memory
-    run = {"plan_id": plan}               # shared by every tool call of this run; tools that create or switch plans update it
+    # Shared by every tool call of this run. `started_at` and `user_message` are what the confirmation gate
+    # checks: the person's own words in THIS run, and that a proposal came from an earlier one.
+    run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message}
     config = {"configurable": {
         "thread_id": start_key,           # the agent's memory
         "chat_id": group_id,              # the chat the message belongs to (plans and chat messages are keyed by it)

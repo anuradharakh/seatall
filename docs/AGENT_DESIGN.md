@@ -79,7 +79,7 @@ With the model choosing the order of steps, the rules that matter are enforced i
 | Never invent a venue | `book_reservation` / `check_table_availability` take a `plan_options.id`, not a venue dict |
 | Only the organizer books | `book_reservation` checks the caller is `plans.organizer_id` |
 | Book the popular choice | The "most popular" card shows Book on the leading option (most `plan_votes`; each tied option on a tie); votes are advisory — the organizer decides |
-| Booking needs the user's explicit OK | `book_reservation` requires a confirmed-option flag set by a UI action or explicit "yes" turn |
+| Booking needs the user's explicit OK | **Enforced by the server, not the model** (`persistence/confirmations.py`, `pending_actions`): the first call only proposes (a summary incl. any fee); the action runs only on a later run, with the same details, while the proposal is fresh, and only if that person's own message is a clear yes. Same for cancelling a booking or plan, rescheduling and handing over a plan |
 | No double booking | `bookings.idempotency_key` + provider idempotency |
 | IDs never come from the model | `user_id`, `plan_id`, `conversation_id` injected from the request config |
 | Bounded cost | Max tool calls per turn (e.g. 8); explore-style searches capped at 3 |

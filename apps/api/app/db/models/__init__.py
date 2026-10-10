@@ -15,6 +15,7 @@ from app.db.models.guests import Guest, PlanInvite  # noqa: F401
 from app.db.models.plans import (  # noqa: F401
     AvailabilitySlot,
     Booking,
+    PendingAction,
     EventRegistration,
     Plan,
     PlanOption,

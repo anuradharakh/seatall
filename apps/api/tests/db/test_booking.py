@@ -20,6 +20,7 @@ from app.db.models import Booking, Plan
 from app.db.session import session_scope
 from app.services import clock
 from scripts.seed import sid
+from tests.db.confirm import confirm_flow, later
 
 PROVIDER_DIR = Path(__file__).resolve().parents[3] / "fake_booking"
 ALBERTO = str(sid("user", "alberto"))
@@ -76,8 +77,9 @@ def check(option, time_of_day="6:30pm", party_size=4, date=DAY):
 
 
 def book(option, user=ALBERTO, **kw):
-    args = dict(date=DAY, time_of_day="6:30pm", party_size=4, confirmed=True, phone="312-555-0101")
-    return book_reservation.func(option_id=option, config=cfg(user), **{**args, **kw})
+    """Book the way a conversation does: the tool proposes, the person says yes, the same call goes through."""
+    args = dict(date=DAY, time_of_day="6:30pm", party_size=4, phone="312-555-0101")
+    return confirm_flow(book_reservation, cfg(user), option_id=option, **{**args, **kw})
 
 
 def test_check_table_statuses(options):
@@ -93,7 +95,8 @@ def test_check_table_statuses(options):
 
 def test_booking_guardrails(options):
     opt = options["Cheap Eats"]
-    assert book(opt, confirmed=False)["reason"] == "not_confirmed"
+    first = book_reservation.func(option_id=opt, date=DAY, time_of_day="6:30pm", party_size=4, phone="312-555-0101", confirmed=True, config=cfg())
+    assert first["reason"] == "needs_confirmation" and first["booked"] is False        # even with confirmed=True the first call never books
     assert book(opt, user=BESTE)["reason"] == "not_organizer"            # not this plan's organizer
     assert book("00000000-0000-0000-0000-000000000000")["reason"] == "unknown_option"
     assert book(opt, phone=None)["missing"] == ["phone"]
@@ -105,10 +108,10 @@ def test_booking_guardrails(options):
 
 def test_policy_must_be_accepted_then_booking_is_recorded(options):
     fancy = options["Fancy Place"]
-    refused = book(fancy)
-    assert refused["reason"] == "cancellation_policy_not_accepted" and refused["cancellation_policy"]["fee_cents"] == 2000
+    proposal = book_reservation.func(option_id=fancy, date=DAY, time_of_day="6:30pm", party_size=4, phone="312-555-0101", config=cfg())
+    assert proposal["reason"] == "needs_confirmation" and "$20 fee" in proposal["confirmation"]["summary"]   # the fee is in what they approve
 
-    done = book(fancy, accept_cancellation_policy=True)
+    done = book(fancy)
     assert done["booked"] is True and done["confirmation_code"] and done["time"] == "18:30"
 
     with session_scope() as s:
@@ -119,14 +122,14 @@ def test_policy_must_be_accepted_then_booking_is_recorded(options):
         assert b.cancellation_policy["fee_cents"] == 2000 and b.idempotency_key
         assert plan.status == "booked" and str(plan.selected_option_id) == fancy and plan.start_at == b.start_at
 
-    assert book(fancy, accept_cancellation_policy=True)["reason"] == "plan_already_booked"
+    assert book(fancy)["reason"] == "plan_already_booked"
 
 
 def test_no_policy_venue_books_without_acceptance(options, seeded):
     chat = "booking-chat-2"
     opt = {v["name"]: v["option_id"] for v in rank_venues.func(venues=[CHEAP], config=cfg(chat=chat))["ranked_venues"]}["Cheap Eats"]
-    out = book_reservation.func(option_id=opt, date=DAY, time_of_day="20:00", party_size=2, confirmed=True,
-                                phone="+1 (312) 555-0199", config=cfg(chat=chat))
+    out = confirm_flow(book_reservation, cfg(chat=chat), option_id=opt, date=DAY, time_of_day="20:00", party_size=2,
+                       phone="+1 (312) 555-0199")
     assert out["booked"] is True and out["cancellation_policy"] is None
     with session_scope() as s:
         assert s.scalar(select(Booking.cancellation_policy).where(Booking.external_ref.is_not(None), Booking.party_size == 2)) is None
@@ -159,7 +162,9 @@ def test_cancel_previews_the_policy_and_fee_before_anything_changes(options, mon
 
 
 def test_confirmed_cancel_updates_booking_plan_and_posts_a_system_message(options):
-    out = cancel_booking.func(confirmed=True, config=cfg())
+    first = cancel_booking.func(config=cfg())
+    assert first["needs_confirmation"] is True and first.get("cancelled") is not True       # asking to cancel never cancels
+    out = confirm_flow(cancel_booking, cfg())
     assert out["cancelled"] is True and out["venue_name"] == "Fancy Place"
     with session_scope() as s:
         plan = s.scalar(select(Plan).where(Plan.thread_id == CHAT, Plan.status == "cancelled"))
@@ -194,8 +199,8 @@ def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(opt
     chat = "booking-chat-3"
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     opt = rank_venues.func(venues=[CHEAP], config=cfg(chat=chat))["ranked_venues"][0]["option_id"]
-    out = book_reservation.func(option_id=opt, date=DAY, time_of_day="6:30pm", party_size=2, confirmed=True,
-                                phone="312-555-0101", config=cfg(chat=chat))
+    out = confirm_flow(book_reservation, cfg(chat=chat), option_id=opt, date=DAY, time_of_day="6:30pm", party_size=2,
+                       phone="312-555-0101")
     assert out["booked"] is True
 
     with session_scope() as s:
@@ -207,7 +212,7 @@ def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(opt
         system = s.scalars(select(Message).where(Message.plan_id == plan_id, Message.sender_type == "system")).all()
         assert len(system) == 1 and "Alberto booked Cheap Eats" in system[0].text                  # posted in the chat thread
 
-    cancel_booking.func(confirmed=True, config=cfg(chat=chat))
+    confirm_flow(cancel_booking, cfg(chat=chat))
     with session_scope() as s:
         assert [str(n.user_id) for n in s.scalars(select(Notification).where(
             Notification.type == "booking_cancelled", Notification.plan_id == s.scalar(select(Plan.id).where(Plan.thread_id == chat))))] == [BESTE]

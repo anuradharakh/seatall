@@ -11,7 +11,7 @@ from langchain_core.tools import tool
 from sqlalchemy import select
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.context import bind_plan, current_ids, current_plan_ref, current_timezones
+from app.agents.context import bind_plan, current_ids, current_plan_ref, current_timezones, run_state
 from app.services.user_db import (
     get_user_profile,
     find_mentioned_users,
@@ -29,6 +29,7 @@ from app.services.availability_service import get_availability
 from app.services.places_service import PlacesService
 from app.services.consensus import score_and_rank
 from app.services import booking_flow, resolution
+from app.db.models import User
 from app.db.session import session_scope
 from app.memory import notes as notes_memory
 from app.memory import preferences as prefs_memory
@@ -36,6 +37,7 @@ from app.memory.preferences import plan_overrides
 from app.persistence import plans as plan_store
 from app.persistence import rsvp as rsvp_store
 from app.persistence import availability as availability_store
+from app.persistence import confirmations
 from app.persistence import plan_edits, plan_suggestions
 from app.persistence.plan_chat import PlanActionError
 
@@ -356,22 +358,27 @@ def book_reservation(
     phone: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
-    """Book the chosen venue (GUARDED — refuses unless every rule holds).
+    """Book the chosen venue (GUARDED — the server decides, not you).
 
-    `option_id` is the id rank_venues returned for the venue the user picked.
-    It refuses unless: the caller is the plan's organizer; `confirmed` is true
-    (set it ONLY after the user explicitly said yes to this venue, date, time and
-    party size); date, time and party size are known; a mobile `phone` is known
-    (ask the user for it at this step if the tool says it's missing); the table is
-    really open; and, when the venue charges a late-cancellation fee, the user has
-    been told and agreed (`accept_cancellation_policy`). When it refuses it says why
-    (and `alternatives` for a full time) — fix that and retry. Never say something
-    is booked unless it returned booked=true.
+    `option_id` is the id rank_venues returned for the venue the user picked. It refuses unless:
+    the caller is the plan's organizer; date, time and party size are known; a mobile `phone` is
+    known (ask for it if the tool says it's missing); and the table is really open.
+
+    It never books on the first call. Once everything checks out it returns `needs_confirmation`
+    with a summary of the exact booking (venue, day, time, party, and the cancellation fee if there
+    is one). Show that summary to the organizer and wait for their OWN clear "yes" in their next
+    message; do not ask again or call again in the same turn. Then call again with exactly the same
+    details. The server checks the person's actual words and that the details match, so the
+    `confirmed` and `accept_cancellation_policy` flags do not decide anything: a changed detail,
+    an unclear reply or an old proposal simply starts over with a new summary. When it refuses it
+    says why (and `alternatives` for a full time): fix that and retry. Never say something is
+    booked unless it returned booked=true.
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     return booking_flow.book(chat_id, user_id, option_id, date, time_of_day, party_size,
-                             confirmed, accept_cancellation_policy, phone, venue_tz, current_plan_ref(config))
+                             confirmed, accept_cancellation_policy, phone, venue_tz, current_plan_ref(config),
+                             gate=lambda plan_pk, summary, params: _propose_or_go(config, plan_pk, user_id, "book", params, summary))
 
 
 # ── 7. Remember a stated preference ──────────────────────────────────────────
@@ -563,63 +570,104 @@ def decide_suggestion(accept: bool, confirmed: bool = False, suggestion_id: Opti
     return _guarded(lambda: plan_suggestions.resolve(plan_id, chosen[0]["id"], user_id, accept))
 
 
+def _propose_or_go(config, plan_id: str, user_id: str, kind: str, params: dict, summary: str):
+    """The confirmation gate (persistence/confirmations.py): None means this exact action was just confirmed
+    by the person's own message in this run; otherwise a result that carries the proposal to show them."""
+    return confirmations.gate(plan_id, user_id, kind, params, summary, run_state(config))
+
+
+def _not_organizer(plan_id: str, user_id: str) -> dict | None:
+    """Refuse before proposing anything: there is no point asking a non-organizer to confirm."""
+    from app.db.models import Plan
+    from app.persistence.messages import _uuid
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        if plan is None or plan.organizer_id != _uuid(user_id):
+            return {"done": False, "message": "Only the plan's organizer can do that."}
+    return None
+
+
 @tool
 def reschedule_plan(date: str, time_of_day: str, confirmed: bool = False, config: RunnableConfig = None) -> dict:
-    """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to
-    confirm again, so first tell the organizer that and call again with confirmed=true only
-    after they say yes. A booked plan can't be moved: the booking has to be cancelled first.
+    """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to confirm again.
+
+    Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
+    organizer and wait for their own "yes" in their next message, then call again with the same
+    date and time. The server checks their actual words, not the `confirmed` flag. A booked plan
+    can't be moved: the booking has to be cancelled first.
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
-    if not confirmed:
-        return {"done": False, "needs_confirmation": True,
-                "message": "Moving the plan asks everyone to confirm again. Ask the organizer to confirm, then call again with confirmed=true."}
-    return _guarded(lambda: plan_edits.reschedule(plan_id, user_id, _when(date, time_of_day, venue_tz)))
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return refused
+    try:
+        when = _when(date, time_of_day, venue_tz)
+    except PlanActionError as exc:
+        return {"done": False, "message": exc.message}
+    moment = plan_edits.parse_when(when, venue_tz)
+    blocked = _propose_or_go(config, plan_id, user_id, "reschedule", {"start": moment.isoformat()},
+                             f"Move the plan to {plan_edits.when_text(moment, venue_tz)}. Everyone else will be asked to confirm again.")
+    if blocked:
+        return {"done": False, **blocked}
+    return _guarded(lambda: plan_edits.reschedule(plan_id, user_id, when))
 
 
 @tool
 def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Give the plan to another person who has accepted it (ORGANIZER ONLY): they become the
-    organizer and the only one who can book. `to_name` is their first name. Ask the organizer
-    to confirm first, then call again with confirmed=true.
+    organizer and the only one who can book. `to_name` is their first name.
+
+    Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
+    organizer and wait for their own "yes" in their next message, then call again with the same name.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
-    if not confirmed:
-        return {"done": False, "needs_confirmation": True, "message": f"Ask the organizer to confirm handing the plan to {to_name}, then call again with confirmed=true."}
-
-    def run():
-        from app.persistence.plans import current_plan
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return refused
+    from app.persistence.plans import current_plan
+    try:
         with session_scope() as s:
             part = prefs_memory._find_participant(s, current_plan(s, chat_id, current_plan_ref(config)), to_name)
-            target = str(part.user_id) if part else None
-        if not target:
-            raise PlanActionError("invalid", f"{to_name} isn't in this plan")
-        return plan_edits.hand_off(plan_id, user_id, target)
-    try:
-        return _guarded(run)
+            target = str(part.user_id) if part and part.user_id else None
+            target_name = s.get(User, part.user_id).display_name if target else None
     except prefs_memory.PreferenceError as exc:
         return {"done": False, "message": str(exc)}
+    if not target:
+        return {"done": False, "message": f"{to_name} isn't in this plan."}
+    blocked = _propose_or_go(config, plan_id, user_id, "hand_off", {"to": target},
+                             f"Hand the plan to {target_name}. They become the organizer and the only one who can book; you won't be able to.")
+    if blocked:
+        return {"done": False, **blocked}
+    return _guarded(lambda: plan_edits.hand_off(plan_id, user_id, target))
 
 
 @tool
 def cancel_plan(confirmed: bool = False, with_booking: bool = False, config: RunnableConfig = None) -> dict:
-    """Cancel the whole plan and tell everyone (ORGANIZER ONLY). If the plan has a booking,
-    cancelling it also cancels that booking (possibly with a fee): tell the organizer, and
-    only after they say yes call again with confirmed=true and with_booking=true. To cancel
-    just a booking and see its fee first, use cancel_booking instead.
+    """Cancel the whole plan and tell everyone (ORGANIZER ONLY). If the plan has a booking, cancelling
+    the plan also cancels that booking (possibly with a fee): pass with_booking=true then.
+
+    Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
+    organizer and wait for their own "yes" in their next message, then call again with the same
+    arguments. To cancel just a booking and see its fee first, use cancel_booking instead.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
-    if not confirmed:
-        return {"done": False, "needs_confirmation": True, "message": "Ask the organizer to confirm cancelling the whole plan, then call again with confirmed=true."}
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return refused
+    blocked = _propose_or_go(config, plan_id, user_id, "cancel_plan", {"with_booking": bool(with_booking)},
+                             "Cancel the whole plan and tell everyone." + (" This also cancels its booking." if with_booking else ""))
+    if blocked:
+        return {"done": False, **blocked}
     return _guarded(lambda: plan_edits.cancel_plan(plan_id, user_id, with_booking))
 
 
@@ -628,15 +676,23 @@ def cancel_plan(confirmed: bool = False, with_booking: bool = False, config: Run
 def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Cancel this plan's booking (only the plan's organizer can).
 
-    Call it FIRST with confirmed=false: it returns the venue's cancellation policy
-    and the fee that applies right now — tell the user in plain words and ask if
-    they really want to cancel. Only after the user explicitly says yes, call it
-    again with confirmed=true. Never say it is cancelled unless the tool returned
+    Nothing is cancelled on the first call: it returns the venue's cancellation policy and the fee
+    that applies right now, as a summary (needs_confirmation). Tell the organizer in plain words
+    and wait for their own "yes" in their next message, then call again. The server checks their
+    actual words, not the `confirmed` flag. Never say it is cancelled unless the tool returned
     cancelled=true.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
-    return booking_flow.cancel_booking(plan_id, user_id, confirmed)
+    preview = booking_flow.cancel_booking(plan_id, user_id, False)      # who may, what it costs: no side effects
+    if not preview.get("needs_confirmation"):
+        return preview                                                 # not the organizer, nothing to cancel, provider down…
+    fee = preview["fee_cents"]
+    summary = f"Cancel the booking at {preview['venue_name']}. " + (f"It costs ${fee / 100:.0f} now." if fee else "It is free.")
+    blocked = _propose_or_go(config, plan_id, user_id, "cancel_booking", {"fee_cents": fee}, summary)
+    if blocked:
+        return {**{k: v for k, v in preview.items() if k != "message"}, **blocked}
+    return booking_flow.cancel_booking(plan_id, user_id, True)
 
 
 ALL_TOOLS = [

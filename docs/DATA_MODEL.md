@@ -366,6 +366,25 @@ Only `accepted` / `pending` participants vote (API). **Leading option** = most v
 
 Partial unique index: at most one `held` or `confirmed` booking per plan **per option** (allows two tables / dinner + event later).
 
+### `pending_actions` — an action waiting for the person's own "yes"
+
+Added in migration `0004` (decision 2026-10-10). The agent proposes booking, cancelling, rescheduling or handing over a plan; the proposal is stored here and the server executes it only when the same person confirms in a later message (`app/persistence/confirmations.py`). Direct API calls from a person's own button are their own confirmation and do not use this table.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `plan_id` | uuid | Yes | | FK → `plans` (cascade) | |
+| `user_id` | uuid | Yes | | FK → `users` (cascade) | Who must confirm; nobody else's yes counts |
+| `kind` | text | Yes | | IN (`book`, `cancel_booking`, `cancel_plan`, `reschedule`, `hand_off`) | |
+| `params` | jsonb | Yes | | | Exactly what was proposed (venue option, date, time, party size, fee, target...). A changed detail is a new proposal |
+| `summary` | text | Yes | | | What the person was shown, including any cancellation fee |
+| `status` | text | Yes | `'pending'` | IN (`pending`, `confirmed`, `superseded`) | A proposal can be confirmed once; a newer proposal of the same kind supersedes the older |
+| `created_at` | timestamptz | Yes | `now()` | | A confirming message must come from a later agent run than this |
+| `expires_at` | timestamptz | Yes | | | Ten minutes after creation |
+| `resolved_at` | timestamptz | No | | | |
+
+Index `(plan_id, user_id, kind, status)`.
+
 ### `event_registrations` — Luma events (link-only)
 
 | Column | Type | Required | Default | Constraints | Description | v9 |

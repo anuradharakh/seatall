@@ -239,3 +239,27 @@ def test_other_members_activity_does_not_move_the_focus(env):
     assert plan_store.run_default_plan_id(CHAT, ALBERTO) == str(current.id)                       # not the newer plan
     save_message(CHAT, ALBERTO, "now the agent talked about the newer one", sender_type="agent", plan_id=newer_id)
     assert plan_store.run_default_plan_id(CHAT, ALBERTO) == newer_id                              # the agent's own reply moves it
+
+
+def test_the_real_runner_never_lets_a_run_approve_its_own_action(env):
+    """End to end: the model says confirmed=true in the same turn the person asked; nothing happens. Only the
+    person's own clear yes in their NEXT message lets the same call through; a changed mind stops it."""
+    when = dict(date="2026-12-18", time_of_day="1pm", confirmed=True)       # the model sets confirmed=True every time
+    plan_id = plan_store.current_plan_id(CHAT)
+
+    def start_at():
+        with session_scope() as s:
+            return s.get(Plan, uuid.UUID(plan_id)).start_at
+
+    assert start_at() is None
+    run(env, [call("reschedule_plan", **when), say("Shall I move it to Dec 18 at 1 PM?")], "move it to Dec 18 at 1pm")
+    assert start_at() is None                                                # first call: proposed, not done
+
+    run(env, [call("reschedule_plan", **when), say("Not yet, I need a clear yes")], "hmm, what about everyone else?")
+    assert start_at() is None                                                # an unclear reply is not consent
+
+    run(env, [call("reschedule_plan", **{**when, "time_of_day": "3pm"}), say("ok")], "yes")
+    assert start_at() is None                                                # the model changed the time after the yes: new proposal
+
+    run(env, [call("reschedule_plan", **{**when, "time_of_day": "3pm"}), say("Moved")], "yes, go ahead")
+    assert start_at() is not None and start_at().hour in (21, 22)           # 3 PM Chicago, after a clear yes to THAT proposal
