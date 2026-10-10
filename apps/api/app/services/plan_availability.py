@@ -1,0 +1,142 @@
+"""When can this plan's people meet? (ROLLOUT S15c, TEST_001 T06)
+
+Each person is covered by the best source we have, in this order:
+    1. their calendar (free/busy; details are never kept or shown),
+    2. free times they entered for this plan (members without a calendar, and guests),
+    3. the preferred times on their profile (weekday/weekend x morning/afternoon/evening),
+    4. nothing: they have no say yet.
+Free times are intersected across everyone covered. If someone is not covered, or there is no
+overlap, the answer also carries 2-3 concrete proposed times for the group to pick from.
+Only group-level results leave this module — never one person's calendar or slots.
+"""
+
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+DAY_START, DAY_END = 9, 22
+MIN_WINDOW = timedelta(minutes=60)
+MAX_WINDOWS, MAX_PROPOSALS = 8, 3
+DAYS_AHEAD = 7
+PART_OF_DAY = {"morning": (9, 12), "afternoon": (12, 17), "evening": (17, 22)}
+PROPOSAL_START, PROPOSAL_LENGTH = time(19, 0), timedelta(hours=2)
+WEEKEND = (4, 5, 6)           # Fri, Sat, Sun evenings are the natural first proposals
+
+
+def _bounds(now: datetime, tz: ZoneInfo, days: int) -> list[tuple[datetime, datetime]]:
+    """Each day's 9:00-22:00 on the outing's clock, starting no earlier than `now`."""
+    out = []
+    for d in range(days):
+        day = (now.astimezone(tz) + timedelta(days=d)).date()
+        start = max(datetime.combine(day, time(DAY_START), tzinfo=tz), now.astimezone(tz))
+        end = datetime.combine(day, time(DAY_END), tzinfo=tz)
+        if end > start:
+            out.append((start, end))
+    return out
+
+
+def _clip(intervals, bounds):
+    """The parts of `intervals` that fall inside the day bounds."""
+    out = []
+    for bs, be in bounds:
+        for s, e in intervals:
+            lo, hi = max(s, bs), min(e, be)
+            if hi > lo:
+                out.append((lo, hi))
+    return sorted(out)
+
+
+def _subtract(bounds, busy):
+    """Day bounds minus busy intervals."""
+    free = []
+    for bs, be in bounds:
+        cursor = bs
+        for s, e in sorted(x for x in busy if x[1] > bs and x[0] < be):
+            if s > cursor:
+                free.append((cursor, min(s, be)))
+            cursor = max(cursor, e)
+        if cursor < be:
+            free.append((cursor, be))
+    return free
+
+
+def _from_preferred(prefs: list[str], bounds, tz: ZoneInfo):
+    out = []
+    for bs, be in bounds:
+        weekend = bs.astimezone(tz).weekday() >= 5
+        for pref in prefs:
+            kind, part = pref.split("_", 1)
+            if (kind == "weekend") != weekend or part not in PART_OF_DAY:
+                continue
+            h0, h1 = PART_OF_DAY[part]
+            lo = max(bs, datetime.combine(bs.date(), time(h0), tzinfo=tz))
+            hi = min(be, datetime.combine(bs.date(), time(h1), tzinfo=tz))
+            if hi > lo:
+                out.append((lo, hi))
+    return sorted(out)
+
+
+def _intersect(a, b):
+    out = []
+    for s1, e1 in a:
+        for s2, e2 in b:
+            lo, hi = max(s1, s2), min(e1, e2)
+            if hi > lo:
+                out.append((lo, hi))
+    return sorted(out)
+
+
+def _label(start: datetime, end: datetime, tz: ZoneInfo) -> str:
+    s, e = start.astimezone(tz), end.astimezone(tz)
+    return f"{s:%a %b %-d} · {s:%-I:%M %p}–{e:%-I:%M %p} {s:%Z}".rstrip()
+
+
+def _window(start, end, tz) -> dict:
+    return {"start": start.astimezone(timezone.utc).isoformat(), "end": end.astimezone(timezone.utc).isoformat(), "label": _label(start, end, tz)}
+
+
+def compute(people: list[dict], tz_name: str, now: datetime | None = None, days: int = DAYS_AHEAD) -> dict:
+    """people: [{name, busy: [(s,e)]|None (calendar), slots: [(s,e)]|None, preferred: [str]|None}]."""
+    tz = ZoneInfo(tz_name)
+    now = now or datetime.now(timezone.utc)
+    bounds = _bounds(now, tz, days)
+    sources = {"calendar": [], "slots": [], "preferred_times": [], "none": []}
+    free_per_person = []
+    for p in people:
+        if p.get("busy") is not None:
+            sources["calendar"].append(p["name"])
+            free_per_person.append(_subtract(bounds, p["busy"]))
+        elif p.get("slots"):
+            sources["slots"].append(p["name"])
+            free_per_person.append(_clip(p["slots"], bounds))
+        elif p.get("preferred"):
+            sources["preferred_times"].append(p["name"])
+            free_per_person.append(_from_preferred(p["preferred"], bounds, tz))
+        else:
+            sources["none"].append(p["name"])
+
+    common = None
+    for free in free_per_person:
+        common = free if common is None else _intersect(common, free)
+    windows = [_window(s, e, tz) for s, e in (common or []) if e - s >= MIN_WINDOW][:MAX_WINDOWS]
+
+    proposals = []
+    if sources["none"] or not windows:
+        # Candidate evenings, best first: most known people free, then Fri/Sat/Sun, then soonest.
+        scored = []
+        for bs, _ in bounds:
+            start = datetime.combine(bs.astimezone(tz).date(), PROPOSAL_START, tzinfo=tz)
+            if start <= now:
+                continue
+            free_count = sum(1 for free in free_per_person if any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in free))
+            scored.append((-free_count, start.weekday() not in WEEKEND, start, free_count))
+        for _, _, start, free_count in sorted(scored)[:MAX_PROPOSALS]:
+            proposals.append({**_window(start, start + PROPOSAL_LENGTH, tz), "free": free_count, "of": len(free_per_person)})
+        proposals.sort(key=lambda w: w["start"])
+
+    if windows and not sources["none"]:
+        note = f"Found common free times for {len(people) - len(sources['none'])} people."
+    elif windows:
+        note = "Common free times for the people whose availability is known; ask the rest, or offer the proposed times."
+    else:
+        note = "No shared free time is known yet. Offer the proposed times and let the group pick."
+    return {"windows": windows, "sources": sources, "proposals": proposals, "note": note}

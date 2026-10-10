@@ -3,6 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
+from app.persistence import availability as availability_store
 from app.persistence import plan_edits, plan_suggestions, rsvp, votes
 from app.persistence.plan_chat import HTTP_STATUS, PlanActionError
 from app.persistence.votes import VoteError
@@ -40,6 +41,15 @@ class HandOff(BaseModel):
 class CancelPlan(BaseModel):
     with_booking: bool = False
     expected_version: int | None = None
+
+
+class Slot(BaseModel):
+    start_at: str
+    end_at: str
+
+
+class AvailabilityBody(BaseModel):
+    slots: list[Slot]
 
 
 class Decision(BaseModel):
@@ -102,6 +112,25 @@ def post_hand_off(plan_id: str, body: HandOff, user_id: str):
 @router.post("/{plan_id}/cancel-plan")
 def post_cancel_plan(plan_id: str, body: CancelPlan, user_id: str):
     return _act(plan_edits.cancel_plan, plan_id, user_id, body.with_booking, body.expected_version)
+
+
+@router.put("/{plan_id}/availability")
+def put_availability(plan_id: str, body: AvailabilityBody, user_id: str):
+    """Replace the caller's free times for this plan (for people without a calendar, and guests)."""
+    return _act(availability_store.set_slots, plan_id, user_id, [s.model_dump() for s in body.slots])
+
+
+@router.get("/{plan_id}/availability")
+def get_availability_for_plan(plan_id: str, user_id: str):
+    """The caller's own free times plus the group-level answer (never anyone else's times)."""
+    mine = _act(availability_store.my_slots, plan_id, user_id)
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.persistence.messages import _uuid
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        thread, plan_tz = plan.thread_id, plan.timezone
+    return {"my_slots": mine, **_act(availability_store.for_plan, thread, [], plan_tz)}
 
 
 @router.post("/{plan_id}/complete")
