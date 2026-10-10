@@ -264,6 +264,10 @@ class BookingStore:
 
     # ── holds and capacity ───────────────────────────────────────────────────
 
+    def expire_holds(self) -> int:
+        """Expire overdue holds now; returns how many this call picked up."""
+        return self._expire_holds()
+
     def _expire_holds(self) -> int:
         """Expire overdue holds and give their capacity back, once each."""
         now = self._now()
@@ -274,6 +278,7 @@ class BookingStore:
                 ORDER BY slot_id, hold_id
                 FOR UPDATE SKIP LOCKED
             """), {"now": now}).all()
+            expired = 0
             by_slot: dict[str, list] = defaultdict(list)
             for hold_id, slot_id, party_size in overdue:
                 by_slot[slot_id].append((hold_id, party_size))
@@ -286,7 +291,8 @@ class BookingStore:
                     """), {"h": hold_id, "now": now}).rowcount
                     if moved:
                         self._restore_capacity(conn, slot_id, party_size)
-            return len(overdue)
+                        expired += 1
+            return expired
 
     @staticmethod
     def _restore_capacity(conn, slot_id: str, party_size: int) -> None:

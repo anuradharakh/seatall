@@ -1,8 +1,12 @@
+import hmac
+import logging
 import os
+import time
 from datetime import date
+from uuid import uuid4
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, Header, Query, status
+from fastapi import FastAPI, Header, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -37,13 +41,64 @@ app = FastAPI(
     ),
 )
 
+# Called server to server by the SeatAll backend, so browsers get no CORS access unless listed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[o.strip() for o in os.getenv("BOOKING_CORS_ORIGINS", "").split(",") if o.strip()],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+log = logging.getLogger("booking")
+if not log.handlers and not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+OPEN_PATHS = {"/health", "/health/ready"}   # probes need no credential
+KEY_HEADER = "X-Service-Key"
+
+
+def service_key() -> str:
+    return os.getenv("BOOKING_API_KEY", "")
+
+
+def check_settings() -> None:
+    """Outside local development the service must not start without its credential."""
+    if booking_env() != "local" and not service_key():
+        raise RuntimeError(f"BOOKING_API_KEY must be set when BOOKING_ENV is {booking_env()!r}.")
+
+
+check_settings()
+
+
+def _error(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"error": {"code": code, "message": message}})
+
+
+@app.middleware("http")
+async def guard_and_log(request: Request, call_next):
+    """Require the service credential, tag the request with an id, and log it without personal data."""
+    request_id = request.headers.get("X-Request-Id") or uuid4().hex[:12]
+    started = time.perf_counter()
+    key = service_key()
+    if key and request.url.path not in OPEN_PATHS and request.method != "OPTIONS":
+        supplied = request.headers.get(KEY_HEADER, "")
+        if not hmac.compare_digest(supplied.encode(), key.encode()):
+            response = _error(401, "unauthorized", "A valid service key is required.")
+        else:
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
+    response.headers["X-Request-Id"] = request_id
+    # Path only: query strings and bodies can hold user ids, names and emails.
+    log.info("%s %s %s %.0fms id=%s", request.method, request.url.path, response.status_code,
+             (time.perf_counter() - started) * 1000, request_id)
+    return response
+
+
+def require_debug_tools() -> None:
+    """Reset and state dumps are for local and demo environments, never prod."""
+    if booking_env() == "prod":
+        raise BookingError(404, "not_found", "Not found.")
 
 
 @app.exception_handler(BookingError)
@@ -197,15 +252,23 @@ def cancel_reservation(reservation_id: str):
 
 @app.get("/v1/debug/state", response_model=StateSummary)
 def debug_state():
-    """Development-only summary of what is stored."""
+    """Development-only summary of what is stored (off when BOOKING_ENV is prod)."""
+    require_debug_tools()
     return store.state_summary()
 
 
 @app.post("/v1/debug/reset", response_model=StateSummary)
 def debug_reset():
-    """Development-only reset: remove all registered venues and booking state."""
+    """Development-only reset: remove all registered venues and booking state (off in prod)."""
+    require_debug_tools()
     store.reset()
     return store.state_summary()
+
+
+@app.post("/v1/internal/expire-holds")
+def expire_holds():
+    """Expire overdue holds now. A scheduler can call this; it is safe to call from several places at once."""
+    return {"expired": store.expire_holds()}
 
 
 if __name__ == "__main__":

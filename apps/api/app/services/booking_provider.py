@@ -29,6 +29,9 @@ def _base() -> str:
 
 
 def _call(method: str, path: str, headers: dict | None = None, **kwargs) -> dict:
+    key = os.getenv("BOOKING_PROVIDER_KEY")   # the provider's service credential (required when it is deployed)
+    if key:
+        headers = {**(headers or {}), "X-Service-Key": key}
     try:
         resp = requests.request(method, _base() + path, headers=headers, timeout=TIMEOUT, **kwargs)
     except (requests.ConnectionError, requests.Timeout) as exc:
