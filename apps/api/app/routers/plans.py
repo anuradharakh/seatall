@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.persistence import rsvp, votes
+from app.persistence import plan_edits, plan_suggestions, rsvp, votes
 from app.persistence.plan_chat import HTTP_STATUS, PlanActionError
 from app.persistence.votes import VoteError
 
@@ -17,6 +17,33 @@ class NewVote(BaseModel):
 
 class NewRsvp(BaseModel):
     status: str   # pending | accepted | declined
+
+
+class NewSuggestion(BaseModel):
+    kind: str                                # time | venue | other
+    proposed_start_at: str | None = None     # ISO 8601; no zone means the plan's own
+    proposed_option_id: str | None = None
+    note: str | None = None
+
+
+class Reschedule(BaseModel):
+    start_at: str
+    end_at: str | None = None
+    expected_version: int | None = None
+
+
+class HandOff(BaseModel):
+    new_organizer_id: str
+    expected_version: int | None = None
+
+
+class CancelPlan(BaseModel):
+    with_booking: bool = False
+    expected_version: int | None = None
+
+
+class Decision(BaseModel):
+    expected_version: int | None = None
 
 
 @router.post("/{plan_id}/votes")
@@ -33,6 +60,48 @@ def post_rsvp(plan_id: str, body: NewRsvp, user_id: str):
         return rsvp.set_rsvp(plan_id, user_id, body.status)
     except PlanActionError as exc:
         raise HTTPException(status_code=HTTP_STATUS[exc.kind], detail=exc.message)
+
+
+def _act(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except PlanActionError as exc:
+        raise HTTPException(status_code=HTTP_STATUS[exc.kind], detail=exc.message)
+
+
+@router.post("/{plan_id}/suggestions")
+def post_suggestion(plan_id: str, body: NewSuggestion, user_id: str):
+    return _act(plan_suggestions.create, plan_id, user_id, body.kind, body.proposed_start_at, body.proposed_option_id, body.note)
+
+
+@router.get("/{plan_id}/suggestions")
+def get_suggestions(plan_id: str, user_id: str):
+    return {"suggestions": _act(plan_suggestions.list_for, plan_id, user_id)}
+
+
+@router.post("/{plan_id}/suggestions/{suggestion_id}/accept")
+def accept_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Decision | None = None):
+    return _act(plan_suggestions.resolve, plan_id, suggestion_id, user_id, True, body.expected_version if body else None)
+
+
+@router.post("/{plan_id}/suggestions/{suggestion_id}/dismiss")
+def dismiss_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Decision | None = None):
+    return _act(plan_suggestions.resolve, plan_id, suggestion_id, user_id, False, body.expected_version if body else None)
+
+
+@router.post("/{plan_id}/reschedule")
+def post_reschedule(plan_id: str, body: Reschedule, user_id: str):
+    return _act(plan_edits.reschedule, plan_id, user_id, body.start_at, body.end_at, body.expected_version)
+
+
+@router.post("/{plan_id}/organizer")
+def post_hand_off(plan_id: str, body: HandOff, user_id: str):
+    return _act(plan_edits.hand_off, plan_id, user_id, body.new_organizer_id, body.expected_version)
+
+
+@router.post("/{plan_id}/cancel-plan")
+def post_cancel_plan(plan_id: str, body: CancelPlan, user_id: str):
+    return _act(plan_edits.cancel_plan, plan_id, user_id, body.with_booking, body.expected_version)
 
 
 @router.post("/{plan_id}/complete")

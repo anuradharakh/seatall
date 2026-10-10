@@ -273,8 +273,8 @@ Uses `conversations` + `messages` from S2 — no schema change.
 
 ### S15 — Plan flows
 
-- [ ] RSVP endpoints (`pending` / `accepted` / `declined`), "Suggest a change" (`plan_suggestions`), organizer decides
-- [ ] Organizer hand-off, reschedule (`revision + 1`), cancel (everyone told)
+- [x] (S15a `POST /api/plans/{id}/rsvp` + `set_my_rsvp`; S15b `POST/GET /api/plans/{id}/suggestions`, `…/suggestions/{sid}/accept|dismiss`, `suggest_change` + `decide_suggestion` tools) RSVP endpoints (`pending` / `accepted` / `declined`), "Suggest a change" (`plan_suggestions`), organizer decides
+- [x] (S15b `POST /api/plans/{id}/organizer`, `/reschedule`, `/cancel-plan`; tools `hand_off_plan`, `reschedule_plan`, `cancel_plan`; a reschedule resets everyone's RSVP to pending, a plan with a booking is cancelled together with it) Organizer hand-off, reschedule (`revision + 1`), cancel (everyone told)
 - [ ] `availability_slots` for members without a calendar and for guests; precedence: calendar → slots → preferred times → propose 2–3 times
 - [ ] Chat and wizard edit the same plan; `plans.version` prevents silent overwrites
 
