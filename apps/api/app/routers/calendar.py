@@ -63,6 +63,8 @@ def calendar_callback(code: str = None, state: str = None, error: str = None):
         return HTMLResponse(_callback_html(f"Connected {info['email']}. You can close this tab and return to SeatAll."))
     except CalendarError as exc:
         return HTMLResponse(_callback_html(f"Couldn't connect: {exc.message}", ok=False))
+    except google_calendar.ScopeNotGranted as exc:
+        return HTMLResponse(_callback_html(str(exc), ok=False))
     except Exception:
         return HTMLResponse(_callback_html("Couldn't connect to Google. Please try again.", ok=False))
 
