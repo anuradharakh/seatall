@@ -71,14 +71,14 @@ def sync_participants(session, plan: Plan, member_ids: list[str]) -> None:
     ))
     have = {r.user_id for r in rows}
     for row in rows:
-        if row.user_id not in wanted:
+        if row.user_id not in wanted and row.response_status != "declined":    # a decline is a record worth keeping
             session.delete(row)
     for uid in wanted - have:
         session.add(PlanParticipant(
             plan_id=plan.id, user_id=uid, response_status="pending",
             invited_by=plan.organizer_id, plan_prefs_source="self",
         ))
-    plan.party_size = len(wanted)
+    plan.party_size = len(wanted) - sum(1 for r in rows if r.user_id in wanted and r.response_status == "declined")
     session.flush()
     ensure_plan_conversation(session, plan.id)
 
@@ -176,9 +176,10 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
     from app.persistence import votes
     people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
         select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
-    participants = session.scalars(
+    participants_list = list(session.scalars(
         select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)
-    )
+    ))
+    participants = participants_list
     options = session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
     bookings = session.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at))
     return {
@@ -192,6 +193,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
         "votes": votes.summary(session, plan),
         "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
+        "my_rsvp": next((p.response_status for p in participants_list if p.user_id == viewer), None) if viewer else None,
         "book_option_ids": votes.summary(session, plan)["leading_option_ids"] if viewer == plan.organizer_id else [],
         "participants": [{
             "user_id": str(p.user_id) if p.user_id else None,

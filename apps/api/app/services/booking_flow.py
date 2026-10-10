@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from app.db.models import Booking, PlanOption, User
 from app.db.session import session_scope
 from app.persistence.messages import _uuid, save_message
+from app.persistence import plan_chat
 from app.persistence.plans import current_plan
 from app.services import booking_provider as provider
 from app.services import clock
@@ -31,14 +32,6 @@ log = logging.getLogger(__name__)
 
 MATCH_MINUTES = 15  # a requested time within this of a provider slot counts as that slot
 E164 = re.compile(r"^\+[1-9][0-9]{6,14}$")
-
-
-def _notify_others(session, plan, actor: uuid.UUID, kind: str, body: str) -> None:
-    """A bell alert for every other person in the plan (members only; guests have no account)."""
-    from app.db.models import Notification, PlanParticipant
-    for uid in session.scalars(select(PlanParticipant.user_id).where(
-            PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None), PlanParticipant.user_id != actor)):
-        session.add(Notification(user_id=uid, plan_id=plan.id, group_id=plan.group_id, type=kind, body=body))
 
 
 def _fail(reason: str, message: str, **extra) -> dict:
@@ -242,7 +235,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             who = user.display_name
             line = (f"{who} booked {venue['name']} for {party_size} on {starts.astimezone(ZoneInfo(venue['timezone'])):%a %b %-d at %-I:%M %p}"
                     f" (demo booking, code {res['confirmation_code']}).")
-            _notify_others(s, plan, caller, "booking_confirmed", line)
+            plan_chat.notify(s, plan, "booking_confirmed", line, actor=caller)
             thread_id = plan.thread_id
     except IntegrityError:
         return _fail("already_booked", "This venue is already booked for this plan.")
@@ -300,7 +293,7 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
         booking.status, booking.cancelled_reason = "cancelled", "by_user"
         plan = s.get(Plan, booking.plan_id)
         plan.status, plan.cancelled_at = "cancelled", func.now()
-        _notify_others(s, plan, caller, "booking_cancelled", f"The booking at {venue_name} was cancelled.")
+        plan_chat.notify(s, plan, "booking_cancelled", f"The booking at {venue_name} was cancelled.", actor=caller)
     fee_text = f" A ${fee_cents / 100:.0f} late-cancellation fee applies." if fee_cents else ""
     text = f"The booking at {venue_name} was cancelled.{fee_text}"
     if thread_id:

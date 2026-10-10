@@ -33,6 +33,8 @@ from app.memory import notes as notes_memory
 from app.memory import preferences as prefs_memory
 from app.memory.preferences import plan_overrides
 from app.persistence import plans as plan_store
+from app.persistence import rsvp as rsvp_store
+from app.persistence.plan_chat import PlanActionError
 
 _places = PlacesService()
 
@@ -149,6 +151,9 @@ def resolve_participants(
         ids = [i for i in ids if i not in set(ex["matched"])]
 
     ids = list(dict.fromkeys(ids))  # dedupe, keep order
+    with session_scope() as s:
+        left_out = rsvp_store.declined_user_ids(s, chat_id) - {user_id}   # said "can't make it": their prefs don't count
+    ids = [i for i in ids if i not in left_out]
     member_ids_out = [i for i in ids if i in resolution.USERS]
     guest_ids = [i for i in ids if i in resolution.GUESTS]
 
@@ -381,7 +386,26 @@ def recall_memory(query: str = "", config: RunnableConfig = None) -> dict:
     return notes_memory.recall_for_plan(chat_id, user_id, query)
 
 
-# ── 9. Cancel the booking (GUARDED) ──────────────────────────────────────────
+# ── 9. RSVP ───────────────────────────────────────────────────────────────────
+@tool
+def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
+    """Record the speaker's answer to the current plan: "accepted" for "I'm in", "declined"
+    for "I can't make it" (and no alternative offered), "pending" if they take it back.
+    If they say they can't make it but propose another time or place, do NOT decline —
+    that is a suggestion (suggest_change). The speaker is known from the chat. A declined
+    person stays on the plan but their preferences stop shaping the venue ranking.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = plan_store.current_plan_id(chat_id)
+    if not plan_id:
+        return {"saved": False, "message": "There is no plan in this chat yet."}
+    try:
+        return {"saved": True, **rsvp_store.set_rsvp(plan_id, user_id, status)}
+    except PlanActionError as exc:
+        return {"saved": False, "message": exc.message}
+
+
+# ── 10. Cancel the booking (GUARDED) ──────────────────────────────────────────
 @tool
 def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Cancel this plan's booking (only the plan's organizer can).
@@ -407,4 +431,5 @@ ALL_TOOLS = [
     cancel_booking,
     remember_preference,
     recall_memory,
+    set_my_rsvp,
 ]
