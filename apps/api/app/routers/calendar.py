@@ -6,6 +6,8 @@ from pydantic import BaseModel
 
 from app.persistence import calendar
 from app.persistence.calendar import CalendarError
+from app.security import oauth_state
+from app.security.oauth_state import StateError
 from app.services import google_calendar
 from app.services.user_db import get_user_profile
 
@@ -48,7 +50,7 @@ def calendar_connect(user_id: str):
     login_hint = (get_user_profile(user_id) or {}).get("email")
     return {
         "configured": True,
-        "auth_url": google_calendar.build_auth_url(state=user_id, login_hint=login_hint),
+        "auth_url": google_calendar.build_auth_url(state=oauth_state.issue(user_id), login_hint=login_hint),
     }
 
 
@@ -58,8 +60,12 @@ def calendar_callback(code: str = None, state: str = None, error: str = None):
     if error or not code or not state:
         return HTMLResponse(_callback_html("Connection was cancelled.", ok=False))
     try:
+        user_id = oauth_state.verify(state)          # the user comes ONLY from a state we signed; nothing is exchanged otherwise
+    except StateError as exc:
+        return HTMLResponse(_callback_html(str(exc), ok=False))
+    try:
         tok = google_calendar.exchange_code(code)
-        info = calendar.save_connection(state, tok)
+        info = calendar.save_connection(user_id, tok)
         return HTMLResponse(_callback_html(f"Connected {info['email']}. You can close this tab and return to SeatAll."))
     except CalendarError as exc:
         return HTMLResponse(_callback_html(f"Couldn't connect: {exc.message}", ok=False))
