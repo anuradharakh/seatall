@@ -44,6 +44,7 @@ def provider(monkeypatch_module):
     env = {
         **os.environ,
         "BOOKING_ENV": "local",
+        "BOOKING_API_KEY": "test-service-key",     # the provider refuses callers without it
         "BOOKING_DATABASE_URL": os.getenv("TEST_BOOKING_DATABASE_URL", "postgresql+psycopg://booking_app:booking_app@localhost:5432/seatall_test"),
         "BOOKING_ADMIN_DATABASE_URL": os.getenv("TEST_BOOKING_ADMIN_DATABASE_URL", "postgresql+psycopg://seatall:seatall@localhost:5432/seatall_test"),
     }
@@ -61,8 +62,10 @@ def provider(monkeypatch_module):
     else:
         proc.kill()
         pytest.fail("demo provider did not start")
-    requests.post(url + "/v1/debug/reset", timeout=5).raise_for_status()   # start from an empty provider
+    assert requests.get(url + "/v1/venues", timeout=5).status_code == 401      # no key, no service
+    requests.post(url + "/v1/debug/reset", headers={"X-Service-Key": "test-service-key"}, timeout=5).raise_for_status()
     monkeypatch_module.setenv("BOOKING_PROVIDER_URL", url)
+    monkeypatch_module.setenv("BOOKING_PROVIDER_KEY", "test-service-key")   # the backend's client sends it
     yield url
     proc.terminate()
 

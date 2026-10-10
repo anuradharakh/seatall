@@ -10,7 +10,7 @@ from app.config import SCHEMA, get_url
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)  # keep the service's own loggers alive
 
 
 def _url() -> str:

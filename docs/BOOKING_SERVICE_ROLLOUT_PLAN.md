@@ -77,10 +77,10 @@ BK1 schema ──► BK2 SQL store ──► BK3 wiring ──┬─► BK4 hard
 
 ### BK4 — Hardening
 
-- [ ] A required credential on every call (a shared secret header for now; Cloud Run identity tokens at deploy time), checked on a constant-time comparison
-- [ ] Debug reset and state endpoints work only when `BOOKING_ENV` is not `prod`; CORS limited to configured origins
-- [ ] A protected internal endpoint to run the hold-expiry sweep (for a scheduler)
-- [ ] Request logging with a request id; no personal data in logs
+- [x] A credential on every call except the health probes (header `X-Service-Key` = `BOOKING_API_KEY`, constant-time comparison; the service refuses to start outside local without it). Cloud Run identity tokens are added at deploy time (BK7)
+- [x] Debug reset and state endpoints answer 404 when `BOOKING_ENV` is `prod`; CORS only for origins in `BOOKING_CORS_ORIGINS` (none by default)
+- [x] `POST /v1/internal/expire-holds` runs the hold-expiry sweep (for a scheduler; safe to call from several places)
+- [x] Request logging with a request id; no personal data in logs
 
 **Done when:** a call without the credential gets `401`, and nothing destructive is reachable in production mode.
 
