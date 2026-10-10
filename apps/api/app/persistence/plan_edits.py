@@ -131,3 +131,87 @@ def cancel_plan(plan_id: str, user_id: str, with_booking: bool = False, expected
         conv = plan_chat.conversation_id(s, plan)
     plan_chat.announce(conv, user_id, line, plan_id)
     return {"status": "cancelled", "booking_cancelled": False}
+
+
+# ── details (the "wizard" and the chat edit the same fields) ─────────────────
+INTENTS, CATEGORIES = ("dining", "event", "surprise"), ("dining", "event")
+TEXT_FIELDS = {"title": 100, "area_preference": 100, "occasion": 100, "time_flexibility": 50, "subcategory": 50}
+EDITABLE = set(TEXT_FIELDS) | {"party_size", "budget_tier", "vibes", "intent", "category"}
+
+
+def _clean_details(changes: dict) -> dict:
+    unknown = set(changes) - EDITABLE
+    if unknown:
+        raise PlanActionError("invalid", f"These can't be edited: {', '.join(sorted(unknown))}")
+    out = {}
+    for key, value in changes.items():
+        if key in TEXT_FIELDS:
+            text = (value or "").strip() or None
+            if text and len(text) > TEXT_FIELDS[key]:
+                raise PlanActionError("invalid", f"{key} is longer than {TEXT_FIELDS[key]} characters")
+            out[key] = text
+        elif key == "party_size":
+            if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 20:
+                raise PlanActionError("invalid", "party_size must be a whole number from 1 to 20")
+            out[key] = value
+        elif key == "budget_tier":
+            if value is not None and (not isinstance(value, int) or not 1 <= value <= 4):
+                raise PlanActionError("invalid", "budget_tier must be 1 to 4")
+            out[key] = value
+        elif key == "vibes":
+            if not isinstance(value, list) or len(value) > 5 or not all(isinstance(v, str) and 0 < len(v.strip()) <= 30 for v in value):
+                raise PlanActionError("invalid", "vibes must be up to 5 short words")
+            out[key] = [v.strip().lower() for v in value]
+        elif key == "intent" and value not in INTENTS or key == "category" and value not in CATEGORIES:
+            raise PlanActionError("invalid", f"{key} must be one of: {', '.join(INTENTS if key == 'intent' else CATEGORIES)}")
+        else:
+            out[key] = value
+    if not out:
+        raise PlanActionError("invalid", "Nothing to change")
+    return out
+
+
+def update_details(plan_id: str, user_id: str, changes: dict, expected_version: int | None = None) -> dict:
+    """Edit the plan's details (title, area, party size, budget, vibes, ...). Organizer only."""
+    uid = _uuid(user_id)
+    with session_scope() as s:
+        plan = locked_plan(s, plan_id, user_id, expected_version, statuses=OPEN)
+        clean = _clean_details(changes)
+        changed = {k: v for k, v in clean.items() if getattr(plan, k) != v}
+        for key, value in changed.items():
+            setattr(plan, key, value)
+        if changed:
+            plan.version += 1
+            line = f"{s.get(User, uid).display_name} updated the plan: " + ", ".join(f"{k.replace('_', ' ')} → {v}" for k, v in changed.items()) + "."
+            plan_chat.notify(s, plan, "plan_updated", line, actor=uid)
+            conv = plan_chat.conversation_id(s, plan)
+        out = {"version": plan.version, "changed": sorted(changed)}
+    if changed:
+        plan_chat.announce(conv, user_id, line, plan_id)
+    return out
+
+
+def set_area(plan_id: str, user_id: str, area: str) -> dict:
+    """Anyone in the plan can answer "downtown or nearby?" (TEST_001 T07); it sets the plan's area."""
+    from app.db.models import PlanParticipant
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    area = (area or "").strip()
+    if not area or len(area) > TEXT_FIELDS["area_preference"]:
+        raise PlanActionError("invalid", "Say which area, in a few words")
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.id == pid).with_for_update()) if pid else None
+        if plan is None:
+            raise PlanActionError("not_found", "Plan not found")
+        me = s.scalar(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id == uid)) if uid else None
+        if me is None or me.response_status == "declined":
+            raise PlanActionError("forbidden", "Only people who are in the plan can set the area")
+        if plan.status not in OPEN:
+            raise PlanActionError("conflict", f"This plan is {plan.status}")
+        if plan.area_preference == area:
+            return {"version": plan.version, "changed": []}
+        plan.area_preference, plan.version = area, plan.version + 1
+        line = f"{s.get(User, uid).display_name} chose the area: {area}."
+        plan_chat.notify(s, plan, "plan_updated", line, actor=uid)
+        conv, out = plan_chat.conversation_id(s, plan), {"version": plan.version, "changed": ["area_preference"]}
+    plan_chat.announce(conv, user_id, line, plan_id)
+    return out

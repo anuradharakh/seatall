@@ -52,6 +52,11 @@ class AvailabilityBody(BaseModel):
     slots: list[Slot]
 
 
+class PlanDetails(BaseModel):
+    changes: dict            # title, area_preference, party_size, budget_tier, vibes, occasion, time_flexibility, intent, category, subcategory
+    expected_version: int | None = None
+
+
 class Decision(BaseModel):
     expected_version: int | None = None
 
@@ -97,6 +102,12 @@ def accept_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Deci
 @router.post("/{plan_id}/suggestions/{suggestion_id}/dismiss")
 def dismiss_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Decision | None = None):
     return _act(plan_suggestions.resolve, plan_id, suggestion_id, user_id, False, body.expected_version if body else None)
+
+
+@router.patch("/{plan_id}")
+def patch_plan(plan_id: str, body: PlanDetails, user_id: str):
+    """Edit the plan's details (organizer only). Send the version you last saw; a stale one gets 409."""
+    return _act(plan_edits.update_details, plan_id, user_id, body.changes, body.expected_version)
 
 
 @router.post("/{plan_id}/reschedule")
@@ -151,7 +162,7 @@ def complete_plan(plan_id: str, user_id: str, background: BackgroundTasks):
             raise HTTPException(status_code=403, detail="Only the organizer can complete the plan")
         if plan.status != "booked":
             raise HTTPException(status_code=409, detail=f"A plan must be booked to complete it (it is {plan.status})")
-        plan.status, plan.completed_at = "completed", func.now()
+        plan.status, plan.completed_at, plan.version = "completed", func.now(), plan.version + 1
     background.add_task(_consolidate, plan_id)
     return {"status": "completed", "learning": True}
 
