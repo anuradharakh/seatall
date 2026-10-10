@@ -34,6 +34,7 @@ from app.memory import preferences as prefs_memory
 from app.memory.preferences import plan_overrides
 from app.persistence import plans as plan_store
 from app.persistence import rsvp as rsvp_store
+from app.persistence import availability as availability_store
 from app.persistence import plan_edits, plan_suggestions
 from app.persistence.plan_chat import PlanActionError
 
@@ -190,23 +191,52 @@ def resolve_participants(
 # ── 2. Check calendars ───────────────────────────────────────────────────────
 @tool
 def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
-    """Check the group's calendars and return common free time windows.
+    """Find when the group can meet, using the best source for each person: their calendar,
+    then free times they entered for this plan, then the preferred times on their profile.
 
-    IMPORTANT: call this BEFORE asking the user what time they want. Only ask the
-    user for a time if this returns members in `not_connected` (no calendar) and
-    no usable `common_free_windows`. Pass the member_ids from resolve_participants
-    (or just the current user for a solo plan).
+    IMPORTANT: call this BEFORE asking the user what time they want. If `common_free_windows`
+    has entries, propose one. If `proposed_times` is returned (someone's availability is unknown,
+    or nothing overlaps), offer those 2-3 times and let the group pick; people in
+    `no_availability_info` can say when they're free (offer_availability). Only counts and names
+    of sources are returned, never anyone's calendar details. Pass the member_ids from
+    resolve_participants (or just the current user for a solo plan).
     """
-    user_id, _ = current_ids(config)
+    user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     ids = member_ids or [user_id]
-    avail = get_availability(ids, venue_tz=venue_tz)
+    result = availability_store.for_plan(chat_id, ids, venue_tz)
+    src = result["sources"]
     return {
-        "common_free_windows": [w["label"] for w in avail.get("common_free_windows", [])],
-        "connected": avail.get("connected", []),
-        "not_connected": avail.get("not_connected", []),
-        "note": avail.get("note", ""),
+        "common_free_windows": [w["label"] for w in result["windows"]],
+        "from_calendar": src["calendar"], "from_entered_times": src["slots"],
+        "from_preferred_times": src["preferred_times"], "no_availability_info": src["none"],
+        "connected": src["calendar"], "not_connected": src["slots"] + src["preferred_times"] + src["none"],
+        "proposed_times": [{"label": p["label"], "free": p["free"], "of": p["of"]} for p in result["proposals"]],
+        "note": result["note"],
     }
+
+
+@tool
+def offer_availability(date: str, start_time: str, end_time: str, config: RunnableConfig = None) -> dict:
+    """Record that the speaker is free on `date` (YYYY-MM-DD) from `start_time` to `end_time`
+    ("1pm", "17:00") for this plan — for someone whose calendar isn't connected saying
+    "I'm free Sunday afternoon". It adds to what they offered before. Only the group-level
+    result is ever shared, never what one person offered.
+    """
+    from app.services.reservation_service import _to_clock
+    user_id, chat_id = current_ids(config)
+    _, venue_tz = current_timezones(config)
+    plan_id = plan_store.current_plan_id(chat_id)
+    if not plan_id:
+        return {"saved": False, "message": "There is no plan in this chat yet."}
+    t0, t1 = _to_clock(start_time), _to_clock(end_time)
+    if not date or not t0 or not t1:
+        return {"saved": False, "message": "I need a date and a start and end time."}
+    try:
+        slots = availability_store.my_slots(plan_id, user_id) + [{"start_at": f"{date}T{t0}", "end_at": f"{date}T{t1}"}]
+        return {"saved": True, **availability_store.set_slots(plan_id, user_id, slots)}
+    except PlanActionError as exc:
+        return {"saved": False, "message": exc.message}
 
 
 # ── 3. Search venues ─────────────────────────────────────────────────────────
@@ -552,6 +582,7 @@ def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> di
 ALL_TOOLS = [
     resolve_participants,
     check_availability,
+    offer_availability,
     search_restaurants,
     rank_venues,
     check_table_availability,
