@@ -33,7 +33,6 @@ from app.services.user_db import (
     get_user_profile,
     get_user_groups_list,
     find_mentioned_users,
-    record_recent_contacts,
     get_recent_contacts,
 )
 from app.services.group_resolver import (
@@ -103,16 +102,15 @@ def get_user_groups(user_id: str):
     return get_user_groups_list(user_id)
 
 
-def _record_plan_participants(user_id: str, message: str, group_info: dict) -> None:
-    """Remember who this plan involved: resolved group members + names mentioned."""
-    people = []
+def _record_plan_participants(chat_id: str, user_id: str, message: str, group_info: dict) -> None:
+    """Fallback pipeline: record who this plan involved (resolved group members + names mentioned)
+    on the chat's plan, so recent contacts and voting work for it too."""
     gi = group_info or {}
+    ids = [user_id]
     if gi.get("resolved"):
-        for m in (gi.get("preferences", {}) or {}).get("members", []) or []:
-            if m.get("user_id") != user_id:
-                people.append({"user_id": m.get("user_id"), "name": m.get("name")})
-    people += find_mentioned_users(message, user_id)
-    record_recent_contacts(user_id, people)
+        ids += [m.get("user_id") for m in (gi.get("preferences", {}) or {}).get("members", []) or []]
+    ids += [u["user_id"] for u in find_mentioned_users(message, user_id)]
+    plan_store.record_participants(chat_id, user_id, gi.get("group_id"), [i for i in dict.fromkeys(ids) if i])
 
 
 @app.get("/users/{user_id}/recent-contacts")
@@ -282,7 +280,7 @@ def chat(req: ChatRequest):
     if result.get("places"):
         group["last_places"] = result["places"]
 
-    _record_plan_participants(req.user_id, req.message, result.get("group_info", {}))
+    _record_plan_participants(req.group_id, req.user_id, req.message, result.get("group_info", {}))
 
     group["last_search_signature"] = result.get("last_search_signature", "")
     group["asked_participants"] = result.get("asked_participants", False)
@@ -454,7 +452,7 @@ def chat_stream(req: ChatRequest):
             if places:
                 group["last_places"] = places
 
-            _record_plan_participants(req.user_id, req.message, acc.get("group_info", {}))
+            _record_plan_participants(req.group_id, req.user_id, req.message, acc.get("group_info", {}))
 
             group["last_search_signature"] = acc.get("last_search_signature", "")
             group["asked_participants"] = acc.get("asked_participants", False)

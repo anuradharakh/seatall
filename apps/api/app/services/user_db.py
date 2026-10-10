@@ -2,11 +2,8 @@
 # User profile lookups and preference defaults builder.
 # People and groups come from Postgres via app/data/directory.py.
 
-import re
-import time
 
 from app.data.directory import MOCK_USERS, MOCK_GROUPS
-from app.state.memory import RECENT_CONTACTS, GUEST_PREFS
 from typing import Optional
 
 
@@ -94,18 +91,18 @@ def _is_seatall_name(name: str) -> bool:
 
 
 def store_guest_prefs(group_id: str, guests: list, user_id: str | None = None) -> None:
-    """Persist preferences the user stated in chat for off-SeatAll people.
+    """Persist preferences the user stated in chat for off-SeatAll people (on the chat's plan).
 
     Merges into any existing record for that name (new dietary/cuisines accumulate).
     Skips real SeatAll users — they carry their own profile.
     """
+    from app.memory import chat_guests
     if not group_id or not guests:
         return
-    store = GUEST_PREFS.setdefault(group_id, {})
+    keep = []
     for g in guests:
         g = g if isinstance(g, dict) else (g.model_dump() if hasattr(g, "model_dump") else dict(g))
         name = (g.get("name") or "").strip()
-        key = name.lower()
         if not name:
             continue
         # Skip only people this user actually knows on SeatAll (they carry their own
@@ -117,48 +114,21 @@ def store_guest_prefs(group_id: str, guests: list, user_id: str | None = None) -
                 continue
         elif _is_seatall_name(name):
             continue
-        rec = store.setdefault(
-            key,
-            {"name": name, "cuisines": [], "dietary": [], "avoid": [], "budget_per_person": None},
-        )
-        for field in ("cuisines", "dietary", "avoid"):
-            for v in (g.get(field) or []):
-                if v not in rec[field]:
-                    rec[field].append(v)
-        if g.get("budget_per_person"):
-            rec["budget_per_person"] = g["budget_per_person"]
-        rec["name"] = name  # keep latest casing
+        keep.append(g)
+    chat_guests.save(group_id, user_id or "", keep)
 
 
 def get_guest_records(group_id: str, names: list[str] | None = None) -> list[dict]:
-    """Return stored guest records for a conversation. If names is given, only the
-    guests whose name matches (case-insensitive)."""
-    store = GUEST_PREFS.get(group_id, {})
-    if names is None:
-        return list(store.values())
-    wanted = {(n or "").strip().lower() for n in names}
-    return [rec for key, rec in store.items() if key in wanted]
-
-
-def record_recent_contacts(user_id: str, people: list[dict]) -> None:
-    """Record people the user just planned with, most-recent-first, deduped."""
-    if not user_id or not people:
-        return
-    lst = RECENT_CONTACTS.setdefault(user_id, [])
-    now = time.time()
-    for p in people:
-        pid = p.get("user_id")
-        if not pid or pid == user_id:
-            continue
-        lst[:] = [x for x in lst if x["user_id"] != pid]
-        lst.insert(0, {"user_id": pid, "name": p.get("name"), "ts": now})
-    del lst[20:]  # cap history
+    """Stored people for this chat's plan. If names is given, only those whose name matches
+    (case-insensitive)."""
+    from app.memory import chat_guests
+    return chat_guests.records(group_id, names)
 
 
 def get_recent_contacts(user_id: str, limit: int = 8) -> list[dict]:
-    """Return the people the user most recently planned with."""
-    lst = RECENT_CONTACTS.get(user_id, [])
-    return [{"user_id": x["user_id"], "name": x["name"]} for x in lst[:limit]]
+    """The people the user most recently planned with (derived from their plans)."""
+    from app.persistence import contacts
+    return contacts.recent(user_id, limit)
 
 
 def build_profile_defaults(user_id: str) -> dict:

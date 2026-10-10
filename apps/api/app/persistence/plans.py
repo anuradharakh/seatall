@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
-from app.db.models import Booking, Conversation, Group, GroupMember, Plan, PlanOption, PlanParticipant, User
+from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, User
 from app.db.session import session_scope
 from app.chat.service import ensure_plan_conversation
 from app.persistence.messages import _uuid
@@ -179,6 +179,8 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
     from app.persistence import votes
     people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
         select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
+    guest_names = {g.id: g.display_name for g in session.scalars(select(Guest).where(Guest.id.in_(
+        select(PlanParticipant.guest_id).where(PlanParticipant.plan_id == plan.id))))}
     participants_list = list(session.scalars(
         select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)
     ))
@@ -201,7 +203,8 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "book_option_ids": votes.summary(session, plan)["leading_option_ids"] if viewer == plan.organizer_id else [],
         "participants": [{
             "user_id": str(p.user_id) if p.user_id else None,
-            "name": people[p.user_id].display_name if p.user_id in people else None,
+            "name": people[p.user_id].display_name if p.user_id in people else guest_names.get(p.guest_id),
+            "is_guest": p.guest_id is not None,
             "is_organizer": p.is_organizer,
             "response_status": p.response_status,
         } for p in participants],
