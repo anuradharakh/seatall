@@ -254,3 +254,18 @@ def test_random_mix_of_operations_keeps_capacity_consistent():
         except BookingError:
             pass  # expired, full, or conflicting: all legitimate outcomes
         assert_capacity_consistent()
+
+
+def test_events_can_be_read_after_a_cursor():
+    store, venue = make_store()
+    reservation = confirm(store, hold(store, first_slot(store, venue), "h"), "c")
+    store.cancel_reservation(reservation["reservation_id"], cancelled_by="venue", reason="kitchen closed")
+
+    events = store.list_events(reservation["reservation_id"])
+    assert [(e["type"], e["actor"]) for e in events] == [("confirmed", "guest"), ("cancelled", "venue")]
+    assert events[1]["data"] == {"fee_cents": 0, "reason": "kitchen closed"}
+    assert store.list_events(reservation["reservation_id"], after=events[0]["event_id"]) == [events[1]]
+    assert store.list_events(reservation["reservation_id"], after=events[1]["event_id"]) == []
+    with pytest.raises(BookingError) as exc:
+        store.list_events("res_missing")
+    assert exc.value.status_code == 404

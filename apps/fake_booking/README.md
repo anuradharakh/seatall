@@ -284,6 +284,7 @@ double expiry, double cancel).
 | `FAKE_BOOKING_SEED_DAYS` | `14` | Positive number of calendar days kept stocked ahead of today |
 | `BOOKING_API_KEY` | empty | Credential callers send as `X-Service-Key`. Required unless `BOOKING_ENV=local`; health probes are exempt |
 | `BOOKING_ENV` | `local` | `local`, `demo` or `prod`. In `prod` the debug state/reset endpoints answer 404 |
+| `BOOKING_DEMO_TOOLS` | on when local | Enables the venue-cancel demo endpoint |
 | `BOOKING_CORS_ORIGINS` | none | Comma-separated browser origins allowed to call the service |
 | `BOOKING_DATABASE_URL` | local Docker Postgres | Connection as role `booking_app` (required outside `BOOKING_ENV=local`) |
 
@@ -308,6 +309,8 @@ days for the walkthrough that books tomorrow. `python main.py` always uses port
 | `GET` | `/v1/reservations` | List/filter reservations |
 | `GET` | `/v1/reservations/{id}` | Get a reservation |
 | `POST` | `/v1/reservations/{id}/cancel` | Cancel, restore capacity, and record any late-cancellation fee |
+| `GET` | `/v1/reservations/{id}/events` | History of a reservation (`?after=<event_id>` for new events only) |
+| `POST` | `/v1/demo/reservations/{id}/venue-cancel` | Demo only: the venue cancels (never charges the guest). Needs `BOOKING_DEMO_TOOLS` |
 | `POST` | `/v1/internal/expire-holds` | Expire overdue holds now (for a scheduler) |
 | `GET` | `/health/ready` | Readiness: the database answers |
 | `GET` | `/v1/debug/state` | Summarize stored state |

@@ -92,3 +92,46 @@ def test_expiry_sweep_endpoint_gives_capacity_back_once(monkeypatch, key):
     assert query("SELECT remaining_capacity, total_capacity FROM booking.slots WHERE slot_id = :s",
                  s=slot["slot_id"]) == [{"remaining_capacity": 12, "total_capacity": 12}]
     assert client.post("/v1/internal/expire-holds").status_code == 401   # the sweep needs the key like any call
+
+
+def book_one(headers):
+    venue = client.post("/v1/demo/venues", json={**PLACE, "price_level": "PRICE_LEVEL_EXPENSIVE"}, headers=headers).json()
+    slot = client.get("/v1/availability", headers=headers, params={
+        "venue_id": venue["venue_id"], "date": "2026-08-06", "party_size": 2}).json()["slots"][0]
+    held = client.post("/v1/holds", headers={**headers, "Idempotency-Key": "vc-h"},
+                       json={"slot_id": slot["slot_id"], "user_id": "u", "party_size": 2}).json()
+    return client.post("/v1/reservations", headers={**headers, "Idempotency-Key": "vc-r"}, json={
+        "hold_token": held["hold_token"], "user_id": "u", "guest": {"name": "G", "email": "g@example.com"},
+        "accept_cancellation_policy": True}).json()
+
+
+def test_venue_cancel_demo_endpoint_and_events(monkeypatch):
+    monkeypatch.setattr(main.store, "_now_fn", lambda: datetime(2026, 8, 5, 12, tzinfo=CHICAGO))
+    reservation = book_one({})
+    rid = reservation["reservation_id"]
+    assert reservation["cancelled_by"] is None
+
+    cancelled = client.post(f"/v1/demo/reservations/{rid}/venue-cancel", json={"reason": "kitchen closed"})
+    assert cancelled.status_code == 200
+    body = cancelled.json()
+    assert (body["status"], body["cancelled_by"], body["cancellation_fee_charged_cents"]) == ("cancelled", "venue", 0)
+
+    events = client.get(f"/v1/reservations/{rid}/events").json()
+    assert [(e["type"], e["actor"]) for e in events] == [("confirmed", "guest"), ("cancelled", "venue")]
+    assert events[1]["data"]["reason"] == "kitchen closed"
+    assert client.get(f"/v1/reservations/{rid}/events", params={"after": events[0]["event_id"]}).json() == [events[1]]
+    assert client.get("/v1/reservations/res_nope/events").status_code == 404
+
+
+def test_venue_cancel_is_off_unless_demo_tools_are_enabled(monkeypatch):
+    monkeypatch.setattr(main.store, "_now_fn", lambda: datetime(2026, 8, 5, 12, tzinfo=CHICAGO))
+    rid = book_one({})["reservation_id"]
+    monkeypatch.setenv("BOOKING_ENV", "demo")
+    monkeypatch.setenv("BOOKING_API_KEY", "k")
+    r = client.post(f"/v1/demo/reservations/{rid}/venue-cancel", headers={"X-Service-Key": "k"})
+    assert r.status_code == 404
+    assert client.get(f"/v1/reservations/{rid}", headers={"X-Service-Key": "k"}).json()["status"] == "confirmed"
+
+    monkeypatch.setenv("BOOKING_DEMO_TOOLS", "true")
+    r = client.post(f"/v1/demo/reservations/{rid}/venue-cancel", headers={"X-Service-Key": "k"})
+    assert r.status_code == 200 and r.json()["cancelled_by"] == "venue"
