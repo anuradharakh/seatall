@@ -185,17 +185,17 @@ cloud-sql-proxy <PROJECT_ID>:us-central1:seatall-db --port 5433
 - [ ] `app/data/directory.py`: users, preferences, friends and groups read from Postgres in the record shapes `resolution.py` already uses (`USERS`, `GROUPS`, plus the older `MOCK_USERS` / `MOCK_GROUPS` shapes), cached 30 s (`SEATALL_DIRECTORY_CACHE_SECONDS`). Plan and message tables get their reads/writes in S7
 - [ ] IDs are UUID strings; the user picker lists users from Postgres (no legacy `user_001` map)
 - [ ] Mock busy slots read from the dev-only fixture `seed/mock_calendars.json` (removed in S16)
-- [ ] All `app.data.mock_users` imports switched to `app.data.directory`; `mock_users.py` / `mock_groups.py` moved to `tests/fixtures/` (scenario tests load them with `directory.override()`)
-- [ ] `tests/db/test_directory.py`: the same scenarios (aliases, two Sams, declined fields, inferred norms, pending member) pass on seeded Postgres
+- [x] All `app.data.mock_users` imports switched to `app.data.directory`; `mock_users.py` / `mock_groups.py` moved to `tests/fixtures/` (scenario tests load them with `directory.override()`)
+- [x] `tests/db/test_directory.py`: the same scenarios (aliases, two Sams, declined fields, inferred norms, pending member) pass on seeded Postgres
 
 ### S6 — Short-term memory
 
-- [ ] `persistence/checkpoint.py`: `SqliteSaver` → `PostgresSaver` on a connection pool, tables in schema `langgraph` of the same database
-- [ ] Tables created by `scripts/setup_langgraph.py`, run by `make migrate` (and the Cloud SQL promotion), never at app start
-- [ ] `thread_id` = the conversation ID the client sends; switches to the plan ID once plans are saved (S7)
-- [ ] `main.py`: `os.getenv("SEATALL_USE_AGENT", "true")` — ReAct agent becomes the default
-- [ ] Remove `langgraph-checkpoint-sqlite`. `seatall.db` remains only for Google Calendar tokens until S16
-- [ ] `tests/db/test_checkpointer.py`: state survives a restart (new pool), threads are isolated
+- [x] `persistence/checkpoint.py`: `SqliteSaver` → `PostgresSaver` on a connection pool, tables in schema `langgraph` of the same database
+- [x] Tables created by `scripts/setup_langgraph.py`, run by `make migrate` (and the Cloud SQL promotion), never at app start
+- [x] `thread_id` = the conversation ID the client sends. (Decision in S7b: it stays the chat id and the plan remembers it in `plans.thread_id`, instead of switching to the plan id.)
+- [x] `main.py`: `os.getenv("SEATALL_USE_AGENT", "true")` — ReAct agent becomes the default
+- [x] Remove `langgraph-checkpoint-sqlite`. (`seatall.db` held only Google Calendar tokens; S16a moved them to Postgres and removed SQLite from the code.)
+- [x] `tests/db/test_checkpointer.py`: state survives a restart (new pool), threads are isolated
 
 ### S7 — Plans, messages, booking + cancel through the agent tools
 
@@ -280,8 +280,8 @@ Uses `conversations` + `messages` from S2 — no schema change.
 
 ### S16 — Calendar in Postgres + Google Contacts import
 
-- [ ] Move tokens from SQLite to `calendar_connections`, encrypted with Cloud KMS
-- [ ] `selected_calendar_ids`; expired → `status = expired` → reconnect banner
+- [x] (S16a: `app/persistence/calendar.py`, `app/security/crypto.py`; the KMS backend is built and unit-tested but switched on later with `SEATALL_KMS_KEY`, which needs a GCP key and your approval; development uses a local key) Move tokens from SQLite to `calendar_connections`, encrypted with Cloud KMS
+- [x] (S16a: `GET/PUT /api/me/calendars`, Profile picker, banner on every screen) `selected_calendar_ids`; expired → `status = expired` → reconnect banner
 - [ ] OAuth `state` tied to the signed-in user; free/busy-only scope
 - [ ] Google Contacts import (proposed): user connects Google, SeatAll matches contact emails to existing users, writes `friends` rows with `source = contacts`; contact list itself never stored; needs `contacts.readonly` (Google review to go public, Testing mode for the capstone)
 

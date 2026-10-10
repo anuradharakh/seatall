@@ -9,7 +9,10 @@ apps/api/seed/accounts.local.json
 __pycache__/
 *.pyc
 
-# Local SQLite runtime state (conversations, calendar tokens) — not source
+# Local-only encryption key for dev (calendar refresh tokens); production uses Cloud KMS
+apps/api/.local_encryption_key
+
+# Local database files (nothing in the app uses SQLite any more)
 *.db
 *.db-shm
 *.db-wal

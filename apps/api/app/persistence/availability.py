@@ -15,8 +15,8 @@ from app.db.session import session_scope
 from app.persistence.messages import _uuid
 from app.persistence.plan_chat import PlanActionError
 from app.persistence.plans import CURRENT, current_plan
-from app.services import google_calendar, plan_availability
-from app.persistence import tokens
+from app.persistence import calendar
+from app.services import plan_availability
 
 MAX_SLOTS = 20
 MAX_DAYS_AHEAD = 30
@@ -65,20 +65,8 @@ def my_slots(plan_id: str, user_id: str) -> list[dict]:
 
 
 def calendar_busy(user_id: str, time_min: str, time_max: str):
-    """Busy intervals from the person's calendar, or None when they have none connected (S16 moves this to Postgres)."""
-    tok = tokens.get_token(user_id)
-    if not tok:
-        return None
-    try:
-        raw = google_calendar.free_busy(tok, time_min, time_max)
-        return [(_aware(b["start"]), _aware(b["end"])) for b in raw]
-    except Exception:
-        return None           # an expired or broken connection counts as no calendar
-
-
-def _aware(value: str) -> datetime:
-    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    """Busy intervals from the person's calendar, or None when they have no working connection."""
+    return calendar.busy(user_id, time_min, time_max)
 
 
 def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime | None = None, busy_for=None) -> dict:

@@ -11,6 +11,8 @@ import ProfileScreen from "./src/components/ProfileScreen";
 import BottomTabs, { Tab } from "./src/components/BottomTabs";
 import Wordmark from "./src/components/Wordmark";
 import { BellIcon } from "./src/components/Icons";
+import ReconnectBanner from "./src/components/ReconnectBanner";
+import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "./src/services/calendarApi";
 
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
@@ -25,6 +27,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [starterText, setStarterText] = useState<string>("");
   const [openGroup, setOpenGroup] = useState<MyGroup | null>(null);
+  const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/users`)
@@ -32,6 +35,12 @@ export default function App() {
       .then(setUsers)
       .catch(() => console.log("Could not load users"));
   }, []);
+
+  // Re-check the calendar connection when someone signs in and whenever they change tab.
+  useEffect(() => {
+    if (!selectedUser) return;
+    getCalendarStatus(selectedUser.user_id).then(setCalendar).catch(() => setCalendar(null));
+  }, [selectedUser, activeTab]);
 
   if (!fontsReady) {
     return <View style={styles.splash} />;
@@ -72,6 +81,10 @@ export default function App() {
           <View style={styles.bellDot} />
         </Pressable>
       </View>
+
+      {!!calendar?.needs_reconnect && (
+        <ReconnectBanner onReconnect={() => startCalendarConnect(selectedUser.user_id)} />
+      )}
 
       <View style={styles.body}>
         {activeTab === "home" && (
