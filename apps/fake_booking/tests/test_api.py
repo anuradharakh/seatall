@@ -61,6 +61,7 @@ def first_slot(party_size: int = 4) -> dict:
 
 def test_health_and_empty_inventory():
     assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health/ready").json() == {"status": "ok"}
 
     venues = client.get("/v1/venues")
     assert venues.status_code == 200
@@ -325,3 +326,12 @@ def test_reset_clears_registered_inventory_and_bookings():
     }
     assert client.get("/v1/venues").json() == []
     assert first_slot()["remaining_capacity"] == slot["remaining_capacity"]
+
+
+def test_not_ready_when_the_database_is_unreachable(monkeypatch):
+    from sqlalchemy import create_engine
+
+    monkeypatch.setattr(store, "_engine", create_engine("postgresql+psycopg://nobody:x@127.0.0.1:1/none"))
+    assert client.get("/health").json() == {"status": "ok"}  # alive, even if not ready
+    response = client.get("/health/ready")
+    assert response.status_code == 503 and response.json() == {"status": "unavailable"}

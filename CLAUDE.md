@@ -46,10 +46,10 @@ SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group,
 
 ```
 make setup / make db-up / make db-check
-make migrate      # alembic upgrade head + LangGraph tables (scripts/setup_langgraph.py)
+make migrate      # alembic upgrade head + LangGraph tables (scripts/setup_langgraph.py) + booking service schema
 make accounts      # create seed/accounts.local.json (handle -> Google account) from the example if missing (make setup runs it)
 make seed         # idempotent seed (12 personas, 17 groups); make fresh = redo + seed
-make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests
+make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests + make test-booking
 make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
 ```
 
@@ -83,6 +83,7 @@ Branch `feature/postgres-memory` (tracks origin; pushed through the S10 pre-run,
 - **Plan-scoped agent memory done** (P0-11 resolved): thread per plan, server-injected `plan_id`, plan block from the tables, trimmed history, `switch_plan`, focus follows the last agent reply, turns carried to the plan a run ends on. **Code-enforced confirmation done** for book / cancel booking / cancel plan / reschedule / hand off (`pending_actions`; lower-risk edits such as `update_plan_details` and `decide_suggestion` still use the model-set `confirmed` flag).
 - **S16a done** (calendar connections in Postgres, encrypted; SQLite removed from the code; the fallback pipeline and chat-described people also moved off Python dicts). The free/busy-only Google scope and the signed OAuth state are in (S16b done); S16c (Contacts import) is not built. Google console must list those scopes under Data Access and the test Gmail accounts under Audience → Test users.
 - S15a RSVP and S15b suggest-a-change / reschedule / hand-off / cancel-plan done (committed locally); S15c availability slots and S15d `plans.version` done — **S15 plan flows complete** (committed locally, not pushed). Next: S16 calendar in Postgres + contacts import.
+- **Booking service on Postgres (BK1–BK3 done, local):** schema `booking`, role `booking_app`, own Alembic in `apps/fake_booking`; SQL store replaces pandas (restart keeps bookings). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`; next BK4 hardening, BK5 SeatAll integration (venue-cancel + replan), BK6 acceptance; BK7 deploy waits for GCP approval.
 - S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser.
 
 ## Known gaps (fix in the step noted)

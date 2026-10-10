@@ -119,10 +119,8 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 api: ## Start the API on http://localhost:8080
 	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080
 
-booking: ## Start the demo booking provider on http://localhost:8090 (own venv)
-	@cd $(BOOKING_DIR) && { [ -x .venv/bin/python ] || $(PYTHON) -m venv .venv; } \
-	  && .venv/bin/python -m pip install --quiet -r requirements-dev.txt \
-	  && .venv/bin/python -m uvicorn main:app --reload --host 0.0.0.0 --port 8090
+booking: booking-venv ## Start the demo booking provider on http://localhost:8090 (state in Postgres: run make migrate first)
+	@cd $(BOOKING_DIR) && $(BPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8090
 
 web: ## Start the web app (Expo) against the local API
 	@cd $(WEB_DIR) && { [ -f .env ] || echo "EXPO_PUBLIC_API_BASE_URL=http://localhost:8080" > .env; } \
@@ -132,3 +130,4 @@ status: ## Show what is running locally
 	@docker compose ps 2>/dev/null || true
 	@curl -s -o /dev/null -w "API :8080      %{http_code}\n" http://localhost:8080/health || echo "API :8080      down"
 	@curl -s -o /dev/null -w "Booking :8090  %{http_code}\n" http://localhost:8090/health || echo "Booking :8090  down"
+	@curl -s -o /dev/null -w "Booking DB     %{http_code}  (/health/ready)\n" http://localhost:8090/health/ready || echo "Booking DB     down"

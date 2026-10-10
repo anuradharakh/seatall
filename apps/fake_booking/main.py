@@ -5,7 +5,9 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Header, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
+from app.config import booking_env
 from app.errors import BookingError
 from app.schemas import (
     AvailabilityResponse,
@@ -59,12 +61,25 @@ def root():
         "version": "0.2.0",
         "storage": "postgres (schema booking)",
         "booking_mode": "demo",
+        "environment": booking_env(),
         "docs": "/docs",
     }
 
 
 @app.get("/health")
 def health():
+    """Liveness: the process is up (does not touch the database)."""
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def ready():
+    """Readiness: the database answers and the schema is migrated."""
+    try:
+        with store.engine.connect() as conn:
+            conn.execute(text("SELECT 1 FROM booking.venues LIMIT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ok"}
 
 

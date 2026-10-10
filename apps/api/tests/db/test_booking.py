@@ -4,6 +4,7 @@ Starts the real demo provider on a free port (needs `make booking` run once to c
 Run with local Postgres up:  make test-db
 """
 
+import os
 import socket
 import subprocess
 import sys
@@ -39,7 +40,16 @@ def provider(monkeypatch_module):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    proc = subprocess.Popen([str(py), "-m", "uvicorn", "main:app", "--port", str(port)], cwd=PROVIDER_DIR,
+    # The provider keeps its state in Postgres: point it at the test database, never the dev one.
+    env = {
+        **os.environ,
+        "BOOKING_ENV": "local",
+        "BOOKING_DATABASE_URL": os.getenv("TEST_BOOKING_DATABASE_URL", "postgresql+psycopg://booking_app:booking_app@localhost:5432/seatall_test"),
+        "BOOKING_ADMIN_DATABASE_URL": os.getenv("TEST_BOOKING_ADMIN_DATABASE_URL", "postgresql+psycopg://seatall:seatall@localhost:5432/seatall_test"),
+    }
+    for step in (["-m", "scripts.setup_database"], ["-m", "alembic", "upgrade", "head"]):
+        subprocess.run([str(py), *step], cwd=PROVIDER_DIR, env=env, check=True, capture_output=True)
+    proc = subprocess.Popen([str(py), "-m", "uvicorn", "main:app", "--port", str(port)], cwd=PROVIDER_DIR, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
     for _ in range(60):
@@ -51,6 +61,7 @@ def provider(monkeypatch_module):
     else:
         proc.kill()
         pytest.fail("demo provider did not start")
+    requests.post(url + "/v1/debug/reset", timeout=5).raise_for_status()   # start from an empty provider
     monkeypatch_module.setenv("BOOKING_PROVIDER_URL", url)
     yield url
     proc.terminate()
