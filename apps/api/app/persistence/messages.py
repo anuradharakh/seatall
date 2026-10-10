@@ -83,3 +83,32 @@ def save_message(
     except Exception:
         log.exception("could not save %s message (chat=%s, user=%s)", sender_type, chat_id, user_id)
         return None
+
+
+def shared_conversation_id(chat_id: str) -> uuid.UUID | None:
+    """The conversation this chat id IS (a group or plan chat), or None for a private chat.
+
+    A user's private chats all share one assistant conversation, so their history must not be
+    read from `messages`; a group chat's history must be, because other members write to it.
+    """
+    cid = _uuid(chat_id)
+    if cid is None:
+        return None
+    with session_scope() as s:
+        return s.scalar(select(Conversation.id).where(Conversation.id == cid, Conversation.kind != "assistant"))
+
+
+def recent_history(conversation_id: uuid.UUID, limit: int = 20) -> list[dict]:
+    """The last messages of a shared conversation as the fallback pipeline expects them (oldest first)."""
+    try:
+        with session_scope() as s:
+            rows = list(s.scalars(
+                select(Message).where(Message.conversation_id == conversation_id, Message.text.is_not(None),
+                                      Message.sender_type.in_(("user", "agent")), Message.deleted_at.is_(None))
+                .order_by(Message.id.desc()).limit(limit)))
+        return [{"role": "user" if m.sender_type == "user" else "assistant",
+                 "user_id": str(m.sender_user_id) if m.sender_user_id else None, "text": m.text}
+                for m in reversed(rows)]
+    except Exception:
+        log.exception("could not read chat history (conversation=%s)", conversation_id)
+        return []

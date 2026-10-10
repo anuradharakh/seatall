@@ -14,6 +14,9 @@ class ChatState(TypedDict):
 
     # ── Conversation memory (prior turns + last recommendation) ──
     history: List[Dict[str, Any]]
+    # A private chat's own conversation, kept in its checkpoint thread (a group chat's history
+    # is read from the messages table instead, because other members write to it).
+    transcript: List[Dict[str, Any]]
     last_places: List[Dict[str, Any]]
 
     # ── Profile ──
