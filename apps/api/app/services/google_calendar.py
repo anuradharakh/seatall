@@ -15,7 +15,18 @@ CALENDAR_LIST_URI = "https://www.googleapis.com/calendar/v3/users/me/calendarLis
 REVOKE_URI = "https://oauth2.googleapis.com/revoke"
 USERINFO_URI = "https://www.googleapis.com/oauth2/v2/userinfo"
 
-SCOPES = "openid email https://www.googleapis.com/auth/calendar.readonly"
+# Least privilege: SeatAll only ever needs to know WHEN someone is busy, never what the event is.
+#   calendar.freebusy               - the free/busy query (start and end times only, no titles or details)
+#   calendar.calendarlist.readonly  - list the person's calendars so they can choose which ones count
+# (calendar.readonly would also let the app read event titles and details, so it is not requested.)
+FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy"
+CALENDARLIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+REQUIRED_SCOPES = (FREEBUSY_SCOPE, CALENDARLIST_SCOPE)
+SCOPES = " ".join(("openid", "email") + REQUIRED_SCOPES)
+
+
+class ScopeNotGranted(Exception):
+    """The person approved less than SeatAll needs (Google lets them untick individual permissions)."""
 
 
 def _config():
@@ -39,7 +50,8 @@ def build_auth_url(state: str, login_hint: str = None) -> str:
         "response_type": "code",
         "scope": SCOPES,
         "access_type": "offline",       # get a refresh token
-        "include_granted_scopes": "true",
+        # No include_granted_scopes: it would merge in any broader permission this account approved
+        # earlier (e.g. calendar.readonly from before), defeating the free/busy-only promise.
         "prompt": "consent",
         "state": state,
     }
@@ -64,6 +76,12 @@ def exchange_code(code: str) -> dict:
     )
     resp.raise_for_status()
     tok = resp.json()
+    granted = set((tok.get("scope") or "").split())
+    missing = [s.rsplit("/", 1)[-1] for s in REQUIRED_SCOPES if s not in granted]
+    if missing:
+        raise ScopeNotGranted(
+            "SeatAll needs both calendar permissions (" + ", ".join(missing) + " was not approved). "
+            "Connect again and keep all the boxes ticked.")
 
     try:
         email = requests.get(
@@ -112,7 +130,7 @@ def free_busy(access_token: str, time_min_iso: str, time_max_iso: str, calendar_
     for cal in resp.json().get("calendars", {}).values():
         if cal.get("errors"):
             continue                       # a calendar that vanished or isn't readable: skip it, don't fail
-        busy.extend(cal.get("busy", []))
+        busy.extend({"start": b["start"], "end": b["end"]} for b in cal.get("busy", []))   # only the times, whatever else comes back
     return busy
 
 

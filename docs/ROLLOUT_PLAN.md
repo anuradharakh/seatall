@@ -283,7 +283,8 @@ Uses `conversations` + `messages` from S2 — no schema change.
 
 - [x] (S16a: `app/persistence/calendar.py`, `app/security/crypto.py`; the KMS backend is built and unit-tested but switched on later with `SEATALL_KMS_KEY`, which needs a GCP key and your approval; development uses a local key) Move tokens from SQLite to `calendar_connections`, encrypted with Cloud KMS
 - [x] (S16a: `GET/PUT /api/me/calendars`, Profile picker, banner on every screen) `selected_calendar_ids`; expired → `status = expired` → reconnect banner
-- [ ] OAuth `state` tied to the signed-in user; free/busy-only scope
+- [ ] OAuth `state` tied to the signed-in user (signed, expiring token; session binding after S12) — not built yet
+- [x] Free/busy-only scope (`calendar.freebusy` + `calendar.calendarlist.readonly`, no `include_granted_scopes`; the callback checks both were approved; `free_busy` keeps only start and end). **Google console, done by the project owner (not in the repo):** Google Auth Platform → *Data Access* → add those two scopes; → *Audience* → keep Publishing status "Testing" and add every test Gmail account under *Test users*. Anyone who connected earlier must reconnect once (their old token has the broader scope). In Testing mode refresh tokens expire after 7 days, which is what the reconnect banner is for
 - [ ] Google Contacts import (proposed): user connects Google, SeatAll matches contact emails to existing users, writes `friends` rows with `source = contacts`; contact list itself never stored; needs `contacts.readonly` (Google review to go public, Testing mode for the capstone)
 
 ### S17 — Luma events
