@@ -62,6 +62,26 @@ def _options_card(places: list, plan_id: str | None = None) -> dict | None:
     return ({"venues": venues} | ({"plan_id": plan_id} if plan_id else {})) if venues else None
 
 
+def _plan_options_card(plan_id: str | None, reply: str) -> dict | None:
+    """The plan's options card (so people can vote) when the reply talks about two or more of its options but
+    brought no card of its own: the model sometimes lists the other venues in words, and the vote buttons of
+    the earlier card are far up the chat."""
+    from sqlalchemy import select
+    from app.db.models import PlanOption
+    pid = _uuid(plan_id) if plan_id else None
+    if pid is None or not reply:
+        return None
+    with session_scope() as s:
+        options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == pid).order_by(PlanOption.rank).limit(5)))
+        mentioned = [o for o in options if o.name and o.name.lower() in reply.lower()]
+        if len(mentioned) < 2:
+            return None
+        venues = [{**{k: o.snapshot.get(k) for k in CARD_FIELDS if k in (o.snapshot or {})},
+                   "option_id": str(o.id), "name": o.name, "group_match_score": float(o.match_score),
+                   "match_reasons": list(o.match_reasons or [])} for o in options]
+    return {"venues": venues, "plan_id": str(pid)}
+
+
 def run_for_message(conversation_id: str, user_id: str, message: str, user_timezone: str | None = None) -> None:
     """Run the agent on a posted message and save its reply (never raises)."""
     from app.agents import runner
@@ -75,7 +95,7 @@ def run_for_message(conversation_id: str, user_id: str, message: str, user_timez
                 if event == "result":
                     reply, places, ended_on = payload.get("reply", ""), payload.get("places", []), payload.get("plan_id")
             ended_on = ended_on or plan_id or plan_store.run_default_plan_id(thread, user_id)
-            card = _options_card(places, ended_on)
+            card = _options_card(places, ended_on) or _plan_options_card(ended_on, reply)
             if reply or card:
                 save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=ended_on,
                              card=card, card_type="options" if card else None)
