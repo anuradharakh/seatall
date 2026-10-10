@@ -31,6 +31,17 @@ setup: ## Create apps/api/.venv (Python 3.10+) and install requirements
 	@$(VPY) -m pip install --quiet -r $(API_DIR)/requirements.txt pytest
 	@echo "OK: $$($(VPY) --version) in $(VENV)"
 	@$(MAKE) --no-print-directory env
+	@$(MAKE) --no-print-directory accounts
+
+accounts: ## Create apps/api/seed/accounts.local.json (who is whose Google account) from the example if missing
+	@if [ ! -f $(API_DIR)/seed/accounts.local.json ]; then \
+	  cp $(API_DIR)/seed/accounts.local.example.json $(API_DIR)/seed/accounts.local.json; \
+	  echo "Created $(API_DIR)/seed/accounts.local.json from the example (the shared seatall.test.* accounts)."; \
+	  echo "To use your own Google accounts, edit it: one line per seed person (alberto, anu, beste, minhae, sam)."; \
+	  echo "It is git-ignored: never commit it. Then run:  make seed"; \
+	else \
+	  echo "$(API_DIR)/seed/accounts.local.json already exists (left untouched). It maps: $$($(VPY) -c 'import json;print(", ".join(k for k in json.load(open("$(API_DIR)/seed/accounts.local.json")) if not k.startswith("_")))' 2>/dev/null || echo "?")"; \
+	fi
 
 env: ## Create apps/api/.env from .env.example if it does not exist
 	@if [ ! -f $(API_DIR)/.env ]; then cp $(API_DIR)/.env.example $(API_DIR)/.env; \

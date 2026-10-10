@@ -47,6 +47,7 @@ SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group,
 ```
 make setup / make db-up / make db-check
 make migrate      # alembic upgrade head + LangGraph tables (scripts/setup_langgraph.py)
+make accounts      # create seed/accounts.local.json (handle -> Google account) from the example if missing (make setup runs it)
 make seed         # idempotent seed (12 personas, 17 groups); make fresh = redo + seed
 make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests
 make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
