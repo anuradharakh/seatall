@@ -18,6 +18,7 @@ import { FONT } from "../constants/typography";
 import { Message, Place, Reservation, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
+import RichText from "./RichText";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { SparkleIcon, ArrowRightIcon, StarIcon, PinIcon, CheckIcon } from "./Icons";
 
@@ -270,9 +271,11 @@ function Bubble({ message }: { message: Message }) {
           <Text style={styles.bubbleBrandText}>SeatAll</Text>
         </View>
       )}
-      <Text style={[styles.bubbleText, isUser && styles.userBubbleText]}>
-        {message.text}
-      </Text>
+      {isUser ? (
+        <Text style={[styles.bubbleText, styles.userBubbleText]}>{message.text}</Text>
+      ) : (
+        <RichText text={message.text} style={styles.bubbleText} />
+      )}
     </View>
   );
 }

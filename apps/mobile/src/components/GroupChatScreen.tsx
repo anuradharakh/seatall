@@ -7,6 +7,7 @@ import { castVote, getMessages, getPlan, postMessage } from "../services/chatApi
 import { subscribe } from "../services/liveStream";
 import { ConvMessage, MyGroup, OptionVenue, PlanView, User, VoteSummary } from "../types";
 import Chip from "./Chip";
+import RichText from "./RichText";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { ArrowRightIcon, ChevronLeftIcon, PinIcon, SparkleIcon, StarIcon, CheckIcon } from "./Icons";
@@ -175,7 +176,9 @@ function MessageRow({ message, me, voteTick, isLatestVote, onAsk, onSendNow }: {
         ) : !mine ? (
           <Text style={styles.sender}>{message.sender_name}</Text>
         ) : null}
-        {!!message.text && <Text style={[styles.bubbleText, mine && styles.userBubbleText]}>{message.text}</Text>}
+        {!!message.text && (isAgent
+          ? <RichText text={message.text} style={styles.bubbleText} />
+          : <Text style={[styles.bubbleText, mine && styles.userBubbleText]}>{message.text}</Text>)}
       </View>
       {message.card_type === "options" && message.card?.venues?.length > 0 && (
         <OptionsCard card={message.card} me={me} voteTick={voteTick} onAsk={onAsk} onSendNow={onSendNow} />
