@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { SafeAreaView, StyleSheet, View, Pressable } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { SafeAreaView, StyleSheet, View, Pressable, Text } from "react-native";
 import { StatusBar } from "expo-status-bar";
 
 import UserSelectScreen from "./src/components/UserSelectScreen";
@@ -17,8 +17,9 @@ import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "./src/s
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
 import { useFontsReady } from "./src/constants/typography";
-import { getGroups } from "./src/services/chatApi";
-import { MyGroup, PlanSummary, User } from "./src/types";
+import NotificationsPanel from "./src/components/NotificationsPanel";
+import { getGroups, getNotifications, markNotificationsRead } from "./src/services/chatApi";
+import { AppNotification, MyGroup, PlanSummary, User } from "./src/types";
 
 export default function App() {
   const fontsReady = useFontsReady();
@@ -29,6 +30,8 @@ export default function App() {
   const [starterText, setStarterText] = useState<string>("");
   const [openGroup, setOpenGroup] = useState<MyGroup | null>(null);
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
+  const [bell, setBell] = useState<{ unread: number; items: AppNotification[] }>({ unread: 0, items: [] });
+  const [bellOpen, setBellOpen] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/users`)
@@ -42,6 +45,23 @@ export default function App() {
     if (!selectedUser) return;
     getCalendarStatus(selectedUser.user_id).then(setCalendar).catch(() => setCalendar(null));
   }, [selectedUser, activeTab]);
+
+  // The bell: check for new alerts every few seconds while signed in (and right after opening it).
+  const refreshBell = useCallback(() => {
+    if (!selectedUser) return;
+    getNotifications(selectedUser.user_id)
+      .then((r) => setBell({ unread: r.unread, items: r.notifications }))
+      .catch(() => {});
+  }, [selectedUser]);
+
+  useEffect(() => {
+    setBell({ unread: 0, items: [] });
+    setBellOpen(false);
+    if (!selectedUser) return;
+    refreshBell();
+    const id = setInterval(refreshBell, 8000);
+    return () => clearInterval(id);
+  }, [selectedUser, refreshBell]);
 
   if (!fontsReady) {
     return <View style={styles.splash} />;
@@ -77,6 +97,20 @@ export default function App() {
     }
   };
 
+  const openNotification = async (n: AppNotification) => {
+    setBellOpen(false);
+    if (!n.read_at) {
+      markNotificationsRead(selectedUser.user_id, [n.id]).then(refreshBell).catch(() => {});
+    }
+    const group = n.group_id
+      ? (await getGroups(selectedUser.user_id).catch(() => [] as MyGroup[])).find((g) => g.id === n.group_id)
+      : undefined;
+    if (group?.conversation_id) {
+      setOpenGroup(group);
+      setActiveTab("friends");
+    }
+  };
+
   const signOut = () => {
     setSelectedUser(null);
     setOpenGroup(null);
@@ -90,8 +124,11 @@ export default function App() {
       {/* App header */}
       <View style={styles.header}>
         <Wordmark />
-        <Pressable style={styles.bell}>
+        <Pressable style={styles.bell} accessibilityLabel="Notifications" onPress={() => { setBellOpen((o) => !o); refreshBell(); }}>
           <BellIcon color={COLORS.inkSoft} size={20} />
+          {bell.unread > 0 && (
+            <View style={styles.bellBadge}><Text style={styles.bellBadgeText}>{bell.unread > 9 ? "9+" : bell.unread}</Text></View>
+          )}
         </Pressable>
       </View>
 
@@ -142,6 +179,16 @@ export default function App() {
         )}
       </View>
 
+      {bellOpen && (
+        <NotificationsPanel
+          items={bell.items}
+          unread={bell.unread}
+          onOpen={openNotification}
+          onMarkAllRead={() => markNotificationsRead(selectedUser.user_id).then(refreshBell).catch(() => {})}
+          onClose={() => setBellOpen(false)}
+        />
+      )}
+
       <BottomTabs activeTab={activeTab} onChangeTab={setActiveTab} />
     </SafeAreaView>
   );
@@ -168,6 +215,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  bellBadge: {
+    position: "absolute", top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3,
+    backgroundColor: COLORS.primary, borderWidth: 1.5, borderColor: COLORS.bg, alignItems: "center", justifyContent: "center",
+  },
+  bellBadgeText: { color: "#fff", fontSize: 9.5, fontWeight: "700" },
   bellDot: {
     position: "absolute",
     top: 6,

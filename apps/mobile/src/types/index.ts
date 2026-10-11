@@ -132,3 +132,8 @@ export type PlanSummary = {
   confirmation_number: string | null; start_at: string | null; timezone: string;
   accepted: number; people: number; group_id: string | null; group_name: string | null;
 };
+
+export type AppNotification = {
+  id: string; type: string; body: string; plan_id: string | null; group_id: string | null;
+  created_at: string; read_at: string | null;
+};

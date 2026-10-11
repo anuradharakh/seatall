@@ -1,7 +1,7 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
 // `user_id` is a query parameter until real login lands (S12).
 import { API_BASE_URL } from "../constants/api";
-import { ConvMessage, FriendPerson, MyGroup, Person, PlanSummary, PlanView, Suggestion, VoteSummary } from "../types";
+import { AppNotification, ConvMessage, FriendPerson, MyGroup, Person, PlanSummary, PlanView, Suggestion, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
@@ -20,6 +20,11 @@ export const getMe = (u: string) =>
   call<Person & { assistant_conversation_id: string | null }>("/api/me", u);
 export const getFriends = (u: string) => call<{ friends: FriendPerson[] }>("/api/me/friends", u).then((r) => r.friends);
 export const getMyPlans = (u: string) => call<{ plans: PlanSummary[] }>("/api/me/plans", u).then((r) => r.plans);
+export const getNotifications = (u: string) =>
+  call<{ unread: number; notifications: AppNotification[] }>("/api/me/notifications", u);
+// No ids = mark everything read.
+export const markNotificationsRead = (u: string, ids?: string[]) =>
+  call<{ unread: number }>("/api/me/notifications/read", u, post({ ids: ids ?? null }));
 export const getGroups = (u: string) => call<{ groups: MyGroup[] }>("/api/me/groups", u).then((r) => r.groups);
 export const searchUsers = (u: string, q: string) =>
   call<{ users: Person[] }>("/api/users/search", u, undefined, { q }).then((r) => r.users);
