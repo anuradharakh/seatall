@@ -50,6 +50,7 @@ With the model choosing the order of steps, the rules that matter are enforced i
 | IDs never come from the model | `user_id`, `plan_id`, `conversation_id` injected from the request config |
 | Bounded cost | Max tool calls per turn (e.g. 8); explore-style searches capped at 3 |
 | Facts come from tables | Tools read RSVPs, preferences and options from Postgres each call; nothing cached in the prompt |
+| Every decision is measurable | `app/agents/decisions.py`: `log_decision(point, ...)` writes an `activity_events` row (`type = agent_decision`; payload: point, plan_id, conversation_id, user_id, input_summary, output, confidence, route, latency_ms, model) and a LangSmith run `decision:<point>`; best effort, never breaks a turn; `decisions(...)` reads them back for evals |
 
 ---
 
