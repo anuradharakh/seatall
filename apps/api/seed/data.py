@@ -101,3 +101,17 @@ GROUPS = [
      "members": ['alberto', 'maya'],
      },
 ]
+
+
+# What a new teammate gets from `make seed`: every person above plus only these four groups, with empty chats.
+# (GROUPS stays the full scenario set: the tests use it, and `make seed ARGS=--all-groups` loads it.)
+def _group(key: str) -> dict:
+    return next(g for g in GROUPS if g["key"] == key)
+
+
+DEMO_GROUPS = [
+    {**_group("wine_thursday"), "members": ["beste", "minhae"], "messages": []},      # Anu (admin), Beste, Minhae
+    {**_group("seatall_team"), "messages": []},                                         # Anu, Alberto, Beste (admin), Minhae
+    {**_group("veg_friends"), "messages": []},                                          # Anu, Alberto (admin), Minhae
+    {"key": "booking_ui_test", "name": "Booking UI Test", "admin": "anu", "status": "active", "members": ["minhae"]},
+]
