@@ -110,7 +110,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 
 **Booking service (separate plan, [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md)):** BK1–BK6 done locally; BK7 (deploy) and BK8 (demo readiness) wait for GCP approval.
 
-**Status as of 2026-10-11.** Open next: login (S12); table availability checked before options are shown, with lunch/brunch slots; the agent reading chat that doesn't mention `@SeatAll`; tagging friends in chat; letting the organizer book any option; cloud (S11, S13, BK7) once approved.
+**Status as of 2026-10-11.** Open next: login (S12); table availability checked before options are shown, with lunch/brunch slots; tagging friends in chat; letting the organizer book any option; cloud (S11, S13, BK7) once approved.
 
 ---
 

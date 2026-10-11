@@ -36,7 +36,7 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 | Login | **Not built**: a user picker stands in (S12) | Email + password, Google sign-in, cookie sessions |
 | Cloud deployment (Cloud SQL, Cloud Run) | **Not built**: needs explicit approval (S11, S13, BK7) | |
 | Checking table availability **before** showing options | **Not built**: tables are checked after a venue is picked | Planned next, with lunch/brunch slots |
-| Agent reads chat that does not mention `@SeatAll` | **Not built** | Planned next |
+| Agent reads the chat it is not mentioned in (answers only when mentioned) | Built | |
 | Guests by invite link, Luma events, background jobs, CI/CD | **Not built** (S14, S17, S19, S20) | |
 
 ---
@@ -190,7 +190,7 @@ flowchart TB
 | Question | Answer |
 |---|---|
 | **When does it run?** | In a **group or plan chat**, only when a message contains `@SeatAll`. In a person's **own SeatAll chat**, on every message. It never starts on its own: no reminders, and it does not react to votes. |
-| **What does it see?** | The speaker's name and id; the plan (read fresh from the database on every step: people and RSVPs, options with votes, booking status, open suggestions); the last 24 messages of its own thread for that plan; the speakers' preferences; saved notes. It does **not** see group messages that did not mention it. |
+| **What does it see?** | The speaker's name and id; the plan (read fresh from the database on every step: people and RSVPs, options with votes, booking status, open suggestions); the last 24 messages of its own thread for that plan; the speakers' preferences; saved notes. In a group chat it also reads what people said **since its last reply without mentioning it** (up to 15 messages), as context only: it answers just the message that mentions it. |
 | **What can it do?** | Resolve who is joining, check people's free times, search and rank venues, check a table, record preferences, RSVPs, suggestions and the area. For the **organizer only**: book, cancel a booking, cancel the plan, reschedule, hand off, edit plan details. |
 | **What it can never do on its own** | Book or cancel without the person's own clear "yes" in a later message; act for someone who is not the organizer; use a venue that is not an option of the plan; say something is booked unless the booking service confirmed it. These are checked in code. |
 | **One at a time** | One run per conversation (a Postgres advisory lock); a second message waits. |
@@ -213,7 +213,7 @@ sequenceDiagram
     API->>DB: save message, NOTIFY conversation_events
     API-->>B: 200 (message saved)
     API->>AG: run in the background (takes the conversation lock)
-    AG->>DB: choose the plan - read the plan facts
+    AG->>DB: choose the plan - read the plan facts and the chat since its last reply (not addressed to it)
     AG->>AG: check whether the venue cancelled (booking_sync)
     loop up to 8 tool calls
         AG->>G: system prompt + plan block + last messages
@@ -505,3 +505,4 @@ apps/mcp/                         archived, do not touch
 | 14 | **SeatAll reconciles with the provider** (when a plan is opened, when the agent runs, always before booking/cancelling); a venue-side cancellation puts the plan back to planning and tells the group (2026-10-10) | Provider pushes events | Polling is enough for the demo; the provider's event history is kept for later |
 | 15 | Seed gives every teammate the same 12 people and 4 demo groups with empty chats; `make reset-demo` goes back to that (2026-10-11) | 17 scripted scenario groups | Less noise for demos and testing; the scenario groups remain for the tests |
 | 16 | Named times ("lunch", "afternoon") are resolved by the server; the date defaults to the plan's day (2026-10-11) | Ask the person for an exact time | The agent should record a suggestion, not interrogate |
+| 17 | **The agent reads all of a group's chat but answers only when mentioned** (2026-10-11): it is shown what was said since its last reply as context; it never replies to un-mentioned messages, and a "yes" in that context never counts as a confirmation | Agent reacts to every message; keep ignoring un-mentioned chat | Proactive replies are noisy, cost a model call per message and are hard to trust; ignoring the chat lost things like a phone number typed just before `@SeatAll` |

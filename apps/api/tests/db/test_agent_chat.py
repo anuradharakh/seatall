@@ -26,9 +26,9 @@ ASSISTANT = str(sid("assistant", "alberto"))
 def agent_calls(seeded, monkeypatch):
     calls = []
 
-    def fake(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None):
+    def fake(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None, background=None):
         calls.append({"user": user_id, "thread": thread, "message": message, "shared": shared, "persist": persist,
-                      "start": time.time()})
+                      "background": background, "start": time.time()})
         time.sleep(calls[-1].get("sleep", 0))
         yield "step", {"type": "step", "text": "thinking"}
         yield "result", {"type": "result", "reply": f"agent heard: {message}",
@@ -81,7 +81,7 @@ def test_assistant_conversation_always_runs_the_agent_unshared(client, agent_cal
 def test_one_run_per_conversation_at_a_time(seeded, monkeypatch):
     spans = []
 
-    def slow(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None):
+    def slow(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None, background=None):
         start = time.time()
         time.sleep(0.4)
         spans.append((start, time.time()))
@@ -104,3 +104,35 @@ def test_a_failing_agent_posts_a_system_message_instead_of_nothing(seeded, monke
     agent_runner.run_for_message(GROUP_CHAT, ALBERTO, "@SeatAll hello")
     last = history(__import__("uuid").UUID(GROUP_CHAT))[-1]
     assert (last.sender_type, last.text) == ("system", agent_runner.SORRY)
+
+
+# ── The agent reads the chat it is not addressed in ───────────────────────────
+BESTE = str(sid("user", "beste"))
+
+
+def test_the_agent_is_shown_what_was_said_since_its_last_reply_but_answers_only_when_mentioned(client, agent_calls):
+    post(client, GROUP_CHAT, "@SeatAll find us a table")                     # a reply follows
+    post(client, GROUP_CHAT, "I can only do lunch tomorrow", user=BESTE)       # not addressed to the agent
+    post(client, GROUP_CHAT, "my number is 402-999-9999")
+    assert len(agent_calls) == 1                                               # nothing ran for the two plain messages
+
+    post(client, GROUP_CHAT, "@SeatAll book it")
+    assert len(agent_calls) == 2
+    assert agent_calls[1]["background"] == [(BESTE, "I can only do lunch tomorrow"), (ALBERTO, "my number is 402-999-9999")]
+    assert agent_calls[1]["message"] == "@SeatAll book it"                    # the raw message is what gets confirmed against
+
+    post(client, GROUP_CHAT, "@SeatAll thanks")
+    assert agent_calls[2]["background"] == []                                  # already seen: shown once
+
+
+def test_the_agents_own_chat_has_no_background(client, agent_calls):
+    post(client, ASSISTANT, "hello there")
+    assert agent_calls[0]["background"] == []
+
+
+def test_the_model_sees_the_context_and_who_said_it():
+    from app.agents.runner import _with_background
+    out = _with_background("[Anu · u1] @SeatAll book it", [("u2", "my number is 402-999-9999")], "no-such-group")
+    assert out.index("402-999-9999") < out.index("@SeatAll book it")
+    assert "NOT addressed to you" in out and "[Addressed to you now]" in out
+    assert _with_background("[Anu · u1] hi", [], "no-such-group") == "[Anu · u1] hi"

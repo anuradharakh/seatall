@@ -85,6 +85,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 - S8 live group chat (SSE + LISTEN/NOTIFY); S9 long-term memory; S15 plan flows (RSVP, suggest a change, reschedule, hand off, cancel plan, availability slots, plan versions); S16a/b calendar in Postgres (encrypted, free/busy only, signed OAuth state; S16c contacts import not built).
 - **ReAct agent is the only agent** (flag and fixed pipeline removed 2026-10-11). One memory per plan; plan facts re-read from the tables; code-enforced confirmation (`pending_actions`) for book / cancel booking / cancel plan / reschedule / hand off (`update_plan_details` and `decide_suggestion` still use the model-set `confirmed` flag). Named times ("lunch", "afternoon") resolve on the server (`services/time_text.py`).
 - **Booking service on Postgres, BK1–BK6** (schema `booking`, role `booking_app`, own Alembic): service key, prod guards, `/health/ready`; SeatAll reconciles with it (`services/booking_sync.py`), so a venue-side cancellation puts the plan back to planning, tells the group, and the agent offers another table (demo trigger `POST /api/demo/plans/{id}/venue-cancel`, needs `SEATALL_DEMO_TOOLS`). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`.
+- The agent reads the group chat it was not mentioned in (up to 15 messages since its last reply, as context) but still answers only on `@SeatAll` (`agent_runner.unseen_chat`, `runner._with_background`).
 - Web: Home shows real plans (`GET /api/me/plans`); the bell shows real notifications (`GET /api/me/notifications`, polled every 8 s); the agent's Markdown renders properly; landing screen lists Anu second and labels a never-filled-in person "Guest".
 - S10: pre-run done by Claude (`docs/QA_TEST_PLAN.md` §7); **the team's own two-browser run is still open**.
 
@@ -95,7 +96,6 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 ## Known gaps (next candidates)
 
 - **Availability-first:** tables are checked only after a venue and time are picked, so options can turn out to have no table; the demo restaurants only have dinner slots (17:00–21:30), so lunch always fails. Plan: check the top candidates against the booking service before showing them (no times on the cards), plus lunch/brunch slot templates.
-- **The agent only sees group messages that mention `@SeatAll`.** Plan: include the recent un-mentioned messages.
 - Book is shown only on the most-voted option; with no votes nobody can book (open question: let the organizer book any option).
 - Tagging friends in chat; web screens for RSVP / suggestions / plan details / notes; group rename; starting a plan from plain chat.
 - `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.

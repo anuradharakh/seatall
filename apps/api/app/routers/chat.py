@@ -28,7 +28,8 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
     except ChatError as exc:
         _raise(exc)
     if created and agent_runner.should_run(kind, message["mentions_agent"]):
-        background.add_task(agent_runner.run_for_message, conversation_id, user_id, message["text"], body.user_timezone)
+        background.add_task(agent_runner.run_for_message, conversation_id, user_id, message["text"], body.user_timezone,
+                            message["id"])
     return {"message": message, "created": created}
 
 
