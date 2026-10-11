@@ -22,6 +22,10 @@ class NewFriend(BaseModel):
     friend_id: str | None = None
 
 
+class MarkRead(BaseModel):
+    ids: list[str] | None = None        # none = everything
+
+
 class NewGroup(BaseModel):
     name: str
     member_ids: list[str]
@@ -52,6 +56,20 @@ def get_my_plans(user_id: str):
     """The home screen's plans: the ones this person is in that are booked or still being planned."""
     from app.persistence.plans import my_plans
     return {"plans": my_plans(user_id)}
+
+
+@router.get("/me/notifications")
+def get_notifications(user_id: str, limit: int = 30):
+    """The bell: this person's alerts, newest first, and how many are unread."""
+    from app.persistence import notifications
+    return notifications.list_for(user_id, min(max(limit, 1), 100))
+
+
+@router.post("/me/notifications/read")
+def read_notifications(body: MarkRead, user_id: str):
+    """Mark some (or all) of this person's alerts as read."""
+    from app.persistence import notifications
+    return {"unread": notifications.mark_read(user_id, body.ids)}
 
 
 @router.get("/me/groups")
