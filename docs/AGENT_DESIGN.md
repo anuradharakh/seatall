@@ -1,72 +1,38 @@
 # SeatAll — Agent Design: ReAct vs Deterministic
 
-**Related:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) §5 (agent graph), [`DATA_MODEL.md`](./DATA_MODEL.md).
+**Related:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) §5 (the agent's contract and diagrams), [`DATA_MODEL.md`](./DATA_MODEL.md).
 
-> **Team decision (2026-10-07):** SeatAll goes with the **LangGraph ReAct agent** (`create_react_agent`, `orchestrator.py`) as the main path. The fixed node pipeline (`graph.py` + `nodes/`) was removed on 2026-10-11: it needed Gemini too, so it was not a real fallback. The stage-gated design in §2 below is **not** being built now; its safety rules move **inside the ReAct tools** instead (see §5).
+> **Team decision (2026-10-07):** SeatAll goes with the **LangGraph ReAct agent** (`create_react_agent`, `orchestrator.py`) as the main path. The fixed node pipeline (`graph.py` + `nodes/`) was removed on 2026-10-11: it needed Gemini too, so it was not a real fallback. A stage-gated design was sketched at the time and is **not** being built; its safety rules live **inside the ReAct tools** instead (see §5).
 
-SeatAll uses both styles. The difference is **who decides the next step**:
+**Today's behaviour** (the agent's contract) is described in [`ARCHITECTURE.md`](./ARCHITECTURE.md) §5, with sequence diagrams for a run and for the confirmation gate. In short:
+
+- It replies in a group chat only when a message contains `@SeatAll`; in a person's own chat, to every message. It does not read un-mentioned group messages (planned).
+- One memory thread per plan; the plan's facts are re-read from the tables on every step; the last 24 messages are shown.
+- Gemini chooses which tool to call and what to say. **Code enforces what is allowed** (section 5 below).
+- A failed turn answers "Sorry, I couldn't finish that."
+
+The difference between the two styles is **who decides the next step**:
 
 - **ReAct** — the LLM decides, in a loop: reason → call a tool → read the result → repeat.
 - **Deterministic** — our Python code decides, using the plan's stage and rules.
 
+We use ReAct for the conversation and deterministic code for everything that carries risk (the hybrid in section 5). Next deterministic step planned: check table availability for the top candidates before showing options, inside the ranking tool rather than relying on the model to remember.
+
 ---
 
-## 1. Today's code (POC)
-
-The repo currently has a pure version of each.
+## 1. History: what the repo had before (2026-10-07)
 
 | | Deterministic pipeline (removed 2026-10-11) | ReAct agent (the only agent) |
 |---|---|---|
-| Files | `apps/api/app/agents/graph.py` + `nodes/` | `apps/api/app/agents/orchestrator.py` + `tools.py` |
-| Who picks the next step | Code — fixed order, one branch after intent | Gemini, using LangGraph's `create_react_agent` |
-| Where the LLM is used | Reading intent, writing the reply | Everything, including the order of steps |
-| Where booking rules live | Node order | A 60-line prompt (`prompt.py`), plus a code check inside `book_reservation` |
-| Weakness | Rigid — runs every step every turn | Unpredictable; 4–7 LLM calls per turn; the model writes the venue details it books |
-
-The ReAct path's tools are already deterministic code (`resolve_participants`, `check_availability`, `search_restaurants`, `rank_venues`, `check_table_availability`, `book_reservation`). Only the choice of which tool to call next belongs to Gemini.
+| Files | `agents/graph.py` + `nodes/` | `agents/orchestrator.py` + `tools.py` |
+| Who picked the next step | Code, fixed order | Gemini via `create_react_agent` |
+| Weakness | Rigid; still needed Gemini to read every message; could not do RSVPs, suggestions, rescheduling or guarded booking | Unpredictable order; 4–7 LLM calls per turn |
 
 ---
 
-## 2. Target design — deterministic workflow, ReAct in one place
+## 2–4. Design notes that are NOT being built
 
-```
-load_context      CODE    load plan, people, preferences, memories
-understand        LLM     message → structured PlanUpdate (extraction only, no decisions)
-apply_update      CODE    merge, validate, clear stale data, set stage
-route             CODE    choose next step from stage + missing info
- ├ ask_missing    LLM     write the question
- ├ prepare        CODE    resolve people ("which Sam?"), pick area, check calendars
- ├ explore        ReAct   Gemini ⇄ {search_venues, search_events, rank_venues}, max 3 rounds
- ├ open_vote      CODE    send vote card, wait for majority
- ├ select         CODE    check table → 5-minute hold
- ├ confirm        CODE    wait for the host's button (interrupt)
- └ book           CODE    book — never callable by the LLM
-respond           LLM     write the reply from structured results
-persist           CODE    save rows, send live updates
-```
-
-### Why ReAct only in `explore`
-
-Searching is the one step that's truly open-ended — e.g. "nothing vegetarian near Hyde Park → widen the area → try Thai → re-rank with everyone's budget". The model benefits from deciding what to try next. It is bounded:
-
-- Only search and rank tools are available — no booking tools.
-- At most 3 rounds per run.
-- Every result is saved as a candidate with a real `place_id`, so the model can't invent a venue.
-
-### Why everything else is deterministic
-
-Stages, voting, booking holds, the host-only check and booking are **rules, not judgement calls**. In code they behave the same every run, can be unit-tested, and can't be talked around by a prompt.
-
----
-
-## 3. LLM calls per turn
-
-| Turn type | LLM calls |
-|---|---|
-| Question / chit-chat | 2 (`understand` + `respond`) |
-| New plan with search | 3–5 (`understand` + 1–3 `explore` rounds + `respond`) |
-| Button tap (vote, confirm) | 1 (`respond`) |
-| Today's pure ReAct agent | 4–7 |
+The stage-gated "deterministic workflow with ReAct only in `explore`" design sketched on 2026-10-07 was not built. Its safety rules live inside the ReAct tools instead (next section). It stays in git history (see the version before 2026-10-11) for reference.
 
 ---
 
@@ -87,11 +53,10 @@ With the model choosing the order of steps, the rules that matter are enforced i
 
 ---
 
-## 4. Summary
+## 6. Summary of the style we use
 
-| Step type | Style | Examples |
-|---|---|---|
-| Understanding messages | LLM (structured output, no decisions) | `understand` |
-| Writing text | LLM | `ask_missing`, `respond` |
-| Open-ended search | **Bounded ReAct** | `explore` |
-| Rules and money-adjacent actions | **Deterministic code** | `route`, `prepare`, `open_vote`, `select`, `confirm`, `book`, `persist` |
+| Step type | Style |
+|---|---|
+| Understanding messages, choosing tools, writing replies | LLM (ReAct loop, at most 8 tool calls per turn) |
+| Who may do what, explicit "yes", fees shown, ids, idempotency, booking and cancelling | **Deterministic code inside the tools** |
+| Plan facts | Read from Postgres on every step |

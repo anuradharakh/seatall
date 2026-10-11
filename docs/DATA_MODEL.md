@@ -1,6 +1,6 @@
 # SeatAll — Data Model (v2)
 
-**Status:** Proposed for team review. Supersedes the table definitions in `MEMORY.md` §3 and `ERD.md` until those are updated.
+**Status:** Current. The tables below are what the migrations build (0001–0005) for SeatAll's own schema (`public`); the booking service's tables are in [`BOOKING_SERVICE_DATA_MODEL.md`](./BOOKING_SERVICE_DATA_MODEL.md). Tables for features not built yet (guests by invite link, Luma events, `user_sessions`) are in the schema design but mostly unused.
 
 **Built from three inputs:**
 1. The team's data inventory — `Seatall_Data_Inputs_v9.xlsx` (200 data points, 19 field decisions, 16 Figma decisions, 66 edge cases, Figma ver3 mapping)
@@ -24,7 +24,7 @@
 | LangGraph tables | Separate schema `langgraph`, created by the library (Section 2.10) |
 | Secrets | Secret Manager; calendar tokens encrypted with Cloud KMS |
 | Backups | Cloud SQL automated backups + point-in-time recovery |
-| Deployment | Serverless web: Cloud Run (API + web app, worker, demo booking provider), Cloud Tasks, Cloud Scheduler. Cloud SQL is the one always-on piece (smallest tier, stoppable) |
+| Deployment | Serverless web: Cloud Run (API + web app, booking service, later a worker), Cloud Tasks, Cloud Scheduler. Cloud SQL is the one always-on piece (smallest tier, stoppable) |
 | Voting | Advisory voting (decision 2026-10-08): each accepted/pending participant has one vote per plan and can change it; the option with the most votes is **leading**; SeatAll posts a "most popular" card and the **organizer** sees **Book** on the leading option (on each tied option if there's a tie). No deadline and no automatic booking at a threshold |
 | Friends & groups | `friends` table: one-sided adds (from synced contacts or @handle), no request/accept flow. Friends shown = `friends` rows + shared-group members. Groups are created by the admin from their friends. Contacts: search by @handle / email first; Google Contacts import later (proposed) — only matches with existing users are stored (decisions 2026-10-08) |
 | Agent | LangGraph ReAct agent is the only agent (the legacy node pipeline was removed 2026-10-11) |

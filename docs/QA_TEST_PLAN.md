@@ -15,9 +15,9 @@
 |---|---|
 | Order | Everything is tested on **local Postgres first** (S10). The same scenarios are re-run on **Cloud SQL** after promotion (S11) |
 | Two users | Open the **same URL** in two browsers (e.g. Chrome + Safari, or Chrome + an incognito window) and sign in as two different users. Two normal tabs in one browser share the login cookie and would be the same user. Until login exists (S12), pick a different user in each window |
-| Local services | API on `localhost:8080`, demo booking provider (`apps/fake_booking`) on `localhost:8090`, Postgres in Docker |
-| Reset (local only) | `alembic downgrade base && alembic upgrade head && python scripts/seed.py` — **never on Cloud SQL** |
-| Seed users | `@anu`, `@beste`, `@minhae`, `@alberto`; groups "SeatAll Team" (all 4, admin Anu), "Dinner Duo", "Veg Friends" |
+| Local services | API on `localhost:8080` (`make api`), booking service (`apps/fake_booking`) on `localhost:8090` (`make booking`, needs `make migrate`), web app on `localhost:19006` (`make web`), Postgres in Docker. `make status` shows what runs |
+| Reset (local only) | `make reset-demo` empties plans, chats and groups and reloads the four demo groups (keeps people and calendars). `make fresh` rebuilds everything and wipes calendar connections. **Never on Cloud SQL** |
+| Seed users | All 12 people (`@anu`, `@beste`, `@minhae`, `@alberto` first). Groups: **Wine Thursday** (Anu, Beste, Minhae), **SeatAll Team** (Anu, Alberto, Beste, Minhae), **Veg Friends** (Anu, Alberto, Minhae), **Booking UI Test** (Anu, Minhae) |
 | Where to look | Local: TablePlus / DBeaver / `psql`. Prod: Cloud SQL Studio. `GET /api/plans/{id}` for plan state |
 | Logging results | Table in §7 |
 
@@ -104,6 +104,21 @@ Uses the booking from scenario A.
 | C2 | Anu: "@SeatAll cancel Friday's booking" (or Cancel button) | Cancellation policy / fee shown before confirming | — |
 | C3 | Anu confirms | Both windows see a "booking cancelled" message | `bookings.status = cancelled`, `cancelled_reason = by_user`; `plans.status = cancelled`; provider shows the reservation cancelled |
 | C4 | Anu tries to cancel again | "Already cancelled", no error | No duplicate change |
+
+### Scenario D — Book and cancel with the buttons, and the restaurant cancels
+
+Two browsers (Anu = organizer, Minhae). In the **Booking UI Test** group. Needs `SEATALL_DEMO_TOOLS=true` for D6.
+
+| # | Action | Expected in app | Expected in database |
+|---|---|---|---|
+| D1 | Anu: "@SeatAll plan dinner for me and Minhae on <a day> at 6:30pm, Italian" | An options card with Vote buttons in both windows | `plans.status = planning`, 3+ `plan_options` |
+| D2 | Minhae and Anu each vote for the same option | "Most popular" card; **Book** appears for Anu only (not for Minhae) | One `plan_votes` row each |
+| D3 | Anu clicks **Book** | A panel shows venue, day, time, party size and any cancellation fee; if the phone is missing it asks for it; if the time is full it shows the open times | Nothing booked yet (`bookings` unchanged) |
+| D4 | Anu clicks **Confirm booking** | "Booked ✓ with a code" for both; a system line in the chat; Minhae's bell shows 1 | `bookings.status = confirmed`, `provider_status = confirmed`, `plans.status = booked`; reservation `confirmed` in schema `booking` |
+| D5 | Stop and start the booking service (`make booking`), then Anu clicks **Cancel booking** | Fee shown first; "Yes, cancel booking" cancels; both see it | The reservation survived the restart; `bookings.status = cancelled`, `cancelled_reason = by_user` |
+| D6 | Book again, then trigger the restaurant's cancellation: `POST /api/demo/plans/{id}/venue-cancel?user_id=<anu>&reason=burst pipe` | A system line says the venue cancelled (with the reason) and that nobody was charged; both bells show it | `bookings.cancelled_reason = by_venue`, fee 0; `plans.status = planning`, options and votes kept |
+| D7 | Anu: "@SeatAll any news about our dinner?" | The agent says the venue cancelled and offers another table; "book the next option at 8pm" then "yes" books it | A new `bookings` row `confirmed`; `plans.status = booked` |
+| D8 | Open Home as Anu and Minhae | The plan appears under Active plan with venue, time, "Booked ✓ code" | — |
 
 ---
 
