@@ -5,7 +5,7 @@ SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group,
 **production system** (target: GCP), not a POC.
 
 - **In scope:** `apps/api` (FastAPI + LangGraph ReAct agent, Gemini on Vertex AI) and `apps/mobile`
-  (Expo, shipped as a **web** app). `apps/fake_booking` = demo booking provider (Alberto).
+  (Expo, shipped as a **web** app). `apps/fake_booking` = the booking service (Alberto; a demo provider with its own Postgres schema).
   `apps/mcp` is archived — don't touch it.
 - **Team:** Anu (owner of data model + memory, works with Claude), Beste, Alberto, Minhae (testing).
 
@@ -58,7 +58,7 @@ Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `sea
 Prod plan: Cloud SQL instance `seatall-db`, database `seatall`, user `seatall_app`.
 Gemini needs `gcloud auth application-default login` on the Mac (Anu does this herself).
 
-## Code map (data + memory)
+## Code map (data + memory + booking)
 
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
 - `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`.
@@ -68,29 +68,37 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 - `apps/api/app/persistence/calendar.py` + `app/security/crypto.py` — Google Calendar connections in Postgres, refresh token encrypted (KMS in prod, local key in dev). No SQLite anywhere in `apps/api`.
 - `apps/api/seed/` — `data.py`, `mock_calendars.json` (dev-only: only marks who "has a calendar" in a plan's scheduling summary; availability reads real connections),
   `accounts.local.json` (git-ignored test Gmail mapping).
+- `apps/fake_booking/` — booking service: `app/store.py` (SQL), `migrations/` (schema `booking`), `scripts/setup_database.py` (role + schema), own tests and README. SeatAll talks to it only via `app/services/booking_provider.py` (HTTP).
+- `apps/mobile/src/components/` — `GroupChatScreen` (chat, vote cards), `BookPanel` (Book / Cancel), `HomeScreen`, `NotificationsPanel`, `RichText`.
+- `docs/ARCHITECTURE.md` — the diagrams (system, agent run, confirmation gate, venue cancellation, data, deployment).
 - `apps/api/tests/fixtures/` — Beste's original mock personas/groups (fixed `user_001` ids) for the
   resolution scenario tests; `tests/db/` = tests against real Postgres.
 
 ## Status (update this section after every commit)
 
-Branch `feature/postgres-memory` (tracks origin; pushed through the S10 pre-run, commit `84285b3`).
+Branch `feature/postgres-memory` (tracks origin; many local commits are **not pushed**: push only when Anu asks).
+Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` (rewritten by `npm install`) is deliberately left uncommitted.
 
-- Done + committed: S1 local Postgres, S2 schema, S4 seed, S5a group aliases/norms, S5b directory adapter, S6 short-term memory, S7a messages saved, S7b plans/participants/options (+ `GET /api/plans/{id}`), S7c booking via fake_booking (organizer-only, guarded), S7d cancel (policy/fee preview, then cancel).
-- S3 (Cloud SQL early check) not done — needs GCP approval.
-- S6 short-term memory: committed. Verified locally: `make migrate`, `make test-db`, chat remembers across an API restart.
-  `apps/mobile/package-lock.json` (rewritten by `npm install`) deliberately left uncommitted.
-- S9a chat-stated preferences (`remember_preference` tool), S9b suggestions accept/dismiss, S9c vector notes store + `recall_memory`, S9d learned signals, S9e consolidation after a plan completes — S9 done.
-- **S10 local acceptance: pre-run done by Claude** (results in `docs/QA_TEST_PLAN.md` §7: Scenarios A/C pass, B passes except B3, TEST_001 passes the steps that exist). **Still open: the team's own run in two real browsers**, and S15-dependent steps (RSVP/suggest-a-change/rename/plain-chat plans). Next: team acceptance → S11 promote to Cloud SQL (needs GCP approval). TEST_001 steps T04/T05/T07/T08 and B3 now pass (S15); only T02 (group rename) and plain-chat plans remain.
-- **Plan-scoped agent memory done** (P0-11 resolved): thread per plan, server-injected `plan_id`, plan block from the tables, trimmed history, `switch_plan`, focus follows the last agent reply, turns carried to the plan a run ends on. **Code-enforced confirmation done** for book / cancel booking / cancel plan / reschedule / hand off (`pending_actions`; lower-risk edits such as `update_plan_details` and `decide_suggestion` still use the model-set `confirmed` flag).
-- **S16a done** (calendar connections in Postgres, encrypted; SQLite removed from the code; the fallback pipeline and chat-described people also moved off Python dicts). The free/busy-only Google scope and the signed OAuth state are in (S16b done); S16c (Contacts import) is not built. Google console must list those scopes under Data Access and the test Gmail accounts under Audience → Test users.
-- S15a RSVP and S15b suggest-a-change / reschedule / hand-off / cancel-plan done (committed locally); S15c availability slots and S15d `plans.version` done — **S15 plan flows complete** (committed locally, not pushed). Next: S16 calendar in Postgres + contacts import.
-- **Booking service on Postgres (BK1–BK6 done, local):** schema `booking`, role `booking_app`, own Alembic in `apps/fake_booking`; SQL store replaces pandas (restart keeps bookings). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`; hardened (service key, prod guards); SeatAll notices a venue-side cancellation (`app/services/booking_sync.py`, demo trigger `POST /api/demo/plans/{id}/venue-cancel` with `SEATALL_DEMO_TOOLS`). Acceptance done (`tests/db/test_booking_acceptance.py`, live run logged in QA §7). BK7 deploy and BK8 demo readiness wait for GCP approval.
-- **Web Book and Cancel buttons done:** `POST /api/plans/{id}/book` (organizer only; preview shows venue/day/time/party/fee, `confirm: true` books), `BookPanel`/`BookingBanner` in the group chat's options card; the plan card refreshes for everyone on any system line.
-- **Bell done:** `GET /api/me/notifications`, `POST /api/me/notifications/read`; the web app polls every 8 s, shows an unread count and a list; tapping an alert opens its group chat. Home shows real plans (`GET /api/me/plans`).
-- S8 live group chat: done (S8a message API, S8b SSE + LISTEN/NOTIFY, S8c agent on @SeatAll, S8d friends/groups, S8e voting, S8f web screens, S8g two-server test). Tested in the browser.
+**Done and committed (local):**
+- S1–S2 Postgres + schema; S4 seed (12 people + **4 demo groups**: Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test; `make reset-demo`); S5 directory adapter; S6 short-term memory.
+- S7 plans/options/bookings through the agent tools **and the web Book / Cancel buttons** (`POST /api/plans/{id}/book`, preview then confirm).
+- S8 live group chat (SSE + LISTEN/NOTIFY); S9 long-term memory; S15 plan flows (RSVP, suggest a change, reschedule, hand off, cancel plan, availability slots, plan versions); S16a/b calendar in Postgres (encrypted, free/busy only, signed OAuth state; S16c contacts import not built).
+- **ReAct agent is the only agent** (flag and fixed pipeline removed 2026-10-11). One memory per plan; plan facts re-read from the tables; code-enforced confirmation (`pending_actions`) for book / cancel booking / cancel plan / reschedule / hand off (`update_plan_details` and `decide_suggestion` still use the model-set `confirmed` flag). Named times ("lunch", "afternoon") resolve on the server (`services/time_text.py`).
+- **Booking service on Postgres, BK1–BK6** (schema `booking`, role `booking_app`, own Alembic): service key, prod guards, `/health/ready`; SeatAll reconciles with it (`services/booking_sync.py`), so a venue-side cancellation puts the plan back to planning, tells the group, and the agent offers another table (demo trigger `POST /api/demo/plans/{id}/venue-cancel`, needs `SEATALL_DEMO_TOOLS`). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`.
+- Web: Home shows real plans (`GET /api/me/plans`); the bell shows real notifications (`GET /api/me/notifications`, polled every 8 s); the agent's Markdown renders properly; landing screen lists Anu second and labels a never-filled-in person "Guest".
+- S10: pre-run done by Claude (`docs/QA_TEST_PLAN.md` §7); **the team's own two-browser run is still open**.
 
-## Known gaps (fix in the step noted)
+**Not done / waiting:**
+- S3, S11, S13, BK7 (Cloud SQL, Cloud Run) need Anu's explicit GCP approval. BK8 demo readiness follows.
+- **S12 login** (a user picker stands in; `user_id` travels in the URL). Plan: email + password for the test people (one shared dev password) and Google sign-in, cookie sessions.
 
-- Agent `thread_id` = client-generated conversation id → plan id in S7.
-- `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12 login.
-- Stray `apps/api/app/.env` can be deleted (keys already in `apps/api/.env`).
+## Known gaps (next candidates)
+
+- **Availability-first:** tables are checked only after a venue and time are picked, so options can turn out to have no table; the demo restaurants only have dinner slots (17:00–21:30), so lunch always fails. Plan: check the top candidates against the booking service before showing them (no times on the cards), plus lunch/brunch slot templates.
+- **The agent only sees group messages that mention `@SeatAll`.** Plan: include the recent un-mentioned messages.
+- Book is shown only on the most-voted option; with no votes nobody can book (open question: let the organizer book any option).
+- Tagging friends in chat; web screens for RSVP / suggestions / plan details / notes; group rename; starting a plan from plain chat.
+- `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.
+- `apps/api/app/registry/` (category loader) is dead code.
+- Four real emails remain in git history (`tests/fixtures/mock_users.py` was fixed in 688f5de); removing them needs a history rewrite and force-push, which needs Anu's approval.
+- `make migrate-redo` and `make db-reset` wipe the dev database (keep using `make reset-demo` for a clean chat).

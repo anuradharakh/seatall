@@ -82,29 +82,35 @@ After S11, every schema change: local gate → approval → backup → migrate p
 
 ## 4. The sequence
 
-| Step | What | Depends on | Gate (done when) |
-|---|---|---|---|
-| **S0** | Prep | — | Branch exists; `gcloud` points at the SeatAll project |
-| **S1** | Local Postgres | S0 | `docker compose up` → app connects; `alembic current` runs |
-| **S2** | Full schema | S1 | All tables from `DATA_MODEL.md` created; upgrade ↔ downgrade clean |
-| **S3** | Cloud SQL early check | S2 | Instance created; same migrations run on an **empty** prod database; extensions enabled |
-| **S4** | Seed data | S2 | Seed runs twice with no duplicates; no real emails |
-| **S5** | Repository layer, mocks removed | S4 | App behaves as before with data from Postgres; mocks only in test fixtures |
-| **S6** | Short-term memory | S5 | Restart mid-conversation → conversation continues; ReAct agent is the default |
-| **S7** | Plans, messages, booking + cancel through the agent tools | S6 | One planning chat creates plan, participants, options, messages; organizer books and cancels through `apps/fake_booking` |
-| **S8** | Group chat, live | S7 | Two browsers, two users, one thread: messages appear in < 1 s; `@SeatAll` replies once; non-member gets 403 |
-| **S9** | Long-term memory | S7 | "I hate sushi" changes the speaker's profile; a friend's statement doesn't; notes searchable by meaning |
-| **S10** | **Local acceptance** | S8, S9 | Happy path TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres |
-| **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; TEST_001 and scenarios A, B, C pass against prod |
-| **S12** | Login | S5 | Email + password and Google sign-in; cookie sessions; user picker removed |
-| **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL |
-| **S14** | Guests and invite links | S7, S13 | A non-member RSVPs through a link without an account |
-| **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan |
-| **S16** | Calendar in Postgres + Google Contacts import | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner; contacts matched to existing users only |
-| **S17** | Luma events | S7 | Events appear as options; registration status per person |
-| **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history |
-| **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule |
-| **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors |
+| Step | What | Depends on | Gate (done when) | Status |
+|---|---|---|---|---|
+| **S0** | Prep | — | Branch exists; `gcloud` points at the SeatAll project | Done |
+| **S1** | Local Postgres | S0 | `docker compose up` → app connects; `alembic current` runs | Done |
+| **S2** | Full schema | S1 | All tables from `DATA_MODEL.md` created; upgrade ↔ downgrade clean | Done |
+| **S3** | Cloud SQL early check | S2 | Instance created; same migrations run on an **empty** prod database; extensions enabled | Not started (needs GCP approval) |
+| **S4** | Seed data | S2 | Seed runs twice with no duplicates; no real emails | Done (default seed: 12 people, 4 demo groups) |
+| **S5** | Repository layer, mocks removed | S4 | App behaves as before with data from Postgres; mocks only in test fixtures | Done |
+| **S6** | Short-term memory | S5 | Restart mid-conversation → conversation continues; ReAct agent is the default | Done |
+| **S7** | Plans, messages, booking + cancel through the agent tools | S6 | One planning chat creates plan, participants, options, messages; organizer books and cancels through `apps/fake_booking` | Done, incl. the web Book / Cancel buttons |
+| **S8** | Group chat, live | S7 | Two browsers, two users, one thread: messages appear in < 1 s; `@SeatAll` replies once; non-member gets 403 | Done |
+| **S9** | Long-term memory | S7 | "I hate sushi" changes the speaker's profile; a friend's statement doesn't; notes searchable by meaning | Done |
+| **S10** | **Local acceptance** | S8, S9 | Happy path TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres | Pre-run done by Claude; the team's own two-browser run is open |
+| **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; TEST_001 and scenarios A, B, C pass against prod | Not started (needs GCP approval) |
+| **S12** | Login | S5 | Email + password and Google sign-in; cookie sessions; user picker removed | Not started (a user picker stands in) |
+| **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL | Not started (needs GCP approval) |
+| **S14** | Guests and invite links | S7, S13 | A non-member RSVPs through a link without an account | Not started |
+| **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan | Done (web screens for RSVP / suggestions are not built) |
+| **S16** | Calendar in Postgres + Google Contacts import | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner; contacts matched to existing users only | S16a, S16b done; S16c (Contacts import) not built |
+| **S17** | Luma events | S7 | Events appear as options; registration status per person | Not started |
+| **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history | Bell with real alerts done (polled); activity feed not built |
+| **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
+| **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
+
+---
+
+**Booking service (separate plan, [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md)):** BK1–BK6 done locally; BK7 (deploy) and BK8 (demo readiness) wait for GCP approval.
+
+**Status as of 2026-10-11.** Open next: login (S12); table availability checked before options are shown, with lunch/brunch slots; the agent reading chat that doesn't mention `@SeatAll`; tagging friends in chat; letting the organizer book any option; cloud (S11, S13, BK7) once approved.
 
 ---
 
