@@ -51,6 +51,7 @@ def save_message(
     plan_id: str | None = None,
     card: dict | None = None,
     card_type: str | None = None,
+    reply_to_id: int | None = None,
 ) -> int | None:
     """Store one message; returns its id, or None if it could not be saved.
 
@@ -69,6 +70,7 @@ def save_message(
                 text=(text or "")[:MAX_TEXT] or None,
                 card=card,
                 card_type=card_type,
+                reply_to_id=reply_to_id,
                 mentions_agent=sender_type == "user" and "@seatall" in (text or "").lower(),
             )
             s.add(msg)

@@ -53,7 +53,7 @@ Votes are advice, not a rule: the most-voted option is highlighted, but the orga
 
 ## How SeatAll behaves (the agent's rules)
 
-- **When it answers:** in a group chat only when a message contains `@SeatAll`; in your own SeatAll chat, on every message. It never starts talking on its own. It does read what people said in between (for example a phone number typed just before `@SeatAll`) as background, and replies only to the message that mentions it.
+- **When it answers:** in a group chat only when a message contains `@SeatAll`; in your own SeatAll chat, on every message. It never starts talking on its own. It does read what people said in between (for example a phone number typed just before `@SeatAll`) as background, and replies only to the message that mentions it. If it has just asked *you* a question ("What's your phone number?"), your next plain message is taken as the answer, with no `@SeatAll` needed.
 - **What it knows:** who is speaking, the plan as it is stored right now (people, answers, options, votes, booking), and its recent conversation about that plan. Each plan has its own memory, so two plans in one chat don't get mixed up.
 - **What it won't do without you:** book, cancel, reschedule or hand over a plan unless the organizer says a clear "yes" in their next message (or clicks the button after seeing the summary). It never says something is booked unless the booking system confirmed it.
 - **If it fails:** you get "Sorry, I couldn't finish that." and nothing risky has happened.

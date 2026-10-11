@@ -40,9 +40,17 @@ def _has(patterns: tuple, text: str) -> bool:
     return any(re.search(rf"(?<![a-z']){p}(?![a-z'])", text) for p in patterns)
 
 
+# Words that may sit around a yes without changing it ("yes please", "ok, I confirm"). Anything else (chatter like
+# "lol", a thanks that closes a thread, a new detail) means the message is more than a yes.
+_FILLER = {"please", "i", "it", "that", "this", "then", "now", "so", "just", "all", "right", "good", "great", "perfect",
+           "fine", "go", "ahead", "and", "the", "seatall"}
+
+
 def is_affirmative(message: str | None) -> bool:
-    """True only for a short, unqualified yes ("yes", "ok, go ahead", "confirm"); not for "yes but 8pm",
-    "not sure", "no", a question, or a long message that merely contains the word yes."""
+    """True only for a short message that is nothing but a yes ("yes", "ok, go ahead", "yes please", "confirm").
+
+    Not for "yes but 8pm", "not sure", "no", a question, a long message, or a yes wrapped in other words:
+    "lol ok thanks" ends a conversation, it does not approve a booking."""
     text = _TAG.sub("", (message or "")).lower().replace("’", "'")
     if "?" in text:
         return False
@@ -50,7 +58,12 @@ def is_affirmative(message: str | None) -> bool:
     text = re.sub(r"\s+", " ", text).strip()
     if not text or len(text.split()) > MAX_WORDS:
         return False
-    return _has(_AFFIRM, text) and not _has(_NEGATE, text)
+    if not _has(_AFFIRM, text) or _has(_NEGATE, text):
+        return False
+    rest = text
+    for p in _AFFIRM:
+        rest = re.sub(rf"(?<![a-z']){p}(?![a-z'])", " ", rest)
+    return all(word in _FILLER for word in rest.split())
 
 
 def _canon(params: dict) -> str:

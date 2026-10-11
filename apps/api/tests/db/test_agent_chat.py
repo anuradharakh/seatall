@@ -136,3 +136,85 @@ def test_the_model_sees_the_context_and_who_said_it():
     assert out.index("402-999-9999") < out.index("@SeatAll book it")
     assert "NOT addressed to you" in out and "[Addressed to you now]" in out
     assert _with_background("[Anu · u1] hi", [], "no-such-group") == "[Anu · u1] hi"
+
+
+# ── Answering a question the agent asked, without a mention ──────────────────
+@pytest.fixture
+def scripted_agent(seeded, monkeypatch):
+    """The agent replies from a list (one reply per run) so a test decides what it asks."""
+    replies, calls = [], []
+
+    def fake(user_id, thread, message, tz=None, shared=False, persist=True, plan_id=None, background=None):
+        calls.append({"user": user_id, "message": message, "background": background})
+        yield "result", {"type": "result", "reply": replies.pop(0) if replies else "ok.", "places": []}
+
+    monkeypatch.setattr(runner, "run_agent_stream", fake)
+    return replies, calls
+
+
+def test_the_person_the_agent_asked_can_answer_without_mentioning_it(client, scripted_agent):
+    replies, calls = scripted_agent
+    replies += ["What's your phone number?", "Thanks, booking it."]
+    post(client, GROUP_CHAT, "@SeatAll book the table")
+    post(client, GROUP_CHAT, "402-999-9999")                            # no mention: the answer to the question
+    assert [c["message"] for c in calls] == ["@SeatAll book the table", "402-999-9999"]
+    last = history(__import__("uuid").UUID(GROUP_CHAT))[-1]
+    assert (last.sender_type, last.text) == ("agent", "Thanks, booking it.")
+
+    post(client, GROUP_CHAT, "great")                                   # the last reply was not a question
+    assert len(calls) == 2
+
+
+def test_somebody_else_answering_does_not_run_the_agent(client, scripted_agent):
+    replies, calls = scripted_agent
+    replies += ["What's your phone number?"]
+    post(client, GROUP_CHAT, "@SeatAll book the table")
+    post(client, GROUP_CHAT, "I think it's 312-555-0100", user=BESTE)    # not the person the agent asked
+    assert len(calls) == 1
+
+
+def test_only_the_first_plain_message_counts_and_an_old_question_expires(client, scripted_agent):
+    replies, calls = scripted_agent
+    replies += ["Which time do you prefer?", "Which one then?"]
+    post(client, GROUP_CHAT, "@SeatAll find a table")
+    post(client, GROUP_CHAT, "chatting with Beste about something else")   # the first plain message is taken as the answer
+    assert len(calls) == 2
+    post(client, GROUP_CHAT, "and another thing")                          # Alberto already answered; this is a fresh question's answer
+    assert len(calls) == 3                                                 # (the second reply also asked a question)
+
+    replies += ["Anything else?"]
+    post(client, GROUP_CHAT, "@SeatAll one more")
+    with session_scope() as s:                                             # the question is now 30 minutes old
+        from datetime import datetime, timedelta, timezone
+        last = s.scalars(select(Message).where(Message.sender_type == "agent").order_by(Message.id.desc())).first()
+        last.created_at = datetime.now(timezone.utc) - timedelta(minutes=30)
+    post(client, GROUP_CHAT, "sorry, just seeing this")
+    assert len(calls) == 4
+
+
+def test_a_reply_is_linked_to_the_message_it_answers_and_the_agents_own_chat_is_unchanged(client, scripted_agent):
+    replies, calls = scripted_agent
+    replies += ["Who is coming?"]
+    sent = post(client, GROUP_CHAT, "@SeatAll plan dinner").json()["message"]
+    reply = history(__import__("uuid").UUID(GROUP_CHAT))[-1]
+    assert reply.sender_type == "agent" and reply.reply_to_id == sent["id"]
+
+    replies += ["Which day?"]
+    post(client, ASSISTANT, "hello")
+    post(client, ASSISTANT, "tomorrow")
+    assert len(calls) == 3                                                  # it answers every message there, as before
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("What's your phone number?", True),
+    ("I still need your phone number to book the reservation.", True),
+    ("Please provide your mobile number.", True),
+    ("Shall I go ahead and book this", True),
+    ("Please explicitly say \"yes\" or \"confirm\" if you'd like me to go ahead.", True),
+    ("Great, Basil Leaf Cafe is booked. Code SA-123456.", False),
+    ("Thanks, booking it.", False),
+    ("You are both free Monday from 5 to 10 PM.", False),
+    ("", False),
+])
+def test_what_counts_as_the_agent_asking_for_something(text, asks):
+    assert agent_runner.asks_something(text) is asks
