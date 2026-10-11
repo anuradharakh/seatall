@@ -1,7 +1,8 @@
 """Load seed/data.py into DATABASE_URL — `make seed` (idempotent: fixed IDs + upserts).
 
 Refuses any database other than local Postgres unless --allow-remote (Cloud SQL promotion, after a backup).
-Emails come from seed/accounts.local.json (git-ignored) or default to <handle>@example.com.
+Loads every person and the 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test); --all-groups
+loads the 17 scenario groups used by the tests. Emails come from seed/accounts.local.json (git-ignored) or default to <handle>@example.com.
 """
 
 import argparse
@@ -17,7 +18,7 @@ from sqlalchemy.engine import make_url
 
 from app.db.models import Conversation, Friend, Group, GroupMember, Message, User, UserPreferences
 from app.db.session import get_database_url, session_scope
-from seed.data import GROUPS, USERS
+from seed.data import DEMO_GROUPS, GROUPS, USERS
 
 ACCOUNTS_FILE = Path(__file__).resolve().parents[1] / "seed" / "accounts.local.json"
 NS = uuid.UUID("5ea7a11c-0000-4000-8000-000000000001")  # fixed namespace → same IDs everywhere
@@ -44,7 +45,9 @@ def preferences(u: dict) -> dict:
     }
 
 
-def seed(emails: dict[str, str]) -> dict[str, int]:
+def seed(emails: dict[str, str], groups: list[dict] | None = None) -> dict[str, int]:
+    """Load every person and the given groups (the full scenario set by default; `make seed` passes DEMO_GROUPS)."""
+    groups = GROUPS if groups is None else groups
     with session_scope() as s:
         upsert(s, User, [{
             "id": sid("user", u["handle"]), "handle": u["handle"],
@@ -59,7 +62,7 @@ def seed(emails: dict[str, str]) -> dict[str, int]:
                                   "owner_user_id": sid("user", u["handle"])} for u in USERS], ["id"])
 
         now = datetime.now(timezone.utc)
-        for g in GROUPS:
+        for g in groups:
             gid, cid = sid("group", g["key"]), sid("group-chat", g["key"])
             upsert(s, Group, [{"id": gid, "name": g["name"], "status": g["status"], "aliases": g.get("aliases", []),
                                "recurring": g.get("recurring"), "norms": g.get("norms", {}),
@@ -85,9 +88,20 @@ def seed(emails: dict[str, str]) -> dict[str, int]:
         return {name: s.scalar(select(func.count()).select_from(m)) for name, m in tables.items()}
 
 
+def load_emails() -> dict[str, str]:
+    """handle -> Google account from the git-ignored accounts file (empty when there is none)."""
+    emails = json.loads(ACCOUNTS_FILE.read_text()) if ACCOUNTS_FILE.is_file() else {}
+    emails = {k: v for k, v in emails.items() if not k.startswith("_")}
+    unknown = set(emails) - {u["handle"] for u in USERS}
+    if unknown:
+        print(f"WARNING: unknown handles in accounts.local.json (ignored): {', '.join(sorted(unknown))}")
+    return emails
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-remote", action="store_true", help="allow a non-local database (Cloud SQL)")
+    parser.add_argument("--all-groups", action="store_true", help="load the 17 scenario groups instead of the 4 demo groups")
     args = parser.parse_args()
 
     url = make_url(get_database_url())
@@ -95,16 +109,13 @@ def main() -> int:
         print(f"Refusing to seed {url.host}:{url.port}/{url.database} — not the local database (use --allow-remote).")
         return 1
 
-    emails = json.loads(ACCOUNTS_FILE.read_text()) if ACCOUNTS_FILE.is_file() else {}
-    emails = {k: v for k, v in emails.items() if not k.startswith("_")}
-    unknown = set(emails) - {u["handle"] for u in USERS}
-    if unknown:
-        print(f"WARNING: unknown handles in accounts.local.json (ignored): {', '.join(sorted(unknown))}")
+    emails = load_emails()
+    groups = GROUPS if args.all_groups else DEMO_GROUPS
 
     print(f"Seeding {url.host}:{url.port}/{url.database} — {len(emails)} test Gmail account(s)")
     if not emails:
         print("  (no apps/api/seed/accounts.local.json: everyone gets <handle>@example.com. Run `make accounts` to set it up.)")
-    for name, n in seed(emails).items():
+    for name, n in seed(emails, groups).items():
         print(f"  {name:<17} {n}")
     print("OK")
     return 0

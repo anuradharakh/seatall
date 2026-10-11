@@ -122,7 +122,8 @@ gcloud auth application-default set-quota-project <GCP_PROJECT_ID>
 make setup      # Python venv + requirements; also creates apps/api/.env and the accounts file if missing
 make db-up      # local Postgres 16 + pgvector in Docker, waits until healthy
 make migrate    # all tables + agent memory tables
-make seed       # 12 test people, 17 groups, chats (safe to re-run)
+make seed       # 12 test people + 4 groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test), empty chats (safe to re-run)
+make reset-demo # start over: delete all local plans, chats and groups, reload the 4 groups (keeps people and calendars; asks first)
 make test       # everything should pass
 ```
 

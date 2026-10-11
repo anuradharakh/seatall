@@ -13,7 +13,7 @@ VPY        := $(abspath $(VENV))/bin/python
 BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
-.PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh \
+.PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
         test-db test test-booking api booking booking-venv web psql status
 
 help: ## Show this help
@@ -96,8 +96,12 @@ migrate-redo: booking-venv ## Downgrade to base and upgrade again (reversibility
 	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head
 
-seed: ## Load seed users, preferences, groups and chats into the local database (idempotent)
-	@cd $(API_DIR) && $(VPY) -m scripts.seed
+seed: ## Load all 12 people and the 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test) into the local database (idempotent)
+	@cd $(API_DIR) && $(VPY) -m scripts.seed $(ARGS)
+
+reset-demo: ## DELETE all local plans, chats and groups, then reload the 4 demo groups with empty chats (keeps people, preferences, calendars; asks first)
+	@read -p "This deletes ALL local plans, chats and groups (people and calendars are kept). Type 'yes' to continue: " ans; [ "$$ans" = "yes" ] || { echo "Cancelled"; exit 1; }
+	@cd $(API_DIR) && $(VPY) -m scripts.reset_demo
 
 fresh: ## Rebuild the local schema from scratch and seed it (local only)
 	@$(MAKE) --no-print-directory migrate-redo
