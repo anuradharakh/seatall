@@ -121,7 +121,7 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 # ── Run the app ──────────────────────────────────────────────────────────────
 
 api: ## Start the API on http://localhost:8080
-	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080
+	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 2
 
 booking: booking-venv ## Start the demo booking provider on http://localhost:8090 (state in Postgres: run make migrate first)
 	@cd $(BOOKING_DIR) && $(BPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8090

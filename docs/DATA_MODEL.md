@@ -27,7 +27,7 @@
 | Deployment | Serverless web: Cloud Run (API + web app, worker, demo booking provider), Cloud Tasks, Cloud Scheduler. Cloud SQL is the one always-on piece (smallest tier, stoppable) |
 | Voting | Advisory voting (decision 2026-10-08): each accepted/pending participant has one vote per plan and can change it; the option with the most votes is **leading**; SeatAll posts a "most popular" card and the **organizer** sees **Book** on the leading option (on each tied option if there's a tie). No deadline and no automatic booking at a threshold |
 | Friends & groups | `friends` table: one-sided adds (from synced contacts or @handle), no request/accept flow. Friends shown = `friends` rows + shared-group members. Groups are created by the admin from their friends. Contacts: search by @handle / email first; Google Contacts import later (proposed) — only matches with existing users are stored (decisions 2026-10-08) |
-| Agent | LangGraph ReAct agent is the main path; legacy node pipeline when `SEATALL_USE_AGENT=false` (decision 2026-10-07) |
+| Agent | LangGraph ReAct agent is the only agent (the legacy node pipeline was removed 2026-10-11) |
 
 ## 1.2 Login
 

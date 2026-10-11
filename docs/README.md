@@ -13,6 +13,6 @@
 | [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md) | Happy path TEST_001 ("3 Girls"), acceptance scenarios A/B/C, P0/P1 cases, group chat cases, results log | Current |
 | [`PRODUCTION_PLAN.md`](./PRODUCTION_PLAN.md) | — | Retired (see `ROLLOUT_PLAN.md`) |
 
-**Key decisions (2026-10-07):** ReAct agent by default (`SEATALL_USE_AGENT=false` for the legacy pipeline) · group chat in scope · Postgres only (Cloud SQL), no Firestore · one environment (GCP prod), proven locally first · web app, serverless where possible, in-app alerts · group admin + plan organizer · advisory voting (most-voted option gets the organizer's Book button) · `friends` table (one-sided adds, no request flow; admin creates groups from friends) · every build step reviewed and approved by Anu before commit.
+**Key decisions (2026-10-07):** ReAct agent only (the legacy pipeline was removed 2026-10-11) · group chat in scope · Postgres only (Cloud SQL), no Firestore · one environment (GCP prod), proven locally first · web app, serverless where possible, in-app alerts · group admin + plan organizer · advisory voting (most-voted option gets the organizer's Book button) · `friends` table (one-sided adds, no request flow; admin creates groups from friends) · every build step reviewed and approved by Anu before commit.
 
 **Team inputs:** `Seatall_Data_Inputs_v9.xlsx` (data inventory and decisions), `User Case Scenarios.xlsx`, Figma "SeatAll UX Design" ver3.

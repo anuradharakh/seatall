@@ -228,13 +228,13 @@ def offer_availability(date: str, start_time: str, end_time: str, config: Runnab
     "I'm free Sunday afternoon". It adds to what they offered before. Only the group-level
     result is ever shared, never what one person offered.
     """
-    from app.services.reservation_service import _to_clock
+    from app.services.time_text import to_clock
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"saved": False, "message": "There is no plan in this chat yet."}
-    t0, t1 = _to_clock(start_time), _to_clock(end_time)
+    t0, t1 = to_clock(start_time), to_clock(end_time)
     if not date or not t0 or not t1:
         return {"saved": False, "message": "I need a date and a start and end time."}
     try:
@@ -462,8 +462,8 @@ def _when(date: str | None, time_of_day: str | None, venue_tz: str, plan_id: str
     from zoneinfo import ZoneInfo
     from app.db.models import Plan
     from app.persistence.messages import _uuid
-    from app.services.reservation_service import _to_clock
-    clock_time = _to_clock(time_of_day)
+    from app.services.time_text import to_clock
+    clock_time = to_clock(time_of_day)
     if not date and plan_id:
         with session_scope() as s:
             plan = s.get(Plan, _uuid(plan_id))
