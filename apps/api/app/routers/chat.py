@@ -27,7 +27,9 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
         message, created, kind = service.post_message(user_id, conversation_id, body.text, body.client_msg_id)
     except ChatError as exc:
         _raise(exc)
-    if created and agent_runner.should_run(kind, message["mentions_agent"]):
+    answers = (created and kind != "assistant" and not message["mentions_agent"]
+               and agent_runner.answers_agent_question(conversation_id, user_id, message["id"], message["text"]))
+    if created and (agent_runner.should_run(kind, message["mentions_agent"]) or answers):
         background.add_task(agent_runner.run_for_message, conversation_id, user_id, message["text"], body.user_timezone,
                             message["id"])
     return {"message": message, "created": created}

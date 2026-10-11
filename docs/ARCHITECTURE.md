@@ -189,7 +189,7 @@ flowchart TB
 
 | Question | Answer |
 |---|---|
-| **When does it run?** | In a **group or plan chat**, only when a message contains `@SeatAll`. In a person's **own SeatAll chat**, on every message. It never starts on its own: no reminders, and it does not react to votes. |
+| **When does it run?** | In a **group or plan chat**, only when a message contains `@SeatAll`. In a person's **own SeatAll chat**, on every message. It never starts on its own: no reminders, and it does not react to votes. One exception: when the agent has just **asked a person a question** (its latest message ends with `?` and replied to that person), that person's **first plain message within 10 minutes** is treated as the answer, so "402-999-9999" or "yes" needs no mention. Anyone else's plain message is still ignored. |
 | **What does it see?** | The speaker's name and id; the plan (read fresh from the database on every step: people and RSVPs, options with votes, booking status, open suggestions); the last 24 messages of its own thread for that plan; the speakers' preferences; saved notes. In a group chat it also reads what people said **since its last reply without mentioning it** (up to 15 messages), as context only: it answers just the message that mentions it. |
 | **What can it do?** | Resolve who is joining, check people's free times, search and rank venues, check a table, record preferences, RSVPs, suggestions and the area. For the **organizer only**: book, cancel a booking, cancel the plan, reschedule, hand off, edit plan details. |
 | **What it can never do on its own** | Book or cancel without the person's own clear "yes" in a later message; act for someone who is not the organizer; use a venue that is not an option of the plan; say something is booked unless the booking service confirmed it. These are checked in code. |
@@ -257,7 +257,7 @@ sequenceDiagram
     AG-->>O: "Booked. Code SA-XXXXXX"
 ```
 
-A changed detail, an unclear reply, an old proposal or the same run approving its own proposal starts over with a new summary. The **Book** and **Cancel** buttons skip this gate on purpose: the organizer's own click, after seeing the summary, is the confirmation (5.4).
+A changed detail, an unclear reply, an old proposal or the same run approving its own proposal starts over with a new summary. A "yes" counts only when the message is nothing but a yes ("yes", "ok, go ahead", "yes please"): "lol ok thanks" or "yes and tell Beste" does not. The **Book** and **Cancel** buttons skip this gate on purpose: the organizer's own click, after seeing the summary, is the confirmation (5.4).
 
 ### 5.4 The Book button (web)
 
@@ -506,3 +506,4 @@ apps/mcp/                         archived, do not touch
 | 15 | Seed gives every teammate the same 12 people and 4 demo groups with empty chats; `make reset-demo` goes back to that (2026-10-11) | 17 scripted scenario groups | Less noise for demos and testing; the scenario groups remain for the tests |
 | 16 | Named times ("lunch", "afternoon") are resolved by the server; the date defaults to the plan's day (2026-10-11) | Ask the person for an exact time | The agent should record a suggestion, not interrogate |
 | 17 | **The agent reads all of a group's chat but answers only when mentioned** (2026-10-11): it is shown what was said since its last reply as context; it never replies to un-mentioned messages, and a "yes" in that context never counts as a confirmation | Agent reacts to every message; keep ignoring un-mentioned chat | Proactive replies are noisy, cost a model call per message and are hard to trust; ignoring the chat lost things like a phone number typed just before `@SeatAll` |
+| 18 | **A person the agent just asked a question can answer without mentioning it** (2026-10-11): its latest message ends with `?` and replied to that person's message, the answer is that person's first plain message within 10 minutes (`answers_agent_question`) | Always require `@SeatAll` | Requiring a mention to answer the agent's own question made people repeat themselves; it still never replies to anyone it did not just ask; and a yes must be only a yes, because a casual "lol ok thanks" after the agent's confirmation question booked a table in testing |

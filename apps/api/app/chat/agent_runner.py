@@ -6,7 +6,9 @@ advisory lock); the agent is told who spoke, so preferences apply to the speaker
 """
 
 import logging
+import re
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -82,6 +84,47 @@ def _plan_options_card(plan_id: str | None, reply: str) -> dict | None:
     return {"venues": venues, "plan_id": str(pid)}
 
 
+ANSWER_WINDOW = timedelta(minutes=10)   # how long a question to someone stays open for their plain-message answer
+MAX_ANSWER_CHARS = 300
+
+
+_ASKS = re.compile(r"\b(i (still )?need|please (provide|tell|confirm|let me know|share|send|say|reply|respond|type|answer)|"
+                   r"let me know|tell me|if you('d| would) like|can you|could you|would you|do you want|shall i|"
+                   r"which (one|time|day)|what (time|day))\b", re.I)
+
+
+def asks_something(text: str | None) -> bool:
+    """Did this agent message ask the person for something: a question, or a request like "I still need your phone number"?"""
+    return bool(text) and ("?" in text or bool(_ASKS.search(text)))
+
+
+def answers_agent_question(conversation_id: str, user_id: str, message_id: int | None, text: str) -> bool:
+    """Is this plain message (no @SeatAll) the answer to a question the agent just asked THIS person?
+
+    True only when the agent's latest message in the chat asks for something (a question or a request), was a reply to a message from
+    the same person, is under ten minutes old, and this is the first thing that person has said since. The agent
+    still never speaks up on its own: it is answering the person it asked."""
+    cid, uid = _uuid(conversation_id), _uuid(user_id)
+    if message_id is None or cid is None or uid is None or len(text) > MAX_ANSWER_CHARS:
+        return False
+    from sqlalchemy import select
+    from app.db.models import Message
+    with session_scope() as s:
+        asked = s.execute(select(Message.id, Message.text, Message.created_at, Message.reply_to_id).where(
+            Message.conversation_id == cid, Message.sender_type == "agent", Message.id < message_id,
+            Message.deleted_at.is_(None)).order_by(Message.id.desc()).limit(1)).first()
+        if asked is None or not asks_something(asked.text):
+            return False
+        if datetime.now(timezone.utc) - asked.created_at > ANSWER_WINDOW or asked.reply_to_id is None:
+            return False
+        if s.scalar(select(Message.sender_user_id).where(Message.id == asked.reply_to_id)) != uid:
+            return False
+        said_since = s.scalar(select(Message.id).where(
+            Message.conversation_id == cid, Message.sender_user_id == uid, Message.sender_type == "user",
+            Message.id > asked.id, Message.id < message_id).limit(1))
+        return said_since is None
+
+
 BACKGROUND_MESSAGES = 15       # how much un-mentioned chat the agent is shown, at most
 BACKGROUND_CHARS = 300
 
@@ -127,7 +170,7 @@ def run_for_message(conversation_id: str, user_id: str, message: str, user_timez
             card = _options_card(places, ended_on) or _plan_options_card(ended_on, reply)
             if reply or card:
                 save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=ended_on,
-                             card=card, card_type="options" if card else None)
+                             card=card, card_type="options" if card else None, reply_to_id=message_id)
     except Exception:
         log.exception("agent run failed (conversation=%s, user=%s)", conversation_id, user_id)
         save_message(conversation_id, user_id, SORRY, sender_type="system")
