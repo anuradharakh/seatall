@@ -4,10 +4,10 @@ Legend: [ ] not started · [~] in progress · [x] done. Each step ends with test
 
 ## Step 0. Spike (can we do it?)
 Gate: pass/fail answers recorded in [`SPIKE.md`](./SPIKE.md). Fail on 1 or 2 means fall back to a direct Grok call (no A2A wrapper).
-- [ ] 0.1 `a2a-sdk` installs next to our FastAPI / Starlette / LangGraph versions on Python 3.12
-- [ ] 0.2 A hello-world A2A server and client talk to each other: Agent Card, one task, an `input-required` question and an answer
-- [ ] 0.3 A LangGraph tool can call that server and read the task result and history
-- [ ] 0.4 With a real `XAI_API_KEY`: Grok's Responses API with `web_search` + `x_search` returns events with citations for "Chicago this Saturday" (note model name, latency, cost, JSON reliability)
+- [x] 0.1 `a2a-sdk` installs next to our FastAPI / Starlette / LangGraph versions on Python 3.12
+- [x] 0.2 A hello-world A2A server and client talk to each other: Agent Card, one task, an `input-required` question and an answer
+- [x] 0.3 A LangGraph tool can call that server and read the task result and history
+- [ ] 0.4 (waiting for an XAI_API_KEY) With a real `XAI_API_KEY`: Grok's Responses API with `web_search` + `x_search` returns events with citations for "Chicago this Saturday" (note model name, latency, cost, JSON reliability)
 
 ## Step 1. Scout service `apps/scout`
 Gate: Agent Card served; a message produces a completed task with cited events, or an `input-required` question; tests pass with a faked xAI response.

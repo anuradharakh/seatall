@@ -1,4 +1,4 @@
-# grok-docs: the Events Scout (two agents talking over A2A)
+# docs/grok: the Events Scout (two agents talking over A2A)
 
 Everything about the Grok / A2A work lives here, on branch `grok-agent-integration`. Nothing here is on `master` yet.
 
