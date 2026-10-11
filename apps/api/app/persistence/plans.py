@@ -272,3 +272,35 @@ def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
         if not member:
             return "forbidden", None
         return "ok", plan_view(s, plan, uid)
+
+
+def my_plans(user_id: str, limit: int = 5) -> list[dict]:
+    """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
+
+    Each carries what the home screen shows: the venue (booked, else chosen, else the top option), when, how many
+    have said yes, and the group it lives in (so the app can open that chat)."""
+    uid = _uuid(user_id)
+    if uid is None:
+        return []
+    with session_scope() as s:
+        plans = list(s.scalars(
+            select(Plan).join(PlanParticipant, PlanParticipant.plan_id == Plan.id)
+            .where(PlanParticipant.user_id == uid, Plan.status.in_(CURRENT))
+            .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()).limit(limit)))
+        out = []
+        for plan in plans:
+            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)))
+            booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed"))
+            option_id = booking.option_id if booking else plan.selected_option_id
+            option = s.get(PlanOption, option_id) if option_id else s.scalar(
+                select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(1))
+            group = s.get(Group, plan.group_id) if plan.group_id else None
+            out.append({
+                "id": str(plan.id), "title": plan.title, "status": plan.status,
+                "venue_name": option.name if option else None, "booked": booking is not None,
+                "confirmation_number": booking.confirmation_number if booking else None,
+                "start_at": _iso(plan.start_at), "timezone": plan.timezone,
+                "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
+                "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
+            })
+        return out

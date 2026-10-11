@@ -17,7 +17,8 @@ import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "./src/s
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
 import { useFontsReady } from "./src/constants/typography";
-import { MyGroup, User } from "./src/types";
+import { getGroups } from "./src/services/chatApi";
+import { MyGroup, PlanSummary, User } from "./src/types";
 
 export default function App() {
   const fontsReady = useFontsReady();
@@ -63,6 +64,19 @@ export default function App() {
     setActiveTab("plans");
   };
 
+  // A plan lives in a group chat (open that chat) or in the person's own SeatAll chat.
+  const openPlan = async (plan: PlanSummary) => {
+    const group = plan.group_id
+      ? (await getGroups(selectedUser.user_id).catch(() => [] as MyGroup[])).find((g) => g.id === plan.group_id)
+      : undefined;
+    if (group?.conversation_id) {
+      setOpenGroup(group);
+      setActiveTab("friends");
+    } else {
+      goToPlan();
+    }
+  };
+
   const signOut = () => {
     setSelectedUser(null);
     setOpenGroup(null);
@@ -78,7 +92,6 @@ export default function App() {
         <Wordmark />
         <Pressable style={styles.bell}>
           <BellIcon color={COLORS.inkSoft} size={20} />
-          <View style={styles.bellDot} />
         </Pressable>
       </View>
 
@@ -92,6 +105,7 @@ export default function App() {
             userId={selectedUser.user_id}
             userName={selectedUser.name}
             onStartChat={goToPlan}
+            onOpenPlan={openPlan}
           />
         )}
 

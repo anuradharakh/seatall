@@ -12,21 +12,21 @@ import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
 import { AvatarTone } from "../constants/colors";
 import { API_BASE_URL } from "../constants/api";
-import { GroupMember } from "../types";
+import { getMyPlans } from "../services/chatApi";
+import { GroupMember, PlanSummary } from "../types";
 import Avatar from "./Avatar";
-import Chip from "./Chip";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import {
   SparkleIcon,
   ArrowRightIcon,
   ClockIcon,
-  CalendarIcon,
 } from "./Icons";
 
 type Props = {
   userId: string;
   userName?: string;
   onStartChat: (starterText?: string) => void;
+  onOpenPlan: (plan: PlanSummary) => void;
 };
 
 type QuickStart = { label: string; emoji: string; starter: string };
@@ -36,12 +36,6 @@ const QUICK_STARTS: QuickStart[] = [
   { label: "Drinks tonight", emoji: "🍷", starter: "Find somewhere for drinks tonight" },
   { label: "Brunch Sunday", emoji: "🥞", starter: "Plan brunch this Sunday" },
   { label: "Date night", emoji: "✨", starter: "Plan a date night dinner" },
-];
-
-const PARTY = [
-  { name: "Julian", tone: "clay" as const },
-  { name: "Sarah", tone: "sand" as const },
-  { name: "Marcus", tone: "olive" as const },
 ];
 
 const TONES: AvatarTone[] = ["clay", "peach", "sand", "olive", "sky", "rose"];
@@ -65,14 +59,22 @@ const PLACEHOLDERS = [
 
 const PLACEHOLDER_INTERVAL = 3500;
 
+function whenText(p: PlanSummary): string {
+  if (!p.start_at) return "Time not set yet";
+  return new Date(p.start_at).toLocaleString([], {
+    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: p.timezone,
+  });
+}
+
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <Text style={styles.sectionLabel}>{children}</Text>;
 }
 
-export default function HomeScreen({ userId, userName, onStartChat }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan }: Props) {
   const [draft, setDraft] = useState("");
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [recent, setRecent] = useState<GroupMember[]>([]);
+  const [plans, setPlans] = useState<PlanSummary[] | null>(null);
 
   // Cycle the placeholder while the input is empty; pause once the user types.
   useEffect(() => {
@@ -95,6 +97,13 @@ export default function HomeScreen({ userId, userName, onStartChat }: Props) {
     return () => {
       alive = false;
     };
+  }, [userId]);
+
+  // The plans this person is in (refreshes on each visit to Home).
+  useEffect(() => {
+    let alive = true;
+    getMyPlans(userId).then((p) => alive && setPlans(p)).catch(() => alive && setPlans([]));
+    return () => { alive = false; };
   }, [userId]);
 
   const submit = () => onStartChat(draft.trim() || undefined);
@@ -136,14 +145,7 @@ export default function HomeScreen({ userId, userName, onStartChat }: Props) {
         />
 
         <View style={styles.inputFooter}>
-          <View style={styles.inputTags}>
-            <Chip variant="ghost" size="sm" icon={<CalendarIcon color={COLORS.muted} size={13} />}>
-              Sat
-            </Chip>
-            <Chip variant="ghost" size="sm">
-              3 friends
-            </Chip>
-          </View>
+          <View style={styles.inputTags} />
           <Pressable style={styles.submitBtn} onPress={submit}>
             <ArrowRightIcon color="#fff" size={18} />
           </Pressable>
@@ -169,33 +171,32 @@ export default function HomeScreen({ userId, userName, onStartChat }: Props) {
         ))}
       </ScrollView>
 
-      {/* Active plan — compressed */}
+      {/* Your plans: real plans from the database */}
       <View style={styles.section}>
-        <SectionLabel>Active plan</SectionLabel>
-        <Pressable style={styles.planRow} onPress={() => onStartChat()}>
-          <PhotoPlaceholder label="venue" tone="warm" radius={14} style={styles.planPhoto} />
-          <View style={styles.planBody}>
-            <Text style={styles.planTitle}>The Hearth & Vine</Text>
-            <View style={styles.planMetaRow}>
-              <ClockIcon color={COLORS.muted} size={13} />
-              <Text style={styles.planMeta}> Fri Oct 25 · 7:00 PM</Text>
-            </View>
-            <View style={styles.planConfirm}>
-              {PARTY.map((p, i) => (
-                <Avatar
-                  key={p.name}
-                  name={p.name}
-                  size={18}
-                  tone={p.tone}
-                  ring
-                  style={{ marginLeft: i > 0 ? -8 : 0 }}
-                />
-              ))}
-              <Text style={styles.planConfirmText}>3/4 confirmed</Text>
-            </View>
-          </View>
-          <ArrowRightIcon color={COLORS.primary} size={18} />
-        </Pressable>
+        <SectionLabel>{plans && plans.length > 1 ? "Your plans" : "Active plan"}</SectionLabel>
+        {plans === null ? null : plans.length === 0 ? (
+          <Text style={styles.recentEmpty}>
+            No plans yet. Ask SeatAll above, or open a group and type @SeatAll.
+          </Text>
+        ) : (
+          plans.slice(0, 3).map((p) => (
+            <Pressable key={p.id} style={[styles.planRow, { marginBottom: 10 }]} onPress={() => onOpenPlan(p)}>
+              <PhotoPlaceholder label="venue" tone={p.booked ? "sage" : "warm"} radius={14} style={styles.planPhoto} />
+              <View style={styles.planBody}>
+                <Text style={styles.planTitle} numberOfLines={1}>{p.venue_name || p.title || "Plan in progress"}</Text>
+                <View style={styles.planMetaRow}>
+                  <ClockIcon color={COLORS.muted} size={13} />
+                  <Text style={styles.planMeta} numberOfLines={1}> {whenText(p)}</Text>
+                </View>
+                <Text style={styles.planConfirmText}>
+                  {p.booked ? `Booked ✓${p.confirmation_number ? ` · ${p.confirmation_number}` : ""}` : `${p.accepted}/${p.people} confirmed`}
+                  {p.group_name ? ` · ${p.group_name}` : ""}
+                </Text>
+              </View>
+              <ArrowRightIcon color={COLORS.primary} size={18} />
+            </Pressable>
+          ))
+        )}
       </View>
 
       {/* Recently planned with */}
