@@ -52,10 +52,10 @@ export default function UserSelectScreen({
             </View>
 
             <View style={{ flex: 1 }}>
-              <Text style={styles.userName}>{user.name}</Text>
+              <Text style={styles.userName}>{[user.name, user.last_name].filter(Boolean).join(" ")}</Text>
 
               <Text style={styles.userType}>
-                {user.member_type}
+                {user.account_label || "SeatAll member"}
               </Text>
 
               <Text style={styles.userMeta}>
