@@ -86,9 +86,27 @@ def ready():
 def health():
     return {"status": "ok"}
 
+LANDING_FIRST = ["alberto", "anu", "beste", "minhae"]     # the people we demo with, in this order
+
+
+def _never_filled_in(person: dict) -> bool:
+    """Has told SeatAll nothing (every preference unanswered) and has not declined to: shown as a guest."""
+    unanswered = all(v is None for v in (person.get("preferences") or {}).values())
+    return unanswered and not (person.get("meta") or {}).get("declined")
+
+
 @app.get("/users")
 def list_users():
-    return list(MOCK_USERS.values())
+    """Everyone for the landing screen: the demo people first, each labelled member or guest, with last names."""
+    from app.data.directory import USERS
+    users = []
+    for uid, flat in MOCK_USERS.items():
+        full = USERS.get(uid) or {}
+        users.append({**flat, "handle": full.get("handle"), "last_name": full.get("last_name"),
+                      "account_label": "Guest" if _never_filled_in(full) else "SeatAll member"})
+    rank = {h: i for i, h in enumerate(LANDING_FIRST)}
+    return sorted(users, key=lambda u: rank.get(u["handle"], len(rank)))      # stable: the rest keep their order
+
 
 @app.get("/users/{user_id}")
 def get_user(user_id: str):

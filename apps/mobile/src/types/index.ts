@@ -3,6 +3,8 @@ export type User = {
   name: string;
   email?: string;
   member_type: string;
+  account_label?: string;
+  last_name?: string | null;
   preferences?: {
     cuisines?: string[];
     dietary?: string[];
