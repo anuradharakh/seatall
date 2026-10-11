@@ -172,7 +172,6 @@ Names only; values come from the team lead. `.env.example` has defaults and comm
 | `BOOKING_PROVIDER_URL` | Where the demo booking provider runs (default `http://localhost:8090`) |
 | `SEATALL_MAX_TOOL_CALLS`, `SEATALL_CONTEXT_MESSAGES` | Limits per agent run: tool calls, and recent messages shown to the model |
 | `SEATALL_KMS_KEY`, `SEATALL_ENV` | Production only: encrypt calendar tokens with Cloud KMS; `prod` refuses the local key |
-| `SEATALL_USE_AGENT` | `false` switches to the fallback pipeline (same Postgres memory, no demo-provider booking) |
 | `LANGSMITH_*` | Optional agent tracing |
 
 **Never commit** `.env`, `accounts.local.json` or the key file (they are git-ignored), and never put a real email address in any committed file, test, doc or commit message.

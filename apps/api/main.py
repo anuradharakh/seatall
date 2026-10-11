@@ -14,11 +14,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.schemas.chat import ChatRequest
-from app.agents import legacy_runner
 
-# /chat and /chat/stream use the ReAct orchestrator (agent + tools + Postgres memory).
-# SEATALL_USE_AGENT=false switches to the fallback fixed pipeline (same Postgres memory, no demo-provider booking).
-USE_AGENT = os.getenv("SEATALL_USE_AGENT", "true").lower() in ("1", "true", "yes")
+# /chat and /chat/stream run the ReAct agent (orchestrator + tools + Postgres memory).
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.persistence import plans as plan_store
 from app.chat.broker import broker
@@ -187,22 +184,27 @@ def availability(user_ids: str, days_ahead: int = 7):
     return get_availability(ids, days_ahead=days_ahead)
 
 
+SORRY = "Sorry, I couldn't finish that. Please try again."
+
+
 @app.post("/chat")
 def chat(req: ChatRequest):
-    if USE_AGENT:
-        from app.agents.runner import run_agent
+    from app.agents.runner import run_agent
+    try:
         result = run_agent(req.user_id, req.group_id, req.message, req.user_timezone)
-        return {
-            "reply": result.get("reply", ""),
-            "intent": "agent",
-            "booking": {},
-            "extracted_preferences": {},
-            "group_info": {},
-            "availability": {},
-            "consensus": {},
-            "places": result.get("places", []),
-        }
-    return legacy_runner.run(req.group_id, req.user_id, req.message, req.user_timezone)
+    except Exception:
+        log.exception("agent turn failed (user=%s, chat=%s)", req.user_id, req.group_id)
+        result = {"reply": SORRY, "places": []}
+    return {
+        "reply": result.get("reply", ""),
+        "intent": "agent",
+        "booking": {},
+        "extracted_preferences": {},
+        "group_info": {},
+        "availability": {},
+        "consensus": {},
+        "places": result.get("places", []),
+    }
 
 
 def _sse(payload: dict) -> str:
@@ -211,33 +213,20 @@ def _sse(payload: dict) -> str:
 
 @app.post("/chat/stream")
 def chat_stream(req: ChatRequest):
-    """
-    Same planning pipeline as /chat, but streams each real step as the graph
-    executes (Server-Sent Events), then a final 'result' event with the reply
-    and venues. Falls back gracefully: a client that can't read the stream
-    incrementally still receives every event once the response completes.
-    """
-    if USE_AGENT:
-        from app.agents.runner import run_agent_stream
+    """Same agent as /chat, but streams each real step as the agent runs (Server-Sent Events), then a final
+    'result' event with the reply and venues. A turn that fails ends with an 'error' event, not a broken stream."""
+    from app.agents.runner import run_agent_stream
 
-        def agent_events():
-            try:
-                for _etype, payload in run_agent_stream(
-                    req.user_id, req.group_id, req.message, req.user_timezone
-                ):
-                    yield _sse(payload)
-            except Exception as e:
-                log.exception("agent turn failed (user=%s, chat=%s)", req.user_id, req.group_id)
-                yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
-
-        return StreamingResponse(
-            agent_events(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
+    def agent_events():
+        try:
+            for _etype, payload in run_agent_stream(req.user_id, req.group_id, req.message, req.user_timezone):
+                yield _sse(payload)
+        except Exception as e:
+            log.exception("agent turn failed (user=%s, chat=%s)", req.user_id, req.group_id)
+            yield _sse({"type": "error", "text": "Sorry — I couldn't finish that.", "detail": str(e)})
 
     return StreamingResponse(
-        legacy_runner.stream(req.group_id, req.user_id, req.message, req.user_timezone),
+        agent_events(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

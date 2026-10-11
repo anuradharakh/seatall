@@ -2,7 +2,7 @@
 
 **Related:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) §5 (agent graph), [`DATA_MODEL.md`](./DATA_MODEL.md).
 
-> **Team decision (2026-10-07):** SeatAll goes with the **LangGraph ReAct agent** (`create_react_agent`, `orchestrator.py`) as the main path. The fixed node pipeline (`graph.py` + `nodes/`) stays behind a flag (`SEATALL_USE_AGENT=false`) as a fallback. The stage-gated design in §2 below is **not** being built now; its safety rules move **inside the ReAct tools** instead (see §5).
+> **Team decision (2026-10-07):** SeatAll goes with the **LangGraph ReAct agent** (`create_react_agent`, `orchestrator.py`) as the main path. The fixed node pipeline (`graph.py` + `nodes/`) was removed on 2026-10-11: it needed Gemini too, so it was not a real fallback. The stage-gated design in §2 below is **not** being built now; its safety rules move **inside the ReAct tools** instead (see §5).
 
 SeatAll uses both styles. The difference is **who decides the next step**:
 
@@ -15,7 +15,7 @@ SeatAll uses both styles. The difference is **who decides the next step**:
 
 The repo currently has a pure version of each.
 
-| | Deterministic pipeline (default) | ReAct agent (only with `SEATALL_USE_AGENT=true`) |
+| | Deterministic pipeline (removed 2026-10-11) | ReAct agent (the only agent) |
 |---|---|---|
 | Files | `apps/api/app/agents/graph.py` + `nodes/` | `apps/api/app/agents/orchestrator.py` + `tools.py` |
 | Who picks the next step | Code — fixed order, one branch after intent | Gemini, using LangGraph's `create_react_agent` |

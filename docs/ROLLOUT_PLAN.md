@@ -10,7 +10,7 @@
 
 | # | Decision |
 |---|---|
-| 1 | **LangGraph ReAct agent** is the main path; the fixed node pipeline stays behind `SEATALL_USE_AGENT=false` |
+| 1 | **LangGraph ReAct agent** is the only agent (the fixed node pipeline and its flag were removed 2026-10-11) |
 | 2 | **Group chat is in scope** — 1:1 chat with SeatAll, a group thread per plan, Friends-tab group chats. No MVP / later-phase split; only features the team cut in v9 stay out |
 | 3 | **One environment: GCP prod.** The whole flow is proven on local Postgres first, then promoted to Cloud SQL once |
 | 4 | **Postgres only** (Cloud SQL) — no Firebase, no Firestore. Live chat via SSE + Postgres LISTEN/NOTIFY |
@@ -355,4 +355,4 @@ Detailed plan: [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLA
 | Migration fails locally | `alembic downgrade -1`, fix, re-run |
 | Migration fails on Cloud SQL | Restore the backup taken just before, or `alembic downgrade -1` |
 | A code step breaks the app | Revert that step's commit |
-| ReAct agent misbehaves in a demo | `SEATALL_USE_AGENT=false` (fixed pipeline, same database) |
+| ReAct agent misbehaves in a demo | A failed turn answers "Sorry, I couldn't finish that"; code enforces the risky steps (booking, cancelling), so a bad turn cannot book. Rehearse before the demo |

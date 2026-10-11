@@ -26,7 +26,7 @@ from app.persistence import plan_chat
 from app.persistence.plans import current_plan
 from app.services import booking_provider as provider
 from app.services import booking_sync, clock
-from app.services.reservation_service import _to_clock
+from app.services.time_text import to_clock
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: s
     if not times:
         return {**base, "status": "closed", "alternatives": [],
                 "message": f"No open tables at {venue['name']} on {date}."}
-    want = _to_clock(time_of_day)
+    want = to_clock(time_of_day)
     if want is None:
         return {**base, "status": "needs_time", "alternatives": times,
                 "message": f"Open times at {venue['name']} on {date}: {', '.join(times)}. Ask which one."}
@@ -187,7 +187,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
         return _fail("bad_date_format", "Date must be YYYY-MM-DD.")
     if day < clock.today_in(venue_tz):
         return _fail("date_in_past", f"{date} is already past in {clock.abbrev(venue_tz)} — pick an upcoming date.")
-    want = _to_clock(time_of_day)
+    want = to_clock(time_of_day)
     if want is None:
         return _fail("missing_required_slots", "Can't book yet — still need: time_of_day.", missing=["time_of_day"])
 

@@ -21,7 +21,7 @@ SeatAll is an AI assistant inside a web app that helps friends plan and book out
 
 | # | Decision |
 |---|---|
-| 1 | **LangGraph ReAct agent** is the main path; fixed node pipeline behind `SEATALL_USE_AGENT=false` |
+| 1 | **LangGraph ReAct agent** is the only agent (the fixed node pipeline was removed 2026-10-11) |
 | 2 | **Group chat in scope**: 1:1 chat with SeatAll, a group thread per plan, Friends-tab group chats |
 | 3 | **Postgres only** — one Cloud SQL database; no Firebase / Firestore |
 | 4 | **One environment (GCP prod)**; built and accepted locally, then promoted |
@@ -77,7 +77,6 @@ apps/api/
 │   │   ├── orchestrator.py  # ReAct agent (default)
 │   │   ├── tools.py         # tools read/write the plan tables; guardrails inside
 │   │   ├── prompt.py
-│   │   ├── graph.py, nodes/ # legacy pipeline (SEATALL_USE_AGENT=false)
 │   │   └── runner.py        # agent runs + streaming steps
 │   ├── chat/                # conversations, messages, SSE broker (LISTEN/NOTIFY)
 │   ├── persistence/         # PostgresSaver (short-term), PostgresStore (long-term)
@@ -103,7 +102,7 @@ Details: [`AGENT_DESIGN.md`](./AGENT_DESIGN.md).
 | Guardrails inside tools | Book/cancel by `plan_options.id` only; organizer-only; explicit confirmation required; IDs injected from the request; max tool calls per turn; idempotency keys |
 | Memory | Short-term: `PostgresSaver`, thread = plan ID. Long-term: preferences, signals, Store notes/facts ([`MEMORY.md`](./MEMORY.md)) |
 | In group chats | Runs only on `@SeatAll` or when an action is needed; one run per conversation at a time; knows the sender of every message |
-| Fallback | `SEATALL_USE_AGENT=false` → legacy fixed pipeline, same database |
+| Failed turn | A plain "Sorry, I couldn't finish that" reply; risky actions are enforced in code, not by the model |
 
 ---
 
