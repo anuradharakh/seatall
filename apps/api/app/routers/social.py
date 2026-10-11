@@ -47,6 +47,13 @@ def post_friend(body: NewFriend, user_id: str):
     return _call(service.add_friend, user_id, body.handle, body.friend_id)
 
 
+@router.get("/me/plans")
+def get_my_plans(user_id: str):
+    """The home screen's plans: the ones this person is in that are booked or still being planned."""
+    from app.persistence.plans import my_plans
+    return {"plans": my_plans(user_id)}
+
+
 @router.get("/me/groups")
 def get_groups(user_id: str):
     return {"groups": _call(service.list_groups, user_id)}

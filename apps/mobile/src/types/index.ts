@@ -126,3 +126,9 @@ export type PlanView = {
     cancellation_policy?: { fee_cents: number; free_cancellation_hours: number } | null;
   }[];
 };
+
+export type PlanSummary = {
+  id: string; title: string | null; status: string; venue_name: string | null; booked: boolean;
+  confirmation_number: string | null; start_at: string | null; timezone: string;
+  accepted: number; people: number; group_id: string | null; group_name: string | null;
+};
