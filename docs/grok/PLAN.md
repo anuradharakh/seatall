@@ -1,7 +1,7 @@
 # SeatAll — Events Scout: two agents talking over A2A (Grok-powered)
 
 **Status:** Plan, awaiting a spike. Branch `grok-agent-integration` (cut from `master`; nothing lands on `master` until the team reviews a PR).
-**Related:** [`STEPS.md`](./STEPS.md) (the checklist) · [`ARCHITECTURE.md`](../docs/ARCHITECTURE.md) · [`AGENT_DESIGN.md`](../docs/AGENT_DESIGN.md) · [`ROLLOUT_PLAN.md`](../docs/ROLLOUT_PLAN.md) (step S17b).
+**Related:** [`STEPS.md`](./STEPS.md) (the checklist) · [`ARCHITECTURE.md`](../ARCHITECTURE.md) · [`AGENT_DESIGN.md`](../AGENT_DESIGN.md) · [`ROLLOUT_PLAN.md`](../ROLLOUT_PLAN.md) (step S17b).
 
 ## 1. Goal
 
