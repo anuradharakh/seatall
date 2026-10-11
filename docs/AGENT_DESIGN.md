@@ -6,7 +6,7 @@
 
 **Today's behaviour** (the agent's contract) is described in [`ARCHITECTURE.md`](./ARCHITECTURE.md) §5, with sequence diagrams for a run and for the confirmation gate. In short:
 
-- It replies in a group chat only when a message contains `@SeatAll`; in a person's own chat, to every message. It does not read un-mentioned group messages (planned).
+- It replies in a group chat only when a message contains `@SeatAll`; in a person's own chat, to every message. In a group it also reads what people said since its last reply without mentioning it (up to 15 messages, as context only) and answers just the mention.
 - One memory thread per plan; the plan's facts are re-read from the tables on every step; the last 24 messages are shown.
 - Gemini chooses which tool to call and what to say. **Code enforces what is allowed** (section 5 below).
 - A failed turn answers "Sorry, I couldn't finish that."

@@ -49,12 +49,11 @@ Votes are advice, not a rule: the most-voted option is highlighted, but the orga
 | Real sign-in | **Not yet.** For now you pick a test person at the start |
 | Running in the cloud for the whole team | **Not yet.** Everything runs on a developer's laptop; cloud deployment is planned and needs approval |
 | Checking that a restaurant has a table *before* showing it as an option | **Not yet.** Tables are checked after you pick a venue and a time. The demo restaurants only have dinner slots, so a lunch request finds nothing |
-| The agent reading chat that does not mention `@SeatAll` | **Not yet.** In a group it only sees messages that mention it, so say what you want in the same message as `@SeatAll` |
 | Tagging a friend in chat, invite links for people without an account, events, importing contacts | **Not yet** (planned) |
 
 ## How SeatAll behaves (the agent's rules)
 
-- **When it answers:** in a group chat only when a message contains `@SeatAll`; in your own SeatAll chat, on every message. It never starts talking on its own.
+- **When it answers:** in a group chat only when a message contains `@SeatAll`; in your own SeatAll chat, on every message. It never starts talking on its own. It does read what people said in between (for example a phone number typed just before `@SeatAll`) as background, and replies only to the message that mentions it.
 - **What it knows:** who is speaking, the plan as it is stored right now (people, answers, options, votes, booking), and its recent conversation about that plan. Each plan has its own memory, so two plans in one chat don't get mixed up.
 - **What it won't do without you:** book, cancel, reschedule or hand over a plan unless the organizer says a clear "yes" in their next message (or clicks the button after seeing the summary). It never says something is booked unless the booking system confirmed it.
 - **If it fails:** you get "Sorry, I couldn't finish that." and nothing risky has happened.

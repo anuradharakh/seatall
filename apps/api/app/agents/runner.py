@@ -36,6 +36,18 @@ def _tag_sender(user_id: str, chat_id: str, message: str, shared: bool = False) 
     return f"[{label} · {user_id}] {message}"
 
 
+def _with_background(tagged: str, background: list[tuple[str, str]] | None, chat_id: str) -> str:
+    """The message as the model sees it: the chat since its last reply (said by people, not to the agent) first.
+
+    The agent answers only when mentioned, but it reads the rest so "402-999-9999" typed a moment before
+    "@SeatAll" is not lost. Only what the model reads changes: the confirmation check still judges the raw message."""
+    if not background:
+        return tagged
+    lines = "\n".join(_tag_sender(uid, chat_id, text, True) for uid, text in background)
+    return ("[Recent chat since your last reply. It was NOT addressed to you: use it as context only and do not "
+            f"answer it separately]\n{lines}\n\n[Addressed to you now]\n{tagged}")
+
+
 def _msg_text(msg) -> str:
     """Extract plain text from a message whose content may be a string or a list
     of Gemini content parts."""
@@ -123,7 +135,8 @@ def _carry_over(start_key: str, end_key: str, already: int) -> None:
 
 
 def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None,
-                     shared: bool = False, persist: bool = True, plan_id: str | None = None):
+                     shared: bool = False, persist: bool = True, plan_id: str | None = None,
+                     background: list[tuple[str, str]] | None = None):
     """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
     final ('result', {...}) with the reply and venues. The checkpointer persists
     conversation state by thread_id (the plan's id once there is a plan) — no manual history handling.
@@ -131,6 +144,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     `user_timezone` is where the sender's device is right now. Injected like the
     ids so day words resolve on the user's calendar while clock times stay on the
     venue's; the model can't override it.
+
+    `background` is the chat people had since the agent's last reply without mentioning it, as (user_id, text).
 
     `shared` marks a group/plan thread (messages get the sender's name). `persist=False`
     leaves saving the messages to the caller (the conversation API already saved the
@@ -161,7 +176,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         save_message(group_id, user_id, message)
 
     chunks = agent.stream(
-        {"messages": [{"role": "user", "content": _tag_sender(user_id, group_id, message, shared)}]},
+        {"messages": [{"role": "user", "content": _with_background(
+            _tag_sender(user_id, group_id, message, shared), background, group_id)}]},
         config=config,
         stream_mode="updates",
     )
