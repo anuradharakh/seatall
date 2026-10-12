@@ -215,3 +215,32 @@ def set_area(plan_id: str, user_id: str, area: str) -> dict:
         conv, out = plan_chat.conversation_id(s, plan), {"version": plan.version, "changed": ["area_preference"]}
     plan_chat.announce(conv, user_id, line, plan_id)
     return out
+
+
+BUDGET_WORDS = {1: "$ (cheap)", 2: "$$ (moderate)", 3: "$$$ (pricey)", 4: "$$$$ (splurge)"}
+
+
+def set_budget(plan_id: str, user_id: str, tier: int) -> dict:
+    """Anyone in the plan can say how much to spend ("somewhere cheaper", "$$"); it sets the plan's budget,
+    which then wins over everyone's profiles when the group's preferences are combined."""
+    from app.db.models import PlanParticipant
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    if not isinstance(tier, int) or not 1 <= tier <= 4:
+        raise PlanActionError("invalid", "The budget must be 1 ($) to 4 ($$$$)")
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.id == pid).with_for_update()) if pid else None
+        if plan is None:
+            raise PlanActionError("not_found", "Plan not found")
+        me = s.scalar(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id == uid)) if uid else None
+        if me is None or me.response_status == "declined":
+            raise PlanActionError("forbidden", "Only people who are in the plan can set the budget")
+        if plan.status not in OPEN:
+            raise PlanActionError("conflict", f"This plan is {plan.status}")
+        if plan.budget_tier == tier:
+            return {"version": plan.version, "changed": [], "budget_tier": tier}
+        plan.budget_tier, plan.version = tier, plan.version + 1
+        line = f"{s.get(User, uid).display_name} set the budget: {BUDGET_WORDS[tier]}."
+        plan_chat.notify(s, plan, "plan_updated", line, actor=uid)
+        conv, out = plan_chat.conversation_id(s, plan), {"version": plan.version, "changed": ["budget_tier"], "budget_tier": tier}
+    plan_chat.announce(conv, user_id, line, plan_id)
+    return out

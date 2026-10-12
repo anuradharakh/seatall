@@ -139,6 +139,15 @@ def test_unknown_budget_defaults_to_two():
     assert p["location"]["area"] == "the Loop"
 
 
+def test_a_budget_set_on_the_plan_wins_over_profiles_and_the_default():
+    p = build_plan_profile("user_011", ["user_011", "user_005"], plan_budget=1)
+    assert p["budget"]["tier"] == 1 and p["budget"]["source"] == "plan"
+    assert build_plan_profile("user_002", ["user_002", "user_005"])["budget"]["tier"] == 3     # user_002's profile: $$$
+    overridden = build_plan_profile("user_002", ["user_002", "user_005"], plan_budget=1)      # "cheaper" for this outing
+    assert overridden["budget"]["tier"] == 1 and overridden["budget"]["source"] == "plan"
+    assert (overridden["budget"]["min"], overridden["budget"]["max"]) == (3, 3)                # profiles kept for context
+
+
 def test_non_food_outing_never_asks_dietary():
     p = build_plan_profile("user_002", ["user_002", "user_005"], food=False)
     assert p["data_gaps"]["ask_dietary_once"] == []

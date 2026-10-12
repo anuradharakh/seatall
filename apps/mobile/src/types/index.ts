@@ -131,6 +131,7 @@ export type PlanSummary = {
   id: string; title: string | null; status: string; venue_name: string | null; booked: boolean;
   confirmation_number: string | null; start_at: string | null; timezone: string;
   accepted: number; people: number; group_id: string | null; group_name: string | null;
+  plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
 };
 
 export type AppNotification = {

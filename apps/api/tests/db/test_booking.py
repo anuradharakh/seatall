@@ -179,7 +179,9 @@ def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(opt
         assert out["confirmation_code"] in note[0].body and "Alberto booked Cheap Eats" in note[0].body
         plan_id = s.scalar(select(Plan.id).where(Plan.thread_id == chat))
         system = s.scalars(select(Message).where(Message.plan_id == plan_id, Message.sender_type == "system")).all()
-        assert len(system) == 1 and "Alberto booked Cheap Eats" in system[0].text                  # posted in the chat thread
+        booked = [m for m in system if "Alberto booked Cheap Eats" in m.text]
+        assert len(booked) == 1                                                                     # posted in the chat thread
+        assert [m.text for m in system if m not in booked] == ["Alberto invited Beste to this plan."]   # S22c: the invite
 
     confirm_flow(cancel_booking, cfg(chat=chat))
     with session_scope() as s:

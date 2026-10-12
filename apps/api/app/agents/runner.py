@@ -76,8 +76,11 @@ def _parse_tool_result(msg):
 def _step_for_tool(name: str, result: dict) -> str | None:
     """Human-readable step from a tool result (mirrors the old per-node steps)."""
     if name == "resolve_participants":
+        if result.get("invited"):
+            return f"Invited {' and '.join(result['invited'])}"
         if result.get("resolved"):
-            return f"Resolved {result.get('group_name')} ({result.get('member_count')} members)"
+            who = result.get("group_name") or "who's coming"
+            return f"Resolved {who} ({result.get('member_count')} members)"
         return None  # solo — no signal, stay quiet
     if name == "check_availability":
         nc = result.get("not_connected") or []
@@ -108,6 +111,8 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         return f"Checked the plan: {r['accepted']} of {r['invited']} in, {result['votes']['voted']} voted"
     if name == "cast_my_vote" and result.get("voted"):
         return f"Recorded the vote for {result.get('voted_for') or 'that option'}"
+    if name == "set_plan_budget" and result.get("done"):
+        return f"Set the budget to {'$' * result['budget_tier']}"
     if name == "cancel_booking":
         return "Cancelled the booking" if result.get("cancelled") else "Checking the cancellation policy"
     return None
@@ -170,6 +175,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "group_id": group_id,
         "user_id": user_id,
         "user_timezone": user_timezone,
+        "shared": shared,                 # a group or plan chat (everyone there already sees the conversation)
         "run": run,
     }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
 

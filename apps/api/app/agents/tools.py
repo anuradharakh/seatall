@@ -87,6 +87,8 @@ def resolve_participants(
     member_ids: Optional[list] = None,
     guest_preferences: Optional[list] = None,
     food_outing: bool = True,
+    replace_people: bool = False,
+    confirm_invite: bool = False,
     config: RunnableConfig = None,
 ) -> dict:
     """Resolve WHO is joining (by id) and combine everyone's preferences.
@@ -101,6 +103,11 @@ def resolve_participants(
       - guest_preferences: preferences the user stated about someone NOT on SeatAll
         ("Jordan is vegan") as [{name, cuisines, dietary, avoid, budget_per_person}].
       - food_outing: False for coffee/drinks/non-food plans (no dietary questions).
+      - replace_people: True ONLY when the person says these are the only people ("just me and Beste").
+        Otherwise names are ADDED to whoever is already in the plan; nobody is dropped by omission.
+      - confirm_invite: in a private chat, adding someone to an existing plan first returns
+        status "needs_confirmation" with a question. Ask it, and call again with confirm_invite=True
+        only after the person said yes in their own reply.
 
     May return status "needs_clarification" (which group? which Sam?) — ask exactly
     that and call again. Otherwise returns members, pending invitees, combined
@@ -150,6 +157,12 @@ def resolve_participants(
         pending = [m["user_id"] for m in group["members"] if m["status"] == "invited"]
     ids += people["matched"] + chosen
 
+    # Adding is additive: whoever is already in this plan stays unless named in exclude_names (or replace_people).
+    with session_scope() as s:
+        already = plan_store.participant_user_ids(s, chat_id, current_plan_ref(config))
+    if not replace_people:
+        ids += [i for i in already if i not in ids]
+
     if exclude_names:
         ex = resolution.resolve_people(user_id, " ".join(exclude_names))
         if ex["ambiguous"]:
@@ -164,6 +177,20 @@ def resolve_participants(
     member_ids_out = [i for i in ids if i in resolution.USERS]
     guest_ids = [i for i in ids if i in resolution.GUESTS]
 
+    # In a private chat, "add Anu" can mean "invite her to this plan" or "talk it over with her": ask first.
+    newcomers = [i for i in member_ids_out if i not in already and i != user_id]
+    shared = ((config or {}).get("configurable") or {}).get("shared") or resolution.group_for_chat(chat_id) is not None
+    if already and newcomers and not shared and not confirm_invite:
+        names = " and ".join(resolution._person(i)["name"] for i in newcomers)
+        return {
+            "resolved": False,
+            "status": "needs_confirmation",
+            "invite": {"names": names, "member_ids": newcomers},
+            "question": f"Should I invite {names} to this plan? You'll all get a shared chat for it, to talk it over.",
+            "note": "Ask the person exactly this. Nothing changed yet. Only after they say yes in their own reply, "
+                    "call resolve_participants again with the same names and confirm_invite=True.",
+        }
+
     # People described only in chat (no id) — fold in unless they're already known.
     known_names = {resolution._norm(resolution._person(i)["name"]) for i in ids}
     extra = [_chat_guest(r) for r in get_guest_records(chat_id, None, current_plan_ref(config))
@@ -173,14 +200,19 @@ def resolve_participants(
 
     with session_scope() as s:
         overrides = plan_overrides(s, chat_id, current_plan_ref(config))       # this plan's one-off / friend-stated preferences
+        budget_set = plan_store.plan_budget(s, chat_id, current_plan_ref(config))   # said in chat: survives a new roster
     plan = resolution.build_plan_profile(
         user_id, member_ids_out, guest_ids, extra_guests=extra, group=group,
-        food=food_outing, pending_ids=pending, overrides=overrides,
+        food=food_outing, pending_ids=pending, overrides=overrides, plan_budget=budget_set,
     )
     solo = plan["member_count"] == 1 and not unknown
-    plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
-                                   current_plan_ref(config), bind)
+    recorded = plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
+                                              current_plan_ref(config), bind)
+    invited = recorded.get("invited") or []
     return {
+        "invited": invited,                    # just added and told (bell alert + a line in the plan chat)
+        **({"plan_chat": "Tell the person, in a few words, that " + " and ".join(invited) + " got an invite and "
+                         "that you now share a plan chat for this plan."} if invited and recorded.get("plan_chat_id") else {}),
         "resolved": not solo,
         "status": "solo" if solo else "resolved",
         "group_id": group["group_id"] if group else None,
@@ -300,8 +332,8 @@ def rank_venues(
 
     Pass the `venues` from search_restaurants and what the group wants: `cuisines`
     (everyone's, ranked is fine), `dietary` needs (UNION across the group), things
-    to `avoid`, and a budget: `budget_tier` (1–4, from resolve_participants'
-    budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
+    to `avoid`, and a budget: `budget_tier` (1–4: the plan block's Budget line when the plan has one, else
+    resolve_participants' budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
     with a `group_match_score`, human-readable `match_reasons` and an `option_id` for each.
     """
     wanted = {
@@ -555,6 +587,22 @@ def set_plan_area(area: str, config: RunnableConfig = None) -> dict:
 
 
 @tool
+def set_plan_budget(tier: int, config: RunnableConfig = None) -> dict:
+    """Set how much this outing should cost, for the whole plan: 1 = $ (cheap), 2 = $$, 3 = $$$, 4 = $$$$.
+    Call it whenever someone asks about price for this outing: "somewhere cheaper", "nothing fancy", "under $20",
+    "let's splurge". For "cheaper" / "pricier", go one step below / above the budget you have been using (the
+    plan block's Budget line, else resolve_participants' budget.tier), never below 1 or above 4. Anyone in the plan
+    can set it. It is saved on the plan (not anyone's profile), so it stays when people join or leave, and it wins
+    over everyone's profile budgets. Then rank again with this budget_tier.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = plan_store.open_plan_id(chat_id, user_id, current_plan_ref(config), lambda pid: bind_plan(config, pid))
+    if not plan_id:
+        return {"done": False, "message": "I couldn't save that for this plan."}
+    return _guarded(lambda: plan_edits.set_budget(plan_id, user_id, tier))
+
+
+@tool
 def update_plan_details(title: Optional[str] = None, party_size: Optional[int] = None, budget_tier: Optional[int] = None,
                         occasion: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY). The
@@ -766,6 +814,7 @@ ALL_TOOLS = [
     suggest_change,
     decide_suggestion,
     set_plan_area,
+    set_plan_budget,
     update_plan_details,
     switch_plan,
     reschedule_plan,
