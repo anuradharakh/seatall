@@ -186,8 +186,11 @@ def resolve_people(user_id: str, text: str, names: list[str] | None = None) -> d
     heard; any that don't resolve come back as `unknown` (not on SeatAll, or not
     someone this user knows — we never reach outside their circle).
     """
-    raw = (text or "").lower()
-    msg = _norm(text)
+    # The names the model heard are searched too: a call with only `names` (no text) must still find them,
+    # never silently drop them (that left "add Anu" with nobody added and nothing to say why).
+    searched = " ".join([text or ""] + [n for n in (names or []) if n])
+    raw = searched.lower()
+    msg = _norm(searched)
     people = visible_people(user_id)
     me = USERS.get(user_id) or {}
 
