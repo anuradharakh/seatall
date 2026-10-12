@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 SORRY = "Sorry, I couldn't finish that. Please try again."
 CARD_FIELDS = ("option_id", "place_id", "name", "address", "rating", "price_level", "group_match_score",
-               "match_reasons", "maps_url")
+               "match_reasons", "maps_url", "live_cams")
 
 
 @contextmanager

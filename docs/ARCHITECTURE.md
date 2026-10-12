@@ -284,6 +284,8 @@ After a booking the card also shows **"Around the restaurant"**: up to three pub
 
 Tapping a venue card's photo, or **Photos & live cameras** on the booked card, opens a popup with two tabs: **Photos** (up to four Google Places photos with the photographer's credit, `services/place_photos.py`) and **Live now** (the cameras above). `GET /api/plans/{id}/options/{option_id}/gallery` lists both and the API serves every image itself, so neither the Places key nor the camera host reaches the browser. Photo references are cached for a day, images for an hour; a place without photos or cameras just shows an empty tab.
 
+Every venue the agent finds is tagged with `live_cams` (fresh cameras within 3 km) and its card shows a **📷 Live cams** chip. Ranking is not changed; only when the group asks for a place with a live camera nearby does the agent call `search_restaurants(live_cameras=true)`, which searches the Loop (cameras are dense there) and returns places with a camera first, or says none has one.
+
 ---
 
 ## 6. Availability: two different things

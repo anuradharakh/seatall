@@ -71,3 +71,36 @@ def test_only_camera_host_jpegs_are_fetched(monkeypatch):
     for url in ("https://evil.example.com/a.jpg", "http://cctv.travelmidwest.com/a.jpg", "file:///etc/passwd",
                 "https://cctv.travelmidwest.com/a.html"):
         assert street_cams.fetch_image(url) is None
+
+
+def test_venues_are_tagged_with_nearby_camera_counts(monkeypatch):
+    cams = {41.89: [1, 2], 41.95: []}
+    monkeypatch.setattr(street_cams, "cameras_near", lambda lat, lng: cams.get(lat, []))
+    tagged = street_cams.tag_venues([{"name": "A", "lat": 41.89, "lng": -87.6}, {"name": "B", "lat": 41.95, "lng": -87.7},
+                                     {"name": "C"}])
+    assert [(v["name"], v["live_cams"]) for v in tagged] == [("A", 2), ("B", 0), ("C", 0)]
+    assert street_cams.tag_venues([]) == []
+
+
+def test_live_camera_search_puts_venues_with_cameras_first_or_says_none(monkeypatch):
+    from app.agents import tools
+    venues = [{"place_id": f"p{i}", "name": f"V{i}", "lat": 41.0 + i, "lng": -87.0} for i in range(6)]
+    seen = {}
+
+    class FakePlaces:
+        def search_restaurants(self, query, city, max_results):
+            seen.update(city=city, max=max_results)
+            return venues
+
+    monkeypatch.setattr(tools, "_places", FakePlaces())
+    monkeypatch.setattr(street_cams, "cameras_near", lambda lat, lng: [1] if lat in (42.0, 44.0) else [])
+    out = tools.search_restaurants.func(cuisine="thai", live_cameras=True)
+    assert seen["city"] == "the Loop, Chicago" and seen["max"] == 15
+    assert [v["name"] for v in out["venues"]] == ["V1", "V3"] and out["note"] is None
+
+    monkeypatch.setattr(street_cams, "cameras_near", lambda lat, lng: [])
+    out = tools.search_restaurants.func(cuisine="thai", live_cameras=True)
+    assert len(out["venues"]) == 5 and "None of these places" in out["note"]
+
+    out = tools.search_restaurants.func(cuisine="thai")          # a normal search stays citywide, only tagged
+    assert seen["city"] == "Chicago" and seen["max"] == 5 and all("live_cams" in v for v in out["venues"])

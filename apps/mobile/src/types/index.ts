@@ -72,6 +72,7 @@ export type OptionVenue = {
   price_level?: string;
   group_match_score?: number;
   match_reasons?: string[];
+  live_cams?: number;   // fresh public traffic cameras within 3 km
 };
 
 export type VoteSummary = {

@@ -251,6 +251,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
                   {v.group_match_score != null ? `${v.group_match_score}% match` : "Match"}
                 </Chip>
                 {leading && <Chip variant="solid" size="sm">Most popular</Chip>}
+                {!!v.live_cams && <Chip variant="solid" size="sm">📷 Live cams</Chip>}
               </View>
               <Text style={styles.cardTitle} numberOfLines={1}>{v.name}</Text>
               <View style={styles.row}>

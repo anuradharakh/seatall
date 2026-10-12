@@ -87,3 +87,13 @@ def fetch_image(url: str) -> bytes | None:
     except requests.RequestException:
         return None
     return resp.content if len(resp.content) <= MAX_IMAGE_BYTES else None
+
+
+def tag_venues(venues: list[dict]) -> list[dict]:
+    """The venues with `live_cams` (how many fresh cameras are within 3 km, 0 to 3), looked up in parallel."""
+    from concurrent.futures import ThreadPoolExecutor
+    if not venues:
+        return venues
+    with ThreadPoolExecutor(max_workers=min(8, len(venues))) as pool:
+        counts = list(pool.map(lambda v: len(cameras_near(v.get("lat"), v.get("lng"))), venues))
+    return [{**v, "live_cams": n} for v, n in zip(venues, counts)]

@@ -251,9 +251,15 @@ def search_restaurants(
     cuisine: Optional[str] = None,
     vibe: Optional[str] = None,
     dietary: Optional[list] = None,
+    live_cameras: bool = False,
     config: RunnableConfig = None,
 ) -> dict:
     """Search for candidate restaurants/venues in Chicago (returns up to 5).
+
+    Every venue comes back with `live_cams`: how many fresh public traffic cameras are within
+    3 km (0 = none). Set `live_cameras=true` ONLY when the group asks for a place with a live /
+    public camera nearby: it searches the Loop, where cameras are dense, and returns the places
+    that have one first (if none do, `note` says so — tell the group instead of pretending).
 
     If the user asks for a SPECIFIC restaurant BY NAME (e.g. "Rose Mary",
     "book Alinea"), pass that in `name` — this looks the place up directly. Google
@@ -280,7 +286,14 @@ def search_restaurants(
         parts.append("restaurants")
         query = " ".join(parts)
 
-    results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
+    from app.services import street_cams
+    if live_cameras and not name:
+        results = street_cams.tag_venues(_places.search_restaurants(query=query, city="the Loop, Chicago", max_results=15))
+        with_cams = [v for v in results if v["live_cams"]]
+        note = None if with_cams else "None of these places has a public camera nearby."
+        return {"query": query, "city": "Chicago", "count": len(with_cams[:5] or results[:5]), "note": note,
+                "venues": (with_cams or results)[:5]}
+    results = street_cams.tag_venues(_places.search_restaurants(query=query, city="Chicago", max_results=5))
     return {"query": query, "city": "Chicago", "count": len(results), "venues": results}
 
 
