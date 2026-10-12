@@ -106,7 +106,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
 | **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | Done (PR #9, merged) |
-| **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a done (local branch `feature/plan-constraints-and-invites`) |
+| **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–b done (local branch `feature/plan-constraints-and-invites`) |
 
 ---
 
@@ -330,7 +330,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 A test chat showed two gaps: "cheaper" was forgotten once Anu was added (it lived only in the transcript, and re-resolving people recomputed the budget from profiles), and "add Anu" silently added her to the plan when the person meant to bring her into a chat.
 
 - [x] **S22a** Price requests are plan-level: `set_plan_budget` (anyone in the plan; creates the plan if the chat has none) saves `plans.budget_tier`; `build_plan_profile(plan_budget=...)` puts it first (`source = plan`); the plan block shows it; prompt: keep earlier constraints after a change, ask when unsure
-- [ ] **S22b** Adding someone in a private chat is confirmed first (invite to this plan, with a shared plan chat), and never silently removes anyone
+- [x] **S22b** Adding someone to an existing plan in a private chat returns `needs_confirmation` ("Should I invite Anu to this plan? You'll all get a shared chat for it") and changes nothing until `confirm_invite=True`; group chats don't ask. Adding is additive: people already in the plan stay unless `exclude_names` or `replace_people` ("just me and X")
 - [ ] **S22c** The person added gets an `invited` alert and a line in the plan chat; the tool result says who was added and which chat they share
 - [ ] **S22d** Web: a plan without a group opens its plan chat (`/api/me/plans` returns the conversation id)
 

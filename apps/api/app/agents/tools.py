@@ -87,6 +87,8 @@ def resolve_participants(
     member_ids: Optional[list] = None,
     guest_preferences: Optional[list] = None,
     food_outing: bool = True,
+    replace_people: bool = False,
+    confirm_invite: bool = False,
     config: RunnableConfig = None,
 ) -> dict:
     """Resolve WHO is joining (by id) and combine everyone's preferences.
@@ -101,6 +103,11 @@ def resolve_participants(
       - guest_preferences: preferences the user stated about someone NOT on SeatAll
         ("Jordan is vegan") as [{name, cuisines, dietary, avoid, budget_per_person}].
       - food_outing: False for coffee/drinks/non-food plans (no dietary questions).
+      - replace_people: True ONLY when the person says these are the only people ("just me and Beste").
+        Otherwise names are ADDED to whoever is already in the plan; nobody is dropped by omission.
+      - confirm_invite: in a private chat, adding someone to an existing plan first returns
+        status "needs_confirmation" with a question. Ask it, and call again with confirm_invite=True
+        only after the person said yes in their own reply.
 
     May return status "needs_clarification" (which group? which Sam?) — ask exactly
     that and call again. Otherwise returns members, pending invitees, combined
@@ -150,6 +157,12 @@ def resolve_participants(
         pending = [m["user_id"] for m in group["members"] if m["status"] == "invited"]
     ids += people["matched"] + chosen
 
+    # Adding is additive: whoever is already in this plan stays unless named in exclude_names (or replace_people).
+    with session_scope() as s:
+        already = plan_store.participant_user_ids(s, chat_id, current_plan_ref(config))
+    if not replace_people:
+        ids += [i for i in already if i not in ids]
+
     if exclude_names:
         ex = resolution.resolve_people(user_id, " ".join(exclude_names))
         if ex["ambiguous"]:
@@ -163,6 +176,20 @@ def resolve_participants(
     ids = [i for i in ids if i not in left_out]
     member_ids_out = [i for i in ids if i in resolution.USERS]
     guest_ids = [i for i in ids if i in resolution.GUESTS]
+
+    # In a private chat, "add Anu" can mean "invite her to this plan" or "talk it over with her": ask first.
+    newcomers = [i for i in member_ids_out if i not in already and i != user_id]
+    shared = ((config or {}).get("configurable") or {}).get("shared") or resolution.group_for_chat(chat_id) is not None
+    if already and newcomers and not shared and not confirm_invite:
+        names = " and ".join(resolution._person(i)["name"] for i in newcomers)
+        return {
+            "resolved": False,
+            "status": "needs_confirmation",
+            "invite": {"names": names, "member_ids": newcomers},
+            "question": f"Should I invite {names} to this plan? You'll all get a shared chat for it, to talk it over.",
+            "note": "Ask the person exactly this. Nothing changed yet. Only after they say yes in their own reply, "
+                    "call resolve_participants again with the same names and confirm_invite=True.",
+        }
 
     # People described only in chat (no id) — fold in unless they're already known.
     known_names = {resolution._norm(resolution._person(i)["name"]) for i in ids}

@@ -172,6 +172,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "group_id": group_id,
         "user_id": user_id,
         "user_timezone": user_timezone,
+        "shared": shared,                 # a group or plan chat (everyone there already sees the conversation)
         "run": run,
     }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
 

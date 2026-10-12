@@ -200,6 +200,17 @@ def open_plan_id(thread_id: str, user_id: str, plan_id: str | None = None, on_pl
     return pid
 
 
+def participant_user_ids(session, thread_id: str, plan_id: str | None = None) -> list[str]:
+    """SeatAll users already in the run's open plan (organizer first); [] when the chat has no plan."""
+    plan = current_plan(session, thread_id, plan_id)
+    if plan is None or plan.status not in OPEN:
+        return []
+    rows = session.scalars(select(PlanParticipant).where(
+        PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None))
+        .order_by(PlanParticipant.is_organizer.desc(), PlanParticipant.created_at))
+    return [str(r.user_id) for r in rows]
+
+
 def plan_budget(session, thread_id: str, plan_id: str | None = None) -> int | None:
     """The budget set on the run's plan, if any."""
     plan = current_plan(session, thread_id, plan_id)
