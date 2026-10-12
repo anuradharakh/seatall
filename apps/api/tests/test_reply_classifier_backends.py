@@ -8,7 +8,7 @@ from app.chat import reply_classifier as rc
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(rc, "_backend", None)
-    monkeypatch.delenv("JEV_API_KEY", raising=False)
+    monkeypatch.delenv("JEV_API", raising=False)
 
 
 def test_the_regex_backend_is_todays_rule():
@@ -27,12 +27,28 @@ def test_shadow_mode_is_off_unless_switched_on(monkeypatch):
     assert isinstance(rc.shadow_backend(), rc.RegexClassifier)
 
 
-def test_jev_is_a_stub_that_never_breaks_the_chat(monkeypatch):
+def test_jev_without_a_key_never_breaks_the_chat(monkeypatch):
     monkeypatch.setenv("SEATALL_REPLY_CLASSIFIER", "jev")
     assert rc.shadow_backend() is None                       # no key: shadow mode just stays off
-    monkeypatch.setenv("JEV_API_KEY", "test-key")
-    with pytest.raises(NotImplementedError):
-        rc.JevClassifier().classify("Which time?", "7pm")
+
+
+def test_jev_turns_its_probability_into_a_verdict(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setenv("JEV_API", "test-key")
+    jev = rc.JevClassifier()
+    sent = []
+
+    def fake_system_one(state, questions):
+        sent.append(state)
+        p = 0.98 if state["person_replied"] == "8 works" else 0.03
+        return SimpleNamespace(model="jev-1.13.0", answers={"answers": SimpleNamespace(noul=p)})
+    monkeypatch.setattr(jev._client, "system_one", fake_system_one)
+
+    yes = jev.classify("Which time, 6:30 or 8?", "8 works")
+    no = jev.classify("Which time, 6:30 or 8?", "chatting about something else")
+    assert (yes.answers, yes.confidence, yes.model) == (True, 0.98, "jev-1.13.0")
+    assert (no.answers, no.confidence) == (False, 0.97)
+    assert sent[0] == {"seatall_said": "Which time, 6:30 or 8?", "person_replied": "8 works"}
 
 
 def test_a_failing_backend_is_logged_and_swallowed(monkeypatch):

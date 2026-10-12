@@ -24,3 +24,5 @@ cryptography           # local development key (Fernet)
 # Utilities
 pyyaml
 tzdata
+# Optional: Jev (TypeSafe AI) for the shadow reply classifier; imported only when SEATALL_REPLY_CLASSIFIER=jev
+typesafe-sdk==0.7.4

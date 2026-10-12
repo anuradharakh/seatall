@@ -9,6 +9,7 @@ reads those rows to decide whether a model is worth it. Nothing here can change 
 
     SEATALL_REPLY_CLASSIFIER = off (default) | regex | gemini | jev
     SEATALL_REPLY_CLASSIFIER_MODEL = gemini-2.5-flash-lite (for gemini)
+    JEV_API (key), SEATALL_JEV_MODEL = jev-1.13.0 (for jev)
 
 `is_affirmative` (booking confirmations) is deliberately NOT part of this: it is a safety guard and stays
 deterministic.
@@ -77,16 +78,30 @@ class GeminiClassifier:
         return Verdict(out.answers, out.confidence, self.model)
 
 
+JEV_QUESTION = ("Did the person reply to SeatAll: answering its question or request, or confirming or refusing what "
+                "it offered? Chatting with friends or starting a new topic is not a reply, and if SeatAll's message "
+                "asked nothing, it is not a reply.")
+
+
 class JevClassifier:
-    """Placeholder for the Jev classifier. The project must not depend on it: without JEV_API_KEY it refuses at
-    construction, and the client itself is not built yet."""
+    """TypeSafe AI's Jev (a hosted classifier, `typesafe-sdk`): one yes/no (Noul) question, answered with a
+    probability. The project must not depend on it: without JEV_API it refuses at construction (shadow mode stays
+    off), and the SDK is imported only here. The model is pinned (`jev-latest` moves) for comparable evals."""
 
     def __init__(self):
-        if not os.getenv("JEV_API_KEY"):
-            raise NotImplementedError("Jev needs JEV_API_KEY")
+        key = os.getenv("JEV_API")
+        if not key:
+            raise NotImplementedError("Jev needs JEV_API")
+        from typesafe_sdk import Noul, TypeSafeClient
+        self.model = os.getenv("SEATALL_JEV_MODEL", "jev-1.13.0")
+        self._client = TypeSafeClient(api_key=key, model=self.model, timeout=5.0)
+        self._questions = {"answers": Noul(instructions=JEV_QUESTION)}
 
     def classify(self, question: str, reply: str) -> Verdict:
-        raise NotImplementedError("the Jev client is not built yet")
+        out = self._client.system_one(state={"seatall_said": question, "person_replied": reply}, questions=self._questions)
+        p = out.answers["answers"].noul           # probability that it is a reply
+        answers = p >= 0.5
+        return Verdict(answers, round(p if answers else 1 - p, 3), out.model)
 
 
 BACKENDS = {"regex": RegexClassifier, "gemini": GeminiClassifier, "jev": JevClassifier}
