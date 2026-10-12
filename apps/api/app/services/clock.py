@@ -16,7 +16,8 @@
 # the server's own clock is never the right answer, since it depends on where the
 # process happens to be deployed.
 
-from datetime import date, datetime
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -82,3 +83,32 @@ def same_calendar_day(tz_a: str, tz_b: str) -> bool:
     should confirm an explicit date instead of guessing.
     """
     return today_in(tz_a) == today_in(tz_b)
+
+
+# ── Overridable "now" for background jobs ─────────────────────────────────────
+# Time-based rules (event-driven nudges: "pending for 24 hours", "starts tomorrow") read utc_now(), so
+# tests and demos can fast-forward without waiting. Request handling keeps using the real clock above.
+_offset = timedelta(0)
+_frozen: datetime | None = None
+
+
+def utc_now() -> datetime:
+    """The current moment in UTC, after any `advance()` or inside `frozen()`."""
+    return _frozen if _frozen is not None else datetime.now(timezone.utc) + _offset
+
+
+def advance(by: timedelta) -> None:
+    """Move utc_now() forward by `by` for the rest of the process (a demo's "skip ahead a day")."""
+    global _offset
+    _offset += by
+
+
+@contextmanager
+def frozen(at: datetime):
+    """utc_now() returns `at` inside the block (tests)."""
+    global _frozen
+    before, _frozen = _frozen, at
+    try:
+        yield
+    finally:
+        _frozen = before

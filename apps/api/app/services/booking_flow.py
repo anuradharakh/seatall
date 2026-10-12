@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.agents import decisions, plan_status
 from app.db.models import Booking, Plan, PlanOption, User
 from app.db.session import session_scope
 from app.persistence.messages import _uuid, save_message
@@ -146,6 +147,12 @@ def _booking_summary(venue_name: str, local_time: str, date: str, party_size: in
     }
 
 
+def _group_warnings(plan_pk, option_id: str) -> list[dict]:
+    """Pending RSVPs and votes that went elsewhere: told to the organizer in the summary, never a refusal."""
+    with session_scope() as s:
+        return plan_status.booking_warnings(plan_status.facts(s, s.get(Plan, plan_pk)), option_id)
+
+
 def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of_day: str | None,
          party_size: int | None, confirmed: bool, accept_cancellation_policy: bool,
          phone: str | None, venue_tz: str, plan_id: str | None = None, gate=None) -> dict:
@@ -205,9 +212,18 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                    if policy else "Free to cancel.")
             summary = (f"Book {venue['name']} on {_date.fromisoformat(date):%a %b %-d} at {datetime.strptime(local, '%H:%M'):%-I:%M %p} "
                        f"{clock.abbrev(venue['timezone'])} for {party_size}. {fee}")
-            blocked = gate(plan_pk, summary, {"option": str(opt_id), "date": date, "time": local, "party_size": party_size})
+            warnings = _group_warnings(plan_pk, str(opt_id))
+            if warnings:
+                summary += " Heads up: " + " ".join(w["text"] for w in warnings)
+            # The warnings are part of what is confirmed: if they change before the yes, the gate starts over
+            # with the new summary instead of booking on a stale one.
+            blocked = gate(plan_pk, summary, {"option": str(opt_id), "date": date, "time": local, "party_size": party_size,
+                                              "warnings": [w["key"] for w in warnings]})
+            decisions.log_decision("booking_guard", plan_id=str(plan_pk), conversation_id=thread_id, user_id=user_id,
+                                   input_summary=summary, output={"warnings": [w["key"] for w in warnings]},
+                                   route="needs_confirmation" if blocked is not None else "book")
             if blocked is not None:
-                return {"booked": False, "reason": "needs_confirmation", **blocked}
+                return {"booked": False, "reason": "needs_confirmation", "warnings": [w["code"] for w in warnings], **blocked}
             accept_cancellation_policy = True        # the confirmed summary named the fee
         if policy and not accept_cancellation_policy:
             return _fail("cancellation_policy_not_accepted",

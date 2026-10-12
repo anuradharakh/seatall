@@ -98,31 +98,41 @@ def asks_something(text: str | None) -> bool:
     return bool(text) and ("?" in text or bool(_ASKS.search(text)))
 
 
-def answers_agent_question(conversation_id: str, user_id: str, message_id: int | None, text: str) -> bool:
-    """Is this plain message (no @SeatAll) the answer to a question the agent just asked THIS person?
-
-    True only when the agent's latest message in the chat asks for something (a question or a request), was a reply to a message from
-    the same person, is under ten minutes old, and this is the first thing that person has said since. The agent
-    still never speaks up on its own: it is answering the person it asked."""
+def question_to(conversation_id: str, user_id: str, message_id: int | None) -> str | None:
+    """The agent's latest message in the chat, if it is still waiting on THIS person: it was a reply to a message
+    from them, is under ten minutes old, and this is the first thing they have said since. None otherwise.
+    Whether that message actually asked something is judged separately (asks_something)."""
     cid, uid = _uuid(conversation_id), _uuid(user_id)
-    if message_id is None or cid is None or uid is None or len(text) > MAX_ANSWER_CHARS:
-        return False
+    if message_id is None or cid is None or uid is None:
+        return None
     from sqlalchemy import select
     from app.db.models import Message
     with session_scope() as s:
         asked = s.execute(select(Message.id, Message.text, Message.created_at, Message.reply_to_id).where(
             Message.conversation_id == cid, Message.sender_type == "agent", Message.id < message_id,
             Message.deleted_at.is_(None)).order_by(Message.id.desc()).limit(1)).first()
-        if asked is None or not asks_something(asked.text):
-            return False
-        if datetime.now(timezone.utc) - asked.created_at > ANSWER_WINDOW or asked.reply_to_id is None:
-            return False
+        if asked is None or not asked.text or asked.reply_to_id is None:
+            return None
+        if datetime.now(timezone.utc) - asked.created_at > ANSWER_WINDOW:
+            return None
         if s.scalar(select(Message.sender_user_id).where(Message.id == asked.reply_to_id)) != uid:
-            return False
+            return None
         said_since = s.scalar(select(Message.id).where(
             Message.conversation_id == cid, Message.sender_user_id == uid, Message.sender_type == "user",
             Message.id > asked.id, Message.id < message_id).limit(1))
-        return said_since is None
+        return asked.text if said_since is None else None
+
+
+def answers_agent_question(conversation_id: str, user_id: str, message_id: int | None, text: str) -> bool:
+    """Is this plain message (no @SeatAll) the answer to a question the agent just asked THIS person?
+
+    True only when the agent's latest message in the chat asks for something (a question or a request), was a reply to a message from
+    the same person, is under ten minutes old, and this is the first thing that person has said since. The agent
+    still never speaks up on its own: it is answering the person it asked."""
+    if len(text) > MAX_ANSWER_CHARS:
+        return False
+    asked = question_to(conversation_id, user_id, message_id)
+    return asked is not None and asks_something(asked)
 
 
 BACKGROUND_MESSAGES = 15       # how much un-mentioned chat the agent is shown, at most

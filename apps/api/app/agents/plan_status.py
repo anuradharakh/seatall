@@ -1,0 +1,122 @@
+"""Where a plan's group decision stands: RSVPs, votes, open suggestions and what is still in the way.
+
+`facts(session, plan)` reads the tables into a plain dict; `blockers(facts)` is pure (no database), so the
+event-driven nudges reuse it and it is unit-tested on its own. Only what the group may see is included:
+who has answered and who has voted (vote cards already say so in the chat), counts per option, never anyone's
+preferences, calendar, contact details or which option a particular person chose.
+"""
+
+from sqlalchemy import select
+
+from app.db.models import Booking, Guest, Plan, PlanOption, PlanParticipant, PlanSuggestion, PlanVote, User
+from app.db.session import session_scope
+from app.persistence import plans as plan_store
+from app.persistence import votes
+from app.persistence.messages import _uuid
+from app.persistence.plan_edits import when_text
+
+# In the order they are usually solved; each is a short code plus the facts behind it in `facts`.
+NO_OPTIONS = "no_options"            # nothing to vote on yet
+NO_TIME = "no_time"                  # the plan has no date and time
+PENDING_RSVPS = "pending_rsvps"      # someone invited hasn't said whether they're in
+VOTES_MISSING = "votes_missing"      # someone who can vote hasn't
+VOTE_TIE = "vote_tie"                # two or more options share the most votes
+OPEN_SUGGESTIONS = "open_suggestions"  # a requested change waits for the organizer
+
+
+def facts(session, plan: Plan) -> dict:
+    """The plan's group state as plain data (names, not ids, for people)."""
+    parts = list(session.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)
+                                 .order_by(PlanParticipant.created_at)))
+    users = {u.id: u.display_name for u in session.scalars(
+        select(User).where(User.id.in_([p.user_id for p in parts if p.user_id])))}
+    guests = {g.id: g.display_name for g in session.scalars(
+        select(Guest).where(Guest.id.in_([p.guest_id for p in parts if p.guest_id])))}
+
+    def name(p):
+        return users.get(p.user_id) or guests.get(p.guest_id) or "Someone"
+
+    tally = votes.summary(session, plan)
+    voted = set(session.scalars(select(PlanVote.participant_id).where(PlanVote.plan_id == plan.id)))
+    can_vote = [p for p in parts if p.user_id and p.response_status != "declined"]
+    names = {o["option_id"]: o["name"] for o in tally["options"]}
+    open_sugs = list(session.scalars(select(PlanSuggestion).where(
+        PlanSuggestion.plan_id == plan.id, PlanSuggestion.status == "open")))
+    booking = session.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status.in_(("held", "confirmed"))))
+    return {
+        "plan_id": str(plan.id),
+        "title": plan.title,
+        "status": plan.status,
+        "when": when_text(plan.start_at, plan.timezone) if plan.start_at else None,
+        "organizer": next((name(p) for p in parts if p.is_organizer), None),
+        "rsvp": {
+            "invited": len(parts),
+            "accepted": sum(p.response_status == "accepted" for p in parts),
+            "declined": sum(p.response_status == "declined" for p in parts),
+            "pending": sum(p.response_status == "pending" for p in parts),
+            "pending_names": [name(p) for p in parts if p.response_status == "pending"],
+        },
+        "votes": {
+            "options": tally["options"],
+            "voted": tally["voted"],
+            "eligible": tally["eligible"],
+            "all_voted": tally["all_voted"],
+            "not_voted_names": [name(p) for p in can_vote if p.id not in voted],
+            "leading": [{"option_id": i, "name": names.get(i)} for i in tally["leading_option_ids"]],
+        },
+        "open_suggestions": len(open_sugs),
+        "booking": ({"status": booking.status, "venue": session.get(PlanOption, booking.option_id).name}
+                    if booking is not None else None),
+    }
+
+
+def blockers(f: dict) -> list[str]:
+    """What still stands between this plan and a booking (pure; [] once booked, cancelled or done)."""
+    if f["status"] not in plan_store.OPEN or f["booking"] is not None:
+        return []
+    out = []
+    if not f["votes"]["options"]:
+        out.append(NO_OPTIONS)
+    if not f["when"]:
+        out.append(NO_TIME)
+    if f["rsvp"]["pending"]:
+        out.append(PENDING_RSVPS)
+    if f["votes"]["options"] and not f["votes"]["all_voted"]:
+        out.append(VOTES_MISSING)
+    if len(f["votes"]["leading"]) > 1:
+        out.append(VOTE_TIE)
+    if f["open_suggestions"]:
+        out.append(OPEN_SUGGESTIONS)
+    return out
+
+
+def booking_warnings(f: dict, option_id: str) -> list[dict]:
+    """What the organizer should know before booking `option_id` over the group (pure).
+
+    Each warning has a `key` that changes whenever its facts do (who is pending, which option leads), so a
+    confirmation given for one set of warnings never approves a booking under a different set."""
+    out = []
+    pending = f["rsvp"]["pending_names"]
+    if pending:
+        out.append({"code": PENDING_RSVPS, "key": f"{PENDING_RSVPS}:{','.join(sorted(pending))}",
+                    "text": f"{len(pending)} of {f['rsvp']['invited']} haven't answered yet ({', '.join(pending)})."})
+    leading = f["votes"]["leading"]
+    if leading and option_id not in {o["option_id"] for o in leading}:
+        names = " and ".join(o["name"] or "another option" for o in leading)
+        out.append({"code": "not_leading", "key": f"not_leading:{','.join(sorted(o['option_id'] for o in leading))}",
+                    "text": f"This isn't the group's top pick: most votes went to {names}."})
+    return out
+
+
+def status_for(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
+    """The plan status for someone in the plan (the tool's answer); refuses anyone outside it."""
+    with session_scope() as s:
+        plan = plan_store.current_plan(s, chat_id, plan_ref) if plan_ref else plan_store.current_plan(s, chat_id)
+        if plan is None:
+            return {"found": False, "message": "There is no plan in this chat yet."}
+        member = s.scalar(select(PlanParticipant.id).where(
+            PlanParticipant.plan_id == plan.id, PlanParticipant.user_id == _uuid(user_id)))
+        if member is None:
+            return {"found": False, "message": "Only people in this plan can see where it stands."}
+        f = facts(s, plan)
+    return {"found": True, **f, "blockers": blockers(f)}

@@ -46,10 +46,14 @@ With the model choosing the order of steps, the rules that matter are enforced i
 | Only the organizer books | `book_reservation` checks the caller is `plans.organizer_id` |
 | Book the popular choice | The "most popular" card shows Book on the leading option (most `plan_votes`; each tied option on a tie); votes are advisory — the organizer decides |
 | Booking needs the user's explicit OK | **Enforced by the server, not the model** (`persistence/confirmations.py`, `pending_actions`): the first call only proposes (a summary incl. any fee); the action runs only on a later run, with the same details, while the proposal is fresh, and only if that person's own message is a clear yes. Same for cancelling a booking or plan, rescheduling and handing over a plan |
+| Booking over the group is an informed choice | `booking_flow.book` adds a "Heads up" to the confirmation summary when people haven't answered or the option isn't the most-voted (`plan_status.booking_warnings`). The warnings are part of the confirmed params, so if they change before the yes the gate issues a fresh summary instead of booking. Never a refusal: votes are advisory. Each outcome is logged (`booking_guard`) |
+| Speaking up unprompted can't act | Event-driven nudges (`app/agents/triggers.py`) are detected by pure rules, never the model; the message is written by a separate agent whose only tool is `get_plan_status` and that has no checkpointer. One nudge per plan state (unique key), a cooldown and a per-plan cap |
+| A model never decides who the agent answers (yet) | The answer window (`agent_runner.answers_agent_question` = `question_to` + regex `asks_something`) stays authoritative. `SEATALL_REPLY_CLASSIFIER=jev` (TypeSafe AI, key `JEV_API`, pinned `jev-1.13.0`) or `regex` runs `app/chat/reply_classifier.py` in shadow mode: same candidates, its verdict logged next to the regex (`reply_classifier`, `shadow_agree` / `shadow_disagree`) for the eval phase. Booking confirmation (`is_affirmative`) is never given to a model |
 | No double booking | `bookings.idempotency_key` + provider idempotency |
 | IDs never come from the model | `user_id`, `plan_id`, `conversation_id` injected from the request config |
 | Bounded cost | Max tool calls per turn (e.g. 8); explore-style searches capped at 3 |
 | Facts come from tables | Tools read RSVPs, preferences and options from Postgres each call; nothing cached in the prompt |
+| Every decision is measurable | `app/agents/decisions.py`: `log_decision(point, ...)` writes an `activity_events` row (`type = agent_decision`; payload: point, plan_id, conversation_id, user_id, input_summary, output, confidence, route, latency_ms, model) and a LangSmith run `decision:<point>`; best effort, never breaks a turn; `decisions(...)` reads them back for evals |
 
 ---
 

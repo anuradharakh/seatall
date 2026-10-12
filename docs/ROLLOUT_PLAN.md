@@ -105,6 +105,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history | Bell with real alerts done (polled); activity feed not built |
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
+| **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | S21a–g done (local branch `feature/agent-facilitation`) |
 
 ---
 
@@ -322,6 +323,18 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Migrations run as a Cloud Run job before each deploy, after an automatic backup
 - [ ] Intent-parser eval (fixed date, ~40 cases) on demand / nightly
 - [ ] LangSmith tracing with `plan_id`, `conversation_id`; structured JSON logs; Cloud Monitoring alerts on 5xx and DB connection errors
+
+### S21 — Group facilitation
+
+SeatAll facilitates the group's decision, not only the search. Rules stay in code; the agent acts only as the person who sent the message.
+
+- [x] **S21a** Decision log (`app/agents/decisions.py`): every gate, trigger and guard decision is an `activity_events` row (`type = agent_decision`) plus a LangSmith run; no schema change (add an index on `(type, created_at)` only when eval queries need it)
+- [x] **S21b** `get_plan_status` tool (`app/agents/plan_status.py`): RSVP counts, who is pending, vote tally and leader, who hasn't voted, open suggestions, deterministic blockers (pure `blockers(facts)`, reused by S21e); plan members only, never who voted for what
+- [x] **S21c** `cast_my_vote` tool: the sender's own vote only (no voter argument; wraps `votes.cast_vote`, so the same rules and vote card as the web)
+- [x] **S21d** Booking warnings (pending RSVPs, chosen option not leading) in the confirmation summary, also in the Book button preview; part of the confirmed params, so changed warnings issue a fresh confirmation instead of booking
+- [x] **S21e** Event-driven nudges: `scripts/run_agent_triggers.py` (`make triggers`), table `agent_triggers` (migration 0006), pure rules, read-only agent + post, cooldown and per-plan cap, fast-forwardable clock (`clock.utc_now`). Cloud Scheduler wiring is S19
+- [x] **S21f** Reply classifier in shadow mode (`app/chat/reply_classifier.py`, `SEATALL_REPLY_CLASSIFIER=off|regex|jev`): regex stays authoritative; both verdicts logged per candidate message
+- [x] **S21g** Jev (TypeSafe AI, `typesafe-sdk` 0.7.4, key `JEV_API`, pinned `jev-1.13.0`) as a real shadow backend: one yes/no question, probability logged. First 12-case hand-labelled check: regex 8/12, Gemini Flash-Lite 9/12 (median 539 ms), Jev 10/12 (median 117 ms; 12/12 at a 0.8 cut-off chosen on the same cases, so unproven). The Gemini judge was then removed: Jev did better, and Gemini stays the agent's model only
 
 ---
 

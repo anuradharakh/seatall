@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 from sqlalchemy import select
 from langchain_core.runnables import RunnableConfig
 
+from app.agents import plan_status
 from app.agents.context import bind_plan, current_ids, current_plan_ref, current_timezones, run_state
 from app.services.user_db import (
     get_user_profile,
@@ -38,7 +39,7 @@ from app.persistence import plans as plan_store
 from app.persistence import rsvp as rsvp_store
 from app.persistence import availability as availability_store
 from app.persistence import confirmations
-from app.persistence import plan_edits, plan_suggestions
+from app.persistence import plan_edits, plan_suggestions, votes
 from app.persistence.plan_chat import PlanActionError
 
 _places = PlacesService()
@@ -370,7 +371,10 @@ def book_reservation(
     message; do not ask again or call again in the same turn. Then call again with exactly the same
     details. The server checks the person's actual words and that the details match, so the
     `confirmed` and `accept_cancellation_policy` flags do not decide anything: a changed detail,
-    an unclear reply or an old proposal simply starts over with a new summary. When it refuses it
+    an unclear reply or an old proposal simply starts over with a new summary. The summary may end with
+    "Heads up: ..." (people who haven't answered, or votes that went to another option): always pass it on
+    word for word, because the organizer decides knowing that; if those facts change before the yes, a new
+    summary comes back instead of a booking. When it refuses it
     says why (and `alternatives` for a full time): fix that and retry. Never say something is
     booked unless it returned booked=true.
     """
@@ -446,6 +450,41 @@ def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
         return {"saved": True, **rsvp_store.set_rsvp(plan_id, user_id, status)}
     except PlanActionError as exc:
         return {"saved": False, "message": exc.message}
+
+
+# ── 9b. Where the group decision stands ──────────────────────────────────────
+@tool
+def get_plan_status(config: RunnableConfig = None) -> dict:
+    """Where the current plan's group decision stands, read from the database now: RSVP counts and
+    who hasn't answered, vote counts per option, who hasn't voted, the leading option (several on a
+    tie), open suggestions, any booking, and `blockers` — what still stands between the plan and a
+    booking (no_options, no_time, pending_rsvps, votes_missing, vote_tie, open_suggestions).
+    Call it before nudging people or telling the group how things stand. Report in aggregate
+    ("3 of 5 are in, 1 hasn't voted"); never say which option a particular person voted for.
+    """
+    user_id, chat_id = current_ids(config)
+    return plan_status.status_for(chat_id, user_id, current_plan_ref(config))
+
+
+# ── 9c. Vote ──────────────────────────────────────────────────────────────────
+@tool
+def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
+    """Record the SPEAKER's own vote for one of the plan's options (`option_id` from the plan block or
+    rank_venues). One vote per person; voting again moves it. Use it only when the person in the message
+    addressed to you picks an option for themselves ("I vote Alpha", "Beta for me"); never for what
+    someone else said they want, and never because the chat seems to agree. The voter is always the
+    speaker, known from the chat, and the group sees a vote card. Votes are advisory: the organizer books.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"voted": False, "message": "There is no plan in this chat yet."}
+    try:
+        card = votes.cast_vote(plan_id, user_id, option_id)
+    except votes.VoteError as exc:
+        return {"voted": False, "reason": exc.kind, "message": exc.message}
+    name = next((o["name"] for o in card["options"] if o["option_id"] == card["my_vote"]), None)
+    return {"voted": True, "voted_for": name, **card}
 
 
 # ── 10. Change the plan ───────────────────────────────────────────────────────
@@ -722,6 +761,8 @@ ALL_TOOLS = [
     remember_preference,
     recall_memory,
     set_my_rsvp,
+    get_plan_status,
+    cast_my_vote,
     suggest_change,
     decide_suggestion,
     set_plan_area,

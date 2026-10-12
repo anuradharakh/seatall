@@ -14,7 +14,7 @@ BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking api booking booking-venv web psql status
+        test-db test test-booking api triggers booking booking-venv web psql status
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -122,6 +122,9 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 
 api: ## Start the API on http://localhost:8080
 	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 2
+
+triggers: ## Watch open plans and let SeatAll nudge the group (loop every 30 s; ARGS="once" or "loop 10 --advance-hours 25")
+	@cd $(API_DIR) && $(VPY) -m scripts.run_agent_triggers $(or $(ARGS),loop)
 
 booking: booking-venv ## Start the demo booking provider on http://localhost:8090 (state in Postgres: run make migrate first)
 	@cd $(BOOKING_DIR) && $(BPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8090
