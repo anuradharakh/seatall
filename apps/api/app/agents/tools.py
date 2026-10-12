@@ -206,9 +206,13 @@ def resolve_participants(
         food=food_outing, pending_ids=pending, overrides=overrides, plan_budget=budget_set,
     )
     solo = plan["member_count"] == 1 and not unknown
-    plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
-                                   current_plan_ref(config), bind)
+    recorded = plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
+                                              current_plan_ref(config), bind)
+    invited = recorded.get("invited") or []
     return {
+        "invited": invited,                    # just added and told (bell alert + a line in the plan chat)
+        **({"plan_chat": "Tell the person, in a few words, that " + " and ".join(invited) + " got an invite and "
+                         "that you now share a plan chat for this plan."} if invited and recorded.get("plan_chat_id") else {}),
         "resolved": not solo,
         "status": "solo" if solo else "resolved",
         "group_id": group["group_id"] if group else None,

@@ -90,8 +90,8 @@ def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = No
     return plan
 
 
-def sync_participants(session, plan: Plan, member_ids: list[str]) -> None:
-    """Make the plan's member participants match `member_ids` (the organizer stays)."""
+def sync_participants(session, plan: Plan, member_ids: list[str]) -> list[uuid.UUID]:
+    """Make the plan's member participants match `member_ids` (the organizer stays). Returns who was added."""
     wanted = {u for u in map(_uuid, member_ids) if u and session.get(User, u) is not None}
     wanted.add(plan.organizer_id)
     rows = list(session.scalars(
@@ -111,6 +111,7 @@ def sync_participants(session, plan: Plan, member_ids: list[str]) -> None:
     plan.party_size = len(wanted) - sum(1 for r in rows if r.user_id in wanted and r.response_status == "declined")
     session.flush()
     ensure_plan_conversation(session, plan.id)
+    return sorted(wanted - have)
 
 
 def _tier(price_level) -> int | None:
@@ -172,18 +173,40 @@ def default_to_chat_group(session, plan: Plan, thread_id: str) -> None:
 
 
 def record_participants(thread_id: str, user_id: str, group_id: str | None, member_ids: list[str],
-                        plan_id: str | None = None, on_plan=None) -> None:
+                        plan_id: str | None = None, on_plan=None) -> dict:
     """Tool hook: resolving who is coming creates/updates the plan and its participants.
-    `on_plan(plan_id)` tells the caller which plan that was (it may be a new one)."""
+    `on_plan(plan_id)` tells the caller which plan that was (it may be a new one).
+
+    Someone added to a plan made outside a group chat is invited: a bell alert for them and a line in the plan's
+    shared chat. (In a group chat everyone already sees the conversation, so nobody is alerted.) Returns
+    {"invited": [names], "plan_chat_id": the shared chat's id or None}."""
+    from app.persistence import plan_chat           # plan_chat -> chat.service; imported here to keep this module light
+    out, line, conv = {"invited": [], "plan_chat_id": None}, None, None
     try:
         with session_scope() as s:
             plan = ensure_plan(s, thread_id, user_id, group_id, plan_id)
-            if plan is not None:
-                sync_participants(s, plan, member_ids)
-                if on_plan:
-                    on_plan(str(plan.id))
+            if plan is None:
+                return out
+            added, pid = sync_participants(s, plan, member_ids), str(plan.id)
+            if on_plan:
+                on_plan(pid)
+            origin = s.get(Conversation, _uuid(thread_id)) if _uuid(thread_id) else None
+            in_group_chat = origin is not None and origin.kind == "group"
+            conv = s.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
+            out["plan_chat_id"] = str(conv) if conv else None
+            if added and not in_group_chat:
+                names = [u.display_name for u in s.scalars(select(User).where(User.id.in_(added)))]
+                host = s.get(User, plan.organizer_id).display_name
+                what = plan.title or "a plan"
+                plan_chat.notify(s, plan, "invited", f"{host} invited you to {what}. Open the plan chat to talk it over.",
+                                 only=list(added))
+                line = f"{host} invited {' and '.join(names)} to this plan."
+                out["invited"] = names
+        if line and conv:
+            plan_chat.announce(conv, user_id, line, pid)
     except Exception:
         log.exception("could not record participants (thread=%s)", thread_id)
+    return out
 
 
 def open_plan_id(thread_id: str, user_id: str, plan_id: str | None = None, on_plan=None) -> str | None:

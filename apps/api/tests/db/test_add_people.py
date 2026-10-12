@@ -69,3 +69,53 @@ def test_group_chats_never_ask_everyone_there_already_sees_the_chat(seeded):
     resolve_participants.func(people_text="", config=_cfg(ALBERTO, chat, shared=True))
     out = resolve_participants.func(people_text="add Maya", person_names=["Maya"], config=_cfg(ALBERTO, chat, shared=True))
     assert out["status"] == "resolved" and MAYA in _people(chat)
+
+
+# ── S22c: the person added is told, and so is the one adding them ─────────────
+def _alerts(user, kind="invited"):
+    from app.db.models import Notification
+    import uuid as _u
+    with session_scope() as s:
+        return list(s.scalars(select(Notification.body).where(Notification.user_id == _u.UUID(user), Notification.type == kind)))
+
+
+def _plan_chat_lines(chat):
+    from app.db.models import Conversation, Message
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        conv = s.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
+        return conv, list(s.scalars(select(Message.text).where(Message.conversation_id == conv, Message.sender_type == "system")))
+
+
+def test_the_invited_person_gets_an_alert_and_the_plan_chat_says_so(seeded):
+    chat = "chat_add_invite_1"
+    before = len(_alerts(ANU))
+    rank_venues.func(venues=VENUES, config=_cfg(SAM, chat))
+    resolve_participants.func(people_text="add Anu", person_names=["Anu"], config=_cfg(SAM, chat))      # asked: no alert yet
+    assert len(_alerts(ANU)) == before
+    done = resolve_participants.func(people_text="add Anu", person_names=["Anu"], confirm_invite=True, config=_cfg(SAM, chat))
+
+    assert done["invited"] == ["Anu"] and "share a plan chat" in done["plan_chat"]
+    alerts = _alerts(ANU)
+    assert len(alerts) == before + 1 and alerts[-1].startswith("Sam invited you to")
+    conv, lines = _plan_chat_lines(chat)
+    assert conv is not None and "Sam invited Anu to this plan." in lines
+    assert not any("invited you" in a for a in _alerts(SAM))                            # the organizer isn't alerted
+
+    again = resolve_participants.func(people_text="add Anu", person_names=["Anu"], config=_cfg(SAM, chat))
+    assert again["invited"] == [] and len(_alerts(ANU)) == before + 1                   # already in: no second invite
+
+
+def test_group_chat_plans_send_no_invites(seeded):
+    chat = str(sid("group-chat", "dinner_duo"))
+    before = len(_alerts(MAYA))
+    resolve_participants.func(people_text="", config=_cfg(ALBERTO, chat, shared=True))
+    out = resolve_participants.func(people_text="add Maya", person_names=["Maya"], config=_cfg(ALBERTO, chat, shared=True))
+    assert out["invited"] == [] and len(_alerts(MAYA)) == before
+
+
+def test_the_thinking_step_names_who_was_invited():
+    from app.agents.runner import _step_for_tool
+    assert _step_for_tool("resolve_participants", {"resolved": True, "invited": ["Anu"], "member_count": 2}) == "Invited Anu"
+    assert _step_for_tool("resolve_participants", {"resolved": True, "group_name": None, "member_count": 2}) == \
+        "Resolved who's coming (2 members)"

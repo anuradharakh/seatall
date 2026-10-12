@@ -76,8 +76,11 @@ def _parse_tool_result(msg):
 def _step_for_tool(name: str, result: dict) -> str | None:
     """Human-readable step from a tool result (mirrors the old per-node steps)."""
     if name == "resolve_participants":
+        if result.get("invited"):
+            return f"Invited {' and '.join(result['invited'])}"
         if result.get("resolved"):
-            return f"Resolved {result.get('group_name')} ({result.get('member_count')} members)"
+            who = result.get("group_name") or "who's coming"
+            return f"Resolved {who} ({result.get('member_count')} members)"
         return None  # solo — no signal, stay quiet
     if name == "check_availability":
         nc = result.get("not_connected") or []
