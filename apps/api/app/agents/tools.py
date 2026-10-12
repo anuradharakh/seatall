@@ -211,8 +211,9 @@ def resolve_participants(
     invited = recorded.get("invited") or []
     return {
         "invited": invited,                    # just added and told (bell alert + a line in the plan chat)
-        **({"plan_chat": "Tell the person, in a few words, that " + " and ".join(invited) + " got an invite and "
-                         "that you now share a plan chat for this plan."} if invited and recorded.get("plan_chat_id") else {}),
+        **({"plan_chat": "Tell the person, in a few words, that " + " and ".join(invited) + " got an invite, that your "
+                         "reply is also posted in the plan chat you now share, and that they can carry on there.",
+            "plan_chat_id": recorded["plan_chat_id"]} if invited and recorded.get("plan_chat_id") else {}),
         "resolved": not solo,
         "status": "solo" if solo else "resolved",
         "group_id": group["group_id"] if group else None,

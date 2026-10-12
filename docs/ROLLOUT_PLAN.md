@@ -106,7 +106,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
 | **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | Done (PR #9, merged) |
-| **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–d done (PR #10, merged); S22e fix on branch `fix/resolve-person-names` |
+| **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–d done (PR #10, merged); S22e–f on branch `fix/resolve-person-names` |
 
 ---
 
@@ -334,6 +334,7 @@ A test chat showed two gaps: "cheaper" was forgotten once Anu was added (it live
 - [x] **S22c** Someone added to a plan made outside a group chat gets an `invited` bell alert, the plan chat gets "Sam invited Anu to this plan.", and `resolve_participants` returns `invited` plus a `plan_chat` hint so the agent tells the organizer (group-chat plans send no invites: everyone already sees the chat)
 - [x] **S22d** Web: `/api/me/plans` returns `plan_chat_id`; a plan without a group opens its shared plan chat from Home (`GroupChatScreen`), and so does an alert about it (e.g. the invite)
 - [x] **S22e** Fix: names passed only as `person_names` (no `people_text`) are now matched instead of silently dropped (the agent then invented "Anu (ID: 123)…"); prompt: never invent people, options or ids, never show ids, offer only the tool's own options (full name + @handle)
+- [x] **S22f** An invite from a private chat carries the conversation over: the turn's reply and venue cards are also posted in the shared plan chat ("Here's where the plan stands so far"), and the private chat shows "Continue in the shared chat with Anu" (`shared_chat` in the `/chat/stream` result). The agent's memory is the plan's in both chats
 
 ### S21 — Group facilitation
 
