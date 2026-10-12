@@ -260,6 +260,8 @@ def search_restaurants(
     3 km (0 = none). Set `live_cameras=true` ONLY when the group asks for a place with a live /
     public camera nearby: it searches the Loop, where cameras are dense, and returns the places
     that have one first (if none do, `note` says so — tell the group instead of pretending).
+    `live_cams` is only a count. The cameras are NOT on Google Maps and you have no link for them: the
+    group sees them by tapping the venue card's photo (a popup with Photos and Live now tabs). Say that.
 
     If the user asks for a SPECIFIC restaurant BY NAME (e.g. "Rose Mary",
     "book Alinea"), pass that in `name` — this looks the place up directly. Google
