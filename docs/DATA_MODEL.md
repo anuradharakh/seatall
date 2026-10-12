@@ -256,7 +256,7 @@ Allowing several admins later = drop the partial unique index.
 | `time_flexibility` | text | No | | | "±1h", "any evening" | PL-09 |
 | `area_preference` | text | No | | | Neighborhood for this plan | PR-07 |
 | `party_size` | int | No | | > 0 | Derived: accepted participants + plus-ones | PL-12 |
-| `budget_tier` | smallint | No | | 1–4 | Prefilled from profile, editable chip | PL-17 |
+| `budget_tier` | smallint | No | | 1–4 | The outing's budget when someone sets one: in chat (`set_plan_budget`, anyone in the plan: "somewhere cheaper") or in the plan editor (organizer). When set it wins over everyone's profile budgets in the combined plan profile (`source = plan`), so a change of who is coming never undoes it. Null = from profiles | PL-17 |
 | `vibes` | text[] | Yes | `'{}'` | | Optional chips (separate from budget — Figma #2) | |
 | `selected_option_id` | uuid | No | | FK → `plan_options` | Chosen venue / event | PL-21 |
 | `version` | int | Yes | `1` | | Optimistic locking (chat + wizard edits) | CV-13 |

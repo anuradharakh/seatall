@@ -15,7 +15,7 @@ from app.db.session import session_scope
 from app.persistence import plans as plan_store
 from app.persistence import votes
 from app.persistence.messages import _uuid
-from app.persistence.plan_edits import when_text
+from app.persistence.plan_edits import BUDGET_WORDS, when_text
 
 log = logging.getLogger(__name__)
 MAX_OPTIONS, MAX_OTHER_PLANS = 8, 5
@@ -70,6 +70,9 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                                     f"({when_text(last.start_at, plan.timezone)}); nobody was charged. Offer to find another table "
                                     "(another time or another option) and book again only when the organizer confirms")
 
+            budget_line = (f"{BUDGET_WORDS[plan.budget_tier]} (set for this plan: use it when ranking, even after people join or leave)"
+                           if plan.budget_tier else "not set for this plan (from people's profiles)")
+
             open_suggestions = []
             for sug in s.scalars(select(PlanSuggestion).where(PlanSuggestion.plan_id == plan.id, PlanSuggestion.status == "open")):
                 by = s.get(PlanParticipant, sug.participant_id)
@@ -82,6 +85,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                 f"- Plan {plan.id}: {plan.title or 'untitled'}; status {plan.status}; version {plan.version}\n"
                 f"- You are talking with {names.get(me, 'someone')}, {who}\n"
                 f"- When: {_when(plan)}; area: {plan.area_preference or 'not set'}; party size: {plan.party_size or 'not set'}\n"
+                f"- Budget: {budget_line}\n"
                 f"- People: {people}\n"
                 f"- Options (use these exact option_ids with the booking tools):\n{option_lines}\n"
                 f"- Booking: {booking_line}\n"

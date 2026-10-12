@@ -186,6 +186,26 @@ def record_participants(thread_id: str, user_id: str, group_id: str | None, memb
         log.exception("could not record participants (thread=%s)", thread_id)
 
 
+def open_plan_id(thread_id: str, user_id: str, plan_id: str | None = None, on_plan=None) -> str | None:
+    """Tool hook: the run's open plan, created if the chat has none yet (so a constraint said before any plan
+    exists, like "somewhere cheaper", is not lost). None when the user is not a real SeatAll user."""
+    with session_scope() as s:
+        plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+        if plan is None:
+            return None
+        default_to_chat_group(s, plan, thread_id)
+        pid = str(plan.id)
+    if on_plan:
+        on_plan(pid)
+    return pid
+
+
+def plan_budget(session, thread_id: str, plan_id: str | None = None) -> int | None:
+    """The budget set on the run's plan, if any."""
+    plan = current_plan(session, thread_id, plan_id)
+    return plan.budget_tier if plan is not None else None
+
+
 def record_options(thread_id: str, user_id: str, ranked: list[dict], plan_id: str | None = None, on_plan=None) -> list[dict]:
     """Tool hook: ranking writes plan options; returns the venues with `option_id` added."""
     try:

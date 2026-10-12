@@ -280,11 +280,13 @@ def _with_overrides(person: dict, override: dict | None) -> dict:
 def build_plan_profile(organizer_id: str, member_ids: list[str], guest_ids: list[str] | None = None,
                        extra_guests: list[dict] | None = None, group: dict | None = None,
                        food: bool = True, pending_ids: list[str] | None = None,
-                       overrides: dict[str, dict] | None = None) -> dict:
+                       overrides: dict[str, dict] | None = None, plan_budget: int | None = None) -> dict:
     """Combine everyone's preferences for ONE outing, applying the agreed fallbacks.
 
     member_ids: SeatAll users in the plan. guest_ids: GUESTS records in the plan.
     extra_guests: new-shape dicts for people described only in chat (no id yet).
+    plan_budget: the budget set on the plan itself (said in chat, or picked in the plan editor). It wins over
+    everyone's profiles, so changing who is coming never silently undoes it.
     """
     people = [_with_overrides(USERS[m], (overrides or {}).get(m)) for m in member_ids if m in USERS]
     people += [GUESTS[g] for g in (guest_ids or []) if g in GUESTS]
@@ -310,9 +312,11 @@ def build_plan_profile(organizer_id: str, member_ids: list[str], guest_ids: list
     for v in norms.get("vibe", []):
         vibes[v] += 1
 
-    # Budget: members' median -> group norm -> $$.
+    # Budget: the plan's own -> members' median -> group norm -> $$.
     tiers = [pref(p, "budget_tier") for p in people if pref(p, "budget_tier")]
-    if tiers:
+    if plan_budget:
+        budget = {"tier": plan_budget, "source": "plan", "min": min(tiers, default=None), "max": max(tiers, default=None)}
+    elif tiers:
         budget = {"tier": _median_tier(tiers), "source": "members", "min": min(tiers), "max": max(tiers)}
     elif norms.get("budget_tier"):
         budget = {"tier": norms["budget_tier"], "source": "group_norm", "min": None, "max": None}
