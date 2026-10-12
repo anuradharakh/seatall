@@ -39,7 +39,7 @@ from app.persistence import plans as plan_store
 from app.persistence import rsvp as rsvp_store
 from app.persistence import availability as availability_store
 from app.persistence import confirmations
-from app.persistence import plan_edits, plan_suggestions
+from app.persistence import plan_edits, plan_suggestions, votes
 from app.persistence.plan_chat import PlanActionError
 
 _places = PlacesService()
@@ -463,6 +463,27 @@ def get_plan_status(config: RunnableConfig = None) -> dict:
     return plan_status.status_for(chat_id, user_id, current_plan_ref(config))
 
 
+# ── 9c. Vote ──────────────────────────────────────────────────────────────────
+@tool
+def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
+    """Record the SPEAKER's own vote for one of the plan's options (`option_id` from the plan block or
+    rank_venues). One vote per person; voting again moves it. Use it only when the person in the message
+    addressed to you picks an option for themselves ("I vote Alpha", "Beta for me"); never for what
+    someone else said they want, and never because the chat seems to agree. The voter is always the
+    speaker, known from the chat, and the group sees a vote card. Votes are advisory: the organizer books.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"voted": False, "message": "There is no plan in this chat yet."}
+    try:
+        card = votes.cast_vote(plan_id, user_id, option_id)
+    except votes.VoteError as exc:
+        return {"voted": False, "reason": exc.kind, "message": exc.message}
+    name = next((o["name"] for o in card["options"] if o["option_id"] == card["my_vote"]), None)
+    return {"voted": True, "voted_for": name, **card}
+
+
 # ── 10. Change the plan ───────────────────────────────────────────────────────
 def _plan_id_or_none(config, chat_id: str):
     """The plan this run is about (the server-resolved one, else the chat's default), or None."""
@@ -738,6 +759,7 @@ ALL_TOOLS = [
     recall_memory,
     set_my_rsvp,
     get_plan_status,
+    cast_my_vote,
     suggest_change,
     decide_suggestion,
     set_plan_area,

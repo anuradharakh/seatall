@@ -106,6 +106,8 @@ def _step_for_tool(name: str, result: dict) -> str | None:
     if name == "get_plan_status" and result.get("found"):
         r = result["rsvp"]
         return f"Checked the plan: {r['accepted']} of {r['invited']} in, {result['votes']['voted']} voted"
+    if name == "cast_my_vote" and result.get("voted"):
+        return f"Recorded the vote for {result.get('voted_for') or 'that option'}"
     if name == "cancel_booking":
         return "Cancelled the booking" if result.get("cancelled") else "Checking the cancellation policy"
     return None
