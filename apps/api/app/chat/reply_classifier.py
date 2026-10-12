@@ -7,8 +7,7 @@ is waiting on this person: agent_runner.question_to) is also given to the backen
 verdicts are logged (decisions point "reply_classifier", route shadow_agree / shadow_disagree). The eval phase
 reads those rows to decide whether a model is worth it. Nothing here can change what the agent does.
 
-    SEATALL_REPLY_CLASSIFIER = off (default) | regex | gemini | jev
-    SEATALL_REPLY_CLASSIFIER_MODEL = gemini-2.5-flash-lite (for gemini)
+    SEATALL_REPLY_CLASSIFIER = off (default) | regex | jev
     JEV_API (key), SEATALL_JEV_MODEL = jev-1.13.0 (for jev)
 
 `is_affirmative` (booking confirmations) is deliberately NOT part of this: it is a safety guard and stays
@@ -44,40 +43,6 @@ class RegexClassifier:
         return Verdict(asks_something(question) and len(reply) <= MAX_ANSWER_CHARS, None, "regex")
 
 
-PROMPT = """In a group chat, the assistant SeatAll sent this message to one person:
-
-SeatAll: {question}
-
-That person then wrote (without mentioning SeatAll):
-
-{reply}
-
-Is their message a reply to SeatAll (answering its question or request, or confirming or refusing what it
-offered)? Or is it something else, such as chatting with friends or a new topic? If SeatAll's message asked
-nothing, it is not a reply."""
-
-
-class GeminiClassifier:
-    """Gemini (Flash-Lite by default) with structured output, on the same Vertex setup as the agent."""
-
-    def __init__(self):
-        from langchain.chat_models import init_chat_model
-        from pydantic import BaseModel, Field
-
-        class Judgement(BaseModel):
-            answers: bool = Field(description="True if the message replies to SeatAll")
-            confidence: float = Field(ge=0, le=1, description="How sure, 0 to 1")
-
-        self.model = os.getenv("SEATALL_REPLY_CLASSIFIER_MODEL", "gemini-2.5-flash-lite")
-        self._llm = init_chat_model(model=self.model, model_provider="google_vertexai", temperature=0,
-                                    project=os.getenv("GCP_PROJECT_ID"),
-                                    location=os.getenv("GCP_LOCATION", "us-central1")).with_structured_output(Judgement)
-
-    def classify(self, question: str, reply: str) -> Verdict:
-        out = self._llm.invoke(PROMPT.format(question=question, reply=reply))
-        return Verdict(out.answers, out.confidence, self.model)
-
-
 JEV_QUESTION = ("Did the person reply to SeatAll: answering its question or request, or confirming or refusing what "
                 "it offered? Chatting with friends or starting a new topic is not a reply, and if SeatAll's message "
                 "asked nothing, it is not a reply.")
@@ -104,7 +69,7 @@ class JevClassifier:
         return Verdict(answers, round(p if answers else 1 - p, 3), out.model)
 
 
-BACKENDS = {"regex": RegexClassifier, "gemini": GeminiClassifier, "jev": JevClassifier}
+BACKENDS = {"regex": RegexClassifier, "jev": JevClassifier}
 _backend: Classifier | None = None
 
 

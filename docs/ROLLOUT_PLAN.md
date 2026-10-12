@@ -333,8 +333,8 @@ SeatAll facilitates the group's decision, not only the search. Rules stay in cod
 - [x] **S21c** `cast_my_vote` tool: the sender's own vote only (no voter argument; wraps `votes.cast_vote`, so the same rules and vote card as the web)
 - [x] **S21d** Booking warnings (pending RSVPs, chosen option not leading) in the confirmation summary, also in the Book button preview; part of the confirmed params, so changed warnings issue a fresh confirmation instead of booking
 - [x] **S21e** Event-driven nudges: `scripts/run_agent_triggers.py` (`make triggers`), table `agent_triggers` (migration 0006), pure rules, read-only agent + post, cooldown and per-plan cap, fast-forwardable clock (`clock.utc_now`). Cloud Scheduler wiring is S19
-- [x] **S21f** Reply classifier in shadow mode (`app/chat/reply_classifier.py`, `SEATALL_REPLY_CLASSIFIER=off|regex|gemini|jev`): regex stays authoritative; both verdicts logged per candidate message
-- [x] **S21g** Jev (TypeSafe AI, `typesafe-sdk` 0.7.4, key `JEV_API`, pinned `jev-1.13.0`) as a real shadow backend: one yes/no question, probability logged. First 12-case hand-labelled check: regex 8/12, Gemini Flash-Lite 9/12 (median 539 ms), Jev 10/12 (median 117 ms; 12/12 at a 0.8 cut-off chosen on the same cases, so unproven)
+- [x] **S21f** Reply classifier in shadow mode (`app/chat/reply_classifier.py`, `SEATALL_REPLY_CLASSIFIER=off|regex|jev`): regex stays authoritative; both verdicts logged per candidate message
+- [x] **S21g** Jev (TypeSafe AI, `typesafe-sdk` 0.7.4, key `JEV_API`, pinned `jev-1.13.0`) as a real shadow backend: one yes/no question, probability logged. First 12-case hand-labelled check: regex 8/12, Gemini Flash-Lite 9/12 (median 539 ms), Jev 10/12 (median 117 ms; 12/12 at a 0.8 cut-off chosen on the same cases, so unproven). The Gemini judge was then removed: Jev did better, and Gemini stays the agent's model only
 
 ---
 
