@@ -329,6 +329,28 @@ class PendingAction(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(TS)
 
 
+TRIGGER_KINDS = ["all_responded", "vote_tie", "vote_winner", "pending_too_long", "start_approaching"]
+
+
+class AgentTrigger(Base):
+    """A plan event the agent spoke up about unprompted (app/agents/triggers.py). The unique key makes each
+    (plan, rule, state) fire at most once; the rows also give the per-plan cap and cooldown."""
+
+    __tablename__ = "agent_triggers"
+    __table_args__ = (
+        enum_check("kind", TRIGGER_KINDS),
+        UniqueConstraint("plan_id", "kind", "fingerprint", name="uq_agent_triggers_plan_kind_fingerprint"),
+        Index("ix_agent_triggers_plan_fired", "plan_id", "fired_at"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("plans.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    fingerprint: Mapped[str] = mapped_column(Text, nullable=False)   # the state it fired on (e.g. the winning option)
+    fired_at: Mapped[datetime] = mapped_column(TS, nullable=False)   # from clock.utc_now(), so demos can fast-forward
+    message_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("messages.id", ondelete="SET NULL"))
+
+
 class EventRegistration(Base):
     """Luma events: registration status per participant (link-only)."""
 

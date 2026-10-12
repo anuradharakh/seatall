@@ -13,6 +13,7 @@ from app.db.models.people import (  # noqa: F401
 from app.db.models.groups import Group, GroupMember  # noqa: F401
 from app.db.models.guests import Guest, PlanInvite  # noqa: F401
 from app.db.models.plans import (  # noqa: F401
+    AgentTrigger,
     AvailabilitySlot,
     Booking,
     PendingAction,

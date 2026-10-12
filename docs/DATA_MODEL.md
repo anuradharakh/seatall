@@ -396,6 +396,21 @@ Added in migration `0004` (decision 2026-10-10). The agent proposes booking, can
 
 Index `(plan_id, user_id, kind, status)`.
 
+### `agent_triggers` — plan events the agent spoke up about unprompted
+
+Added in migration `0006` (S21e, 2026-10-12). A background job (`scripts/run_agent_triggers.py`, `make triggers`) watches open group plans with pure rules (`app/agents/triggers.py`) and, when one holds, posts one agent message in the plan's chat plus bell alerts (existing types: `plan_updated`, `ready_to_book`, `reminder`). The message is written by a ReAct agent whose only tool is the read-only `get_plan_status` and that has no memory (a fixed sentence if Gemini fails). It replies to nobody, so it opens no answer window.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `plan_id` | uuid | Yes | | FK → `plans` (cascade) | |
+| `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`) | The rule that fired |
+| `fingerprint` | text | Yes | | | The state it fired on (the winning option, the tied options, who is silent, the start time): the same state never fires twice |
+| `fired_at` | timestamptz | Yes | | | From `clock.utc_now()` (fast-forwardable for demos and tests); drives the cooldown |
+| `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted |
+
+Unique `(plan_id, kind, fingerprint)` (a second scanner can't post the same nudge); index `(plan_id, fired_at)`. Limits: a cooldown between two nudges in a plan (`SEATALL_TRIGGER_COOLDOWN_MINUTES`, 120) and a cap per plan (`SEATALL_TRIGGER_MAX_PER_PLAN`, 4). Fires and skips are logged as `agent_decision` events (`point = trigger`).
+
 ### `event_registrations` — Luma events (link-only)
 
 | Column | Type | Required | Default | Constraints | Description | v9 |

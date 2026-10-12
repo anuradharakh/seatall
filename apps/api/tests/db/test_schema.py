@@ -30,7 +30,7 @@ EXPECTED_TABLES = {
     "plan_participants", "plan_suggestions", "availability_slots", "plan_options",
     "bookings", "event_registrations", "plan_summaries", "plan_invites", "guests", "plan_votes",
     "conversations", "messages", "user_signals", "memory_suggestions", "venue_feedback",
-    "notifications", "activity_events", "pending_actions",
+    "notifications", "activity_events", "pending_actions", "agent_triggers",
 }
 
 

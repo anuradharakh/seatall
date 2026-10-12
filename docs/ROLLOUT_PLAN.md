@@ -105,7 +105,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history | Bell with real alerts done (polled); activity feed not built |
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
-| **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | S21a–d done (local branch `feature/agent-facilitation`) |
+| **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | S21a–e done (local branch `feature/agent-facilitation`) |
 
 ---
 
@@ -332,7 +332,7 @@ SeatAll facilitates the group's decision, not only the search. Rules stay in cod
 - [x] **S21b** `get_plan_status` tool (`app/agents/plan_status.py`): RSVP counts, who is pending, vote tally and leader, who hasn't voted, open suggestions, deterministic blockers (pure `blockers(facts)`, reused by S21e); plan members only, never who voted for what
 - [x] **S21c** `cast_my_vote` tool: the sender's own vote only (no voter argument; wraps `votes.cast_vote`, so the same rules and vote card as the web)
 - [x] **S21d** Booking warnings (pending RSVPs, chosen option not leading) in the confirmation summary, also in the Book button preview; part of the confirmed params, so changed warnings issue a fresh confirmation instead of booking
-- [ ] **S21e** Event-driven nudges: `scripts/run_agent_triggers.py`, table `agent_triggers` (migration 0006), pure rules, read-only + post, cooldown and per-plan cap
+- [x] **S21e** Event-driven nudges: `scripts/run_agent_triggers.py` (`make triggers`), table `agent_triggers` (migration 0006), pure rules, read-only agent + post, cooldown and per-plan cap, fast-forwardable clock (`clock.utc_now`). Cloud Scheduler wiring is S19
 - [ ] **S21f** Reply classifier in shadow mode (regex stays authoritative; Gemini / Jev disagreements logged)
 
 ---

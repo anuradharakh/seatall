@@ -52,6 +52,7 @@ make seed         # idempotent seed: 12 personas + 4 demo groups (Wine Thursday,
 make reset-demo   # delete local plans/chats/groups + agent short-term memory, reload the 4 demo groups (keeps people, preferences, calendars)
 make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests + make test-booking
 make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
+make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
 ```
 
 Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `seatall-postgres`.
@@ -61,7 +62,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 ## Code map (data + memory + booking)
 
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
-- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`.
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
   uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
 - `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
@@ -87,7 +88,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 - **Booking service on Postgres, BK1–BK6** (schema `booking`, role `booking_app`, own Alembic): service key, prod guards, `/health/ready`; SeatAll reconciles with it (`services/booking_sync.py`), so a venue-side cancellation puts the plan back to planning, tells the group, and the agent offers another table (demo trigger `POST /api/demo/plans/{id}/venue-cancel`, needs `SEATALL_DEMO_TOOLS`). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`.
 - The agent reads the group chat it was not mentioned in (up to 15 messages since its last reply, as context) but answers only on `@SeatAll` or when the person it just asked a question replies (`agent_runner.unseen_chat`, `runner._with_background`, `answers_agent_question`; agent replies keep `reply_to_id`).
 - Web: Home shows real plans (`GET /api/me/plans`); the bell shows real notifications (`GET /api/me/notifications`, polled every 8 s); the agent's Markdown renders properly; landing screen lists Anu second and labels a never-filled-in person "Guest".
-- S21a (branch `feature/agent-facilitation`, local only): decision log `app/agents/decisions.py` → `activity_events` (`type = agent_decision`) + LangSmith. S21b: `get_plan_status` tool (`app/agents/plan_status.py`, pure `blockers()`). S21c: `cast_my_vote` (the sender only). S21d: booking warnings in the confirmation summary (re-checked at the yes). S21e–f next (`docs/ROLLOUT_PLAN.md` §S21).
+- S21a (branch `feature/agent-facilitation`, local only): decision log `app/agents/decisions.py` → `activity_events` (`type = agent_decision`) + LangSmith. S21b: `get_plan_status` tool (`app/agents/plan_status.py`, pure `blockers()`). S21c: `cast_my_vote` (the sender only). S21d: booking warnings in the confirmation summary (re-checked at the yes). S21e: event-driven nudges (`app/agents/triggers.py`, `make triggers`, table `agent_triggers`). S21f next (`docs/ROLLOUT_PLAN.md` §S21).
 - S10: pre-run done by Claude (`docs/QA_TEST_PLAN.md` §7); **the team's own two-browser run is still open**.
 
 **Not done / waiting:**
