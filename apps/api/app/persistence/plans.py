@@ -332,7 +332,7 @@ def my_plans(user_id: str, limit: int = 5) -> list[dict]:
     """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
 
     Each carries what the home screen shows: the venue (booked, else chosen, else the top option), when, how many
-    have said yes, and the group it lives in (so the app can open that chat)."""
+    have said yes, and the group it lives in or its own shared plan chat (so the app can open that chat)."""
     uid = _uuid(user_id)
     if uid is None:
         return []
@@ -349,6 +349,7 @@ def my_plans(user_id: str, limit: int = 5) -> list[dict]:
             option = s.get(PlanOption, option_id) if option_id else s.scalar(
                 select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(1))
             group = s.get(Group, plan.group_id) if plan.group_id else None
+            plan_chat = s.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
             out.append({
                 "id": str(plan.id), "title": plan.title, "status": plan.status,
                 "venue_name": option.name if option else None, "booked": booking is not None,
@@ -356,5 +357,6 @@ def my_plans(user_id: str, limit: int = 5) -> list[dict]:
                 "start_at": _iso(plan.start_at), "timezone": plan.timezone,
                 "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
+                "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
             })
         return out

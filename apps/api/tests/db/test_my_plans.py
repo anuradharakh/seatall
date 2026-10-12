@@ -47,3 +47,18 @@ def test_a_person_sees_their_own_open_plans_soonest_first(client):
 
     assert [p["venue_name"] for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]][:2] == ["Not Anus", "Soon Bistro"]
     assert client.get("/api/me/plans", params={"user_id": "not-a-user"}).json() == {"plans": []}
+
+
+def test_a_plan_made_outside_a_group_carries_its_shared_chat_both_people_can_open(client):
+    """S22d: Anu invited to Minhae's plan from a private chat can open the plan chat from Home (and so can Minhae)."""
+    plan = make("chat_mp_shared", [MINHAE, ANU], 3, "Shared Spot")
+    solo = make("chat_mp_solo", [BESTE], 3, "Just Me")
+    mine = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": MINHAE}).json()["plans"]}
+    theirs = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": ANU}).json()["plans"]}
+    chat = mine[plan]["plan_chat_id"]
+    assert chat and mine[plan]["group_id"] is None and theirs[plan]["plan_chat_id"] == chat
+    assert client.get(f"/api/conversations/{chat}/messages", params={"user_id": ANU}).status_code == 200     # she may read it
+    assert any("invited Anu" in (m.get("text") or "") for m in
+               client.get(f"/api/conversations/{chat}/messages", params={"user_id": ANU}).json()["messages"])
+    beste = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]}
+    assert beste[solo]["plan_chat_id"] is None                                        # one person: no shared chat

@@ -106,7 +106,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
 | **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | Done (PR #9, merged) |
-| **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–c done (local branch `feature/plan-constraints-and-invites`) |
+| **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–d done (local branch `feature/plan-constraints-and-invites`) |
 
 ---
 
@@ -332,7 +332,7 @@ A test chat showed two gaps: "cheaper" was forgotten once Anu was added (it live
 - [x] **S22a** Price requests are plan-level: `set_plan_budget` (anyone in the plan; creates the plan if the chat has none) saves `plans.budget_tier`; `build_plan_profile(plan_budget=...)` puts it first (`source = plan`); the plan block shows it; prompt: keep earlier constraints after a change, ask when unsure
 - [x] **S22b** Adding someone to an existing plan in a private chat returns `needs_confirmation` ("Should I invite Anu to this plan? You'll all get a shared chat for it") and changes nothing until `confirm_invite=True`; group chats don't ask. Adding is additive: people already in the plan stay unless `exclude_names` or `replace_people` ("just me and X")
 - [x] **S22c** Someone added to a plan made outside a group chat gets an `invited` bell alert, the plan chat gets "Sam invited Anu to this plan.", and `resolve_participants` returns `invited` plus a `plan_chat` hint so the agent tells the organizer (group-chat plans send no invites: everyone already sees the chat)
-- [ ] **S22d** Web: a plan without a group opens its plan chat (`/api/me/plans` returns the conversation id)
+- [x] **S22d** Web: `/api/me/plans` returns `plan_chat_id`; a plan without a group opens its shared plan chat from Home (`GroupChatScreen`), and so does an alert about it (e.g. the invite)
 
 ### S21 — Group facilitation
 

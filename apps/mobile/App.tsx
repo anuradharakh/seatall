@@ -18,7 +18,7 @@ import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
 import { useFontsReady } from "./src/constants/typography";
 import NotificationsPanel from "./src/components/NotificationsPanel";
-import { getGroups, getNotifications, markNotificationsRead } from "./src/services/chatApi";
+import { getGroups, getMyPlans, getNotifications, markNotificationsRead } from "./src/services/chatApi";
 import { AppNotification, MyGroup, PlanSummary, User } from "./src/types";
 
 export default function App() {
@@ -29,6 +29,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>("home");
   const [starterText, setStarterText] = useState<string>("");
   const [openGroup, setOpenGroup] = useState<MyGroup | null>(null);
+  // A plan's own shared chat (plans made outside a group chat, once two people are in them).
+  const [planChat, setPlanChat] = useState<{ conversationId: string; title: string } | null>(null);
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
   const [bell, setBell] = useState<{ unread: number; items: AppNotification[] }>({ unread: 0, items: [] });
   const [bellOpen, setBellOpen] = useState(false);
@@ -84,7 +86,12 @@ export default function App() {
     setActiveTab("plans");
   };
 
-  // A plan lives in a group chat (open that chat) or in the person's own SeatAll chat.
+  const openPlanChat = (plan: PlanSummary) => {
+    setPlanChat({ conversationId: plan.plan_chat_id as string, title: plan.title || plan.venue_name || "Plan chat" });
+    setActiveTab("home");
+  };
+
+  // A plan lives in a group chat (open that chat), in its own shared plan chat, or in the person's own SeatAll chat.
   const openPlan = async (plan: PlanSummary) => {
     const group = plan.group_id
       ? (await getGroups(selectedUser.user_id).catch(() => [] as MyGroup[])).find((g) => g.id === plan.group_id)
@@ -92,6 +99,8 @@ export default function App() {
     if (group?.conversation_id) {
       setOpenGroup(group);
       setActiveTab("friends");
+    } else if (plan.plan_chat_id) {
+      openPlanChat(plan);
     } else {
       goToPlan();
     }
@@ -108,12 +117,18 @@ export default function App() {
     if (group?.conversation_id) {
       setOpenGroup(group);
       setActiveTab("friends");
+      return;
+    }
+    if (n.plan_id) {      // e.g. "Sam invited you to ...": open that plan's shared chat
+      const plan = (await getMyPlans(selectedUser.user_id).catch(() => [] as PlanSummary[])).find((p) => p.id === n.plan_id);
+      if (plan?.plan_chat_id) openPlanChat(plan);
     }
   };
 
   const signOut = () => {
     setSelectedUser(null);
     setOpenGroup(null);
+    setPlanChat(null);
     setActiveTab("home");
   };
 
@@ -137,14 +152,23 @@ export default function App() {
       )}
 
       <View style={styles.body}>
-        {activeTab === "home" && (
-          <HomeScreen
-            userId={selectedUser.user_id}
-            userName={selectedUser.name}
-            onStartChat={goToPlan}
-            onOpenPlan={openPlan}
-          />
-        )}
+        {activeTab === "home" &&
+          (planChat ? (
+            <GroupChatScreen
+              key={planChat.conversationId}
+              user={selectedUser}
+              conversationId={planChat.conversationId}
+              title={planChat.title}
+              onBack={() => setPlanChat(null)}
+            />
+          ) : (
+            <HomeScreen
+              userId={selectedUser.user_id}
+              userName={selectedUser.name}
+              onStartChat={goToPlan}
+              onOpenPlan={openPlan}
+            />
+          ))}
 
         {/* Chat stays mounted so the conversation survives tab switches;
             we just hide it when another tab is active. */}
