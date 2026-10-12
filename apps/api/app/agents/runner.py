@@ -180,6 +180,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
 
     places: list = []
+    shared_chat = None                    # set when this run invited someone into the plan's shared chat
     reply = ""
     last_tool_message = ""
 
@@ -213,6 +214,9 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                     got = _places_from_tool(getattr(msg, "name", ""), result)
                     if got:
                         places = got
+                    if getattr(msg, "name", "") == "resolve_participants" and isinstance(result, dict) \
+                            and result.get("invited") and result.get("plan_chat_id"):
+                        shared_chat = {"conversation_id": result["plan_chat_id"], "with": result["invited"]}
                 elif kind == "AIMessage":
                     # The final assistant turn has text and no pending tool calls.
                     if not getattr(msg, "tool_calls", None):
@@ -229,13 +233,25 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         reply = last_tool_message or "Got it."
     if reply and persist:
         save_message(group_id, user_id, reply, sender_type="agent", plan_id=run.get("plan_id"))
+    if shared_chat and not shared:
+        _post_to_shared_chat(shared_chat, user_id, reply, places, run.get("plan_id"))
 
     yield "result", {
         "type": "result",
         "reply": reply,
         "places": places,
         "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
+        **({"shared_chat": shared_chat} if shared_chat and not shared else {}),   # the app offers to continue there
     }
+
+
+def _post_to_shared_chat(shared_chat: dict, user_id: str, reply: str, places: list, plan_id: str | None) -> None:
+    """Someone was just invited from a private chat: put where the plan stands into the shared plan chat, so the
+    people invited see it and the conversation can carry on there (the agent's memory is the plan's either way)."""
+    from app.chat.agent_runner import _options_card
+    text = "Here's where the plan stands so far:\n\n" + reply
+    save_message(shared_chat["conversation_id"], user_id, text, sender_type="agent", plan_id=plan_id,
+                 card=_options_card(places, plan_id), card_type="options" if places else None)
 
 
 def run_agent(user_id: str, group_id: str, message: str, user_timezone: str = None) -> dict:

@@ -26,6 +26,8 @@ type Props = {
   selectedUser: User;
   starterText?: string;
   onStarterTextConsumed?: () => void;
+  // Open a plan's shared chat (after someone was invited from this private chat).
+  onOpenSharedChat?: (conversationId: string, title: string) => void;
 };
 
 type TraceStep = { id: number; text: string };
@@ -43,6 +45,7 @@ export default function ChatScreen({
   selectedUser,
   starterText,
   onStarterTextConsumed,
+  onOpenSharedChat,
 }: Props) {
   const [text, setText] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
@@ -95,7 +98,7 @@ export default function ChatScreen({
     } else if (evt.type === "result") {
       setMessages((prev) => [
         ...prev,
-        { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply },
+        { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply, sharedChat: evt.shared_chat },
       ]);
       // Only replace the carousel when this turn actually returned venues.
       // Follow-ups ("why this one?") return none — keep the cards on screen.
@@ -198,7 +201,7 @@ export default function ChatScreen({
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.threadContent}
-        renderItem={({ item }) => <Bubble message={item} />}
+        renderItem={({ item }) => <Bubble message={item} onOpenSharedChat={onOpenSharedChat} />}
         ListFooterComponent={
           <>
             {loading && <ThinkingTrace steps={steps} />}
@@ -256,7 +259,10 @@ export default function ChatScreen({
   );
 }
 
-function Bubble({ message }: { message: Message }) {
+function Bubble({ message, onOpenSharedChat }: {
+  message: Message;
+  onOpenSharedChat?: (conversationId: string, title: string) => void;
+}) {
   const isUser = message.sender === "user";
   return (
     <View
@@ -275,6 +281,16 @@ function Bubble({ message }: { message: Message }) {
         <Text style={[styles.bubbleText, styles.userBubbleText]}>{message.text}</Text>
       ) : (
         <RichText text={message.text} style={styles.bubbleText} />
+      )}
+      {!!message.sharedChat && !!onOpenSharedChat && (
+        <Pressable
+          style={styles.sharedChatButton}
+          accessibilityRole="button"
+          onPress={() => onOpenSharedChat(message.sharedChat!.conversation_id, `Plan with ${message.sharedChat!.with.join(" & ")}`)}
+        >
+          <Text style={styles.sharedChatButtonText}>Continue in the shared chat with {message.sharedChat.with.join(" & ")}</Text>
+          <ArrowRightIcon color={COLORS.card} size={14} />
+        </Pressable>
       )}
     </View>
   );
@@ -473,6 +489,22 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     letterSpacing: 1,
     textTransform: "uppercase",
+  },
+  sharedChatButton: {
+    marginTop: 10,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  sharedChatButtonText: {
+    fontFamily: FONT.semibold,
+    fontSize: 13,
+    color: COLORS.card,
   },
   bubbleText: {
     fontFamily: FONT.regular,

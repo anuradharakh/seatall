@@ -39,6 +39,8 @@ export type Message = {
   id: string;
   sender: "user" | "agent";
   text: string;
+  // Set when this turn invited someone: the plan's shared chat the conversation can carry on in.
+  sharedChat?: { conversation_id: string; with: string[] };
 };
 
 export type Reservation = {

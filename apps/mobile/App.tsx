@@ -177,6 +177,10 @@ export default function App() {
             selectedUser={selectedUser}
             starterText={starterText}
             onStarterTextConsumed={() => setStarterText("")}
+            onOpenSharedChat={(conversationId, title) => {
+              setPlanChat({ conversationId, title });
+              setActiveTab("home");
+            }}
           />
         </View>
 
