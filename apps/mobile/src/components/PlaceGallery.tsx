@@ -9,17 +9,17 @@ import { PlaceGallery as Gallery, getGallery } from "../services/chatApi";
 const dist = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1609).toFixed(1)} mi`);
 
 /** A popup for one place: Google photos, and the live public street cameras around it (never the dining room). */
-export function PlaceGalleryModal({ userId, planId, optionId, name, onClose }: {
-  userId: string; planId: string; optionId: string; name: string; onClose: () => void;
+export function PlaceGalleryModal({ userId, planId, optionId, name, initialTab = "photos", onClose }: {
+  userId: string; planId: string; optionId: string; name: string; initialTab?: "photos" | "live"; onClose: () => void;
 }) {
   const [gallery, setGallery] = useState<Gallery | null>(null);
-  const [tab, setTab] = useState<"photos" | "live">("photos");
+  const [tab, setTab] = useState<"photos" | "live">(initialTab);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     getGallery(userId, planId, optionId).then((g) => {
       setGallery(g);
-      if (!g.photos.length && g.cameras.length) setTab("live");
+      if (initialTab === "photos" && !g.photos.length && g.cameras.length) setTab("live");
     }).catch((e) => setError(e.message || "Couldn't load this place."));
   }, [userId, planId, optionId]);
 

@@ -104,3 +104,16 @@ def test_live_camera_search_puts_venues_with_cameras_first_or_says_none(monkeypa
 
     out = tools.search_restaurants.func(cuisine="thai")          # a normal search stays citywide, only tagged
     assert seen["city"] == "Chicago" and seen["max"] == 5 and all("live_cams" in v for v in out["venues"])
+
+
+def test_reply_gets_a_tappable_live_camera_line_for_named_venues_only():
+    from app.chat.agent_runner import cams_line
+    places = [{"name": "Avli on The Park", "option_id": "o1", "live_cams": 3},
+              {"name": "Quiet Spot", "option_id": "o2", "live_cams": 0},
+              {"name": "Athena", "option_id": "o3", "live_cams": 2}]
+    line = cams_line(places, "p1", "Avli on The Park has 3 live cameras nearby, Quiet Spot does not.")
+    assert line == "\n\n📷 Live cameras: [Avli on The Park](seatall://cams/p1/o1)"       # named and has cameras
+    assert cams_line(places, None, "Avli on The Park is nice") == ""                        # no plan, no link target
+    assert cams_line(places, "p1", "Try Athena or Avli on The Park").count("seatall://") == 2
+    assert cams_line(places, "p1", "See [x](seatall://cams/p1/o1) Avli on The Park") == ""   # never twice
+    assert cams_line(places, "p1", "Nothing named here") == ""

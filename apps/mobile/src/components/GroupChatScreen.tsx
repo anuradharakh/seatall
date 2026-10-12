@@ -178,7 +178,7 @@ function MessageRow({ message, me, voteTick, isLatestVote, onAsk, onSendNow }: {
           <Text style={styles.sender}>{message.sender_name}</Text>
         ) : null}
         {!!message.text && (isAgent
-          ? <RichText text={message.text} style={styles.bubbleText} />
+          ? <RichText text={message.text} style={styles.bubbleText} userId={me.user_id} />
           : <Text style={[styles.bubbleText, mine && styles.userBubbleText]}>{message.text}</Text>)}
       </View>
       {message.card_type === "options" && message.card?.venues?.length > 0 && (

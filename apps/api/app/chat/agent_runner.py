@@ -64,6 +64,18 @@ def _options_card(places: list, plan_id: str | None = None) -> dict | None:
     return ({"venues": venues} | ({"plan_id": plan_id} if plan_id else {})) if venues else None
 
 
+def cams_line(places: list, plan_id: str | None, reply: str) -> str:
+    """A tappable "Live cameras" line for the venues the reply names that have public cameras nearby.
+
+    The web app turns `[name](seatall://cams/<plan>/<option>)` into a button that opens the place popup on its
+    Live tab. Added by the server, not the model: the model only knows a camera count and has no link to give."""
+    if not plan_id or not reply or "seatall://" in reply:
+        return ""
+    links = [f"[{v['name']}](seatall://cams/{plan_id}/{v['option_id']})" for v in places or []
+             if v.get("live_cams") and v.get("option_id") and v.get("name") and v["name"].lower() in reply.lower()]
+    return ("\n\n📷 Live cameras: " + ", ".join(links[:3])) if links else ""
+
+
 def _plan_options_card(plan_id: str | None, reply: str) -> dict | None:
     """The plan's options card (so people can vote) when the reply talks about two or more of its options but
     brought no card of its own: the model sometimes lists the other venues in words, and the vote buttons of
@@ -168,6 +180,7 @@ def run_for_message(conversation_id: str, user_id: str, message: str, user_timez
                     reply, places, ended_on = payload.get("reply", ""), payload.get("places", []), payload.get("plan_id")
             ended_on = ended_on or plan_id or plan_store.run_default_plan_id(thread, user_id)
             card = _options_card(places, ended_on) or _plan_options_card(ended_on, reply)
+            reply = (reply + cams_line(places, ended_on, reply)) if reply else reply
             if reply or card:
                 save_message(conversation_id, user_id, reply, sender_type="agent", plan_id=ended_on,
                              card=card, card_type="options" if card else None, reply_to_id=message_id)
