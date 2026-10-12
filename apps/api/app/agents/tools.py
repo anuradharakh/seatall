@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 from sqlalchemy import select
 from langchain_core.runnables import RunnableConfig
 
+from app.agents import plan_status
 from app.agents.context import bind_plan, current_ids, current_plan_ref, current_timezones, run_state
 from app.services.user_db import (
     get_user_profile,
@@ -448,6 +449,20 @@ def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
         return {"saved": False, "message": exc.message}
 
 
+# ── 9b. Where the group decision stands ──────────────────────────────────────
+@tool
+def get_plan_status(config: RunnableConfig = None) -> dict:
+    """Where the current plan's group decision stands, read from the database now: RSVP counts and
+    who hasn't answered, vote counts per option, who hasn't voted, the leading option (several on a
+    tie), open suggestions, any booking, and `blockers` — what still stands between the plan and a
+    booking (no_options, no_time, pending_rsvps, votes_missing, vote_tie, open_suggestions).
+    Call it before nudging people or telling the group how things stand. Report in aggregate
+    ("3 of 5 are in, 1 hasn't voted"); never say which option a particular person voted for.
+    """
+    user_id, chat_id = current_ids(config)
+    return plan_status.status_for(chat_id, user_id, current_plan_ref(config))
+
+
 # ── 10. Change the plan ───────────────────────────────────────────────────────
 def _plan_id_or_none(config, chat_id: str):
     """The plan this run is about (the server-resolved one, else the chat's default), or None."""
@@ -722,6 +737,7 @@ ALL_TOOLS = [
     remember_preference,
     recall_memory,
     set_my_rsvp,
+    get_plan_status,
     suggest_change,
     decide_suggestion,
     set_plan_area,
