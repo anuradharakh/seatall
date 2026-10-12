@@ -90,6 +90,24 @@ def blockers(f: dict) -> list[str]:
     return out
 
 
+def booking_warnings(f: dict, option_id: str) -> list[dict]:
+    """What the organizer should know before booking `option_id` over the group (pure).
+
+    Each warning has a `key` that changes whenever its facts do (who is pending, which option leads), so a
+    confirmation given for one set of warnings never approves a booking under a different set."""
+    out = []
+    pending = f["rsvp"]["pending_names"]
+    if pending:
+        out.append({"code": PENDING_RSVPS, "key": f"{PENDING_RSVPS}:{','.join(sorted(pending))}",
+                    "text": f"{len(pending)} of {f['rsvp']['invited']} haven't answered yet ({', '.join(pending)})."})
+    leading = f["votes"]["leading"]
+    if leading and option_id not in {o["option_id"] for o in leading}:
+        names = " and ".join(o["name"] or "another option" for o in leading)
+        out.append({"code": "not_leading", "key": f"not_leading:{','.join(sorted(o['option_id'] for o in leading))}",
+                    "text": f"This isn't the group's top pick: most votes went to {names}."})
+    return out
+
+
 def status_for(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
     """The plan status for someone in the plan (the tool's answer); refuses anyone outside it."""
     with session_scope() as s:

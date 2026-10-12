@@ -371,7 +371,10 @@ def book_reservation(
     message; do not ask again or call again in the same turn. Then call again with exactly the same
     details. The server checks the person's actual words and that the details match, so the
     `confirmed` and `accept_cancellation_policy` flags do not decide anything: a changed detail,
-    an unclear reply or an old proposal simply starts over with a new summary. When it refuses it
+    an unclear reply or an old proposal simply starts over with a new summary. The summary may end with
+    "Heads up: ..." (people who haven't answered, or votes that went to another option): always pass it on
+    word for word, because the organizer decides knowing that; if those facts change before the yes, a new
+    summary comes back instead of a booking. When it refuses it
     says why (and `alternatives` for a full time): fix that and retry. Never say something is
     booked unless it returned booked=true.
     """
