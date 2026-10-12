@@ -119,3 +119,24 @@ def test_the_thinking_step_names_who_was_invited():
     assert _step_for_tool("resolve_participants", {"resolved": True, "invited": ["Anu"], "member_count": 2}) == "Invited Anu"
     assert _step_for_tool("resolve_participants", {"resolved": True, "group_name": None, "member_count": 2}) == \
         "Resolved who's coming (2 members)"
+
+
+# ── Regression: "i want to add anu too" (the model passed person_names only) ──
+def test_a_name_given_only_in_person_names_is_found_not_dropped(seeded):
+    """The real call was resolve_participants(person_names=["Anu"]) with no people_text: it used to come back
+    "solo" with Anu silently gone, and the model then invented "Anu (ID: 123) / (ID: 456) / (ID: 789)"."""
+    beste_chat = "chat_add_names_only"
+    rank_venues.func(venues=VENUES, config=_cfg(BESTE, beste_chat))
+    asked = resolve_participants.func(person_names=["Anu"], config=_cfg(BESTE, beste_chat))
+    assert asked["status"] == "needs_confirmation" and asked["invite"]["member_ids"] == [ANU]
+    done = resolve_participants.func(person_names=["Anu"], confirm_invite=True, config=_cfg(BESTE, beste_chat))
+    assert done["status"] == "resolved" and ANU in done["member_ids"]
+
+
+def test_two_friends_with_one_first_name_are_told_apart_by_surname_and_handle_never_ids(seeded):
+    import re
+    out = resolve_participants.func(person_names=["Sam"], config=_cfg(BESTE, "chat_add_two_sams"))
+    assert out["status"] == "needs_clarification"
+    labels = [o["label"] for o in out["clarify"]["options"]]
+    assert sorted(labels) == ["Sam Chen (@samchen)", "Sam Rivera (@sam)"]                # real people, real surnames
+    assert not re.search(r"[0-9a-f]{8}-", out["clarify"]["question"])                    # no ids in what is asked
