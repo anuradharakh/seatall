@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet } from "react-native";
+import { View, Text, TextInput, Pressable, StyleSheet, Image } from "react-native";
 
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { BookOverrides, BookResult, bookPlan, cancelBooking } from "../services/chatApi";
+import { API_BASE_URL } from "../constants/api";
+import { BookOverrides, BookResult, StreetCam, bookPlan, cancelBooking, getStreetCams } from "../services/chatApi";
 
 const LABEL: Record<string, string> = { phone: "Mobile number", party_size: "Party size", date: "Date (YYYY-MM-DD)", time_of_day: "Time (e.g. 6:30pm)" };
 
@@ -93,6 +94,29 @@ export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone
   );
 }
 
+/** Public traffic cameras near the venue: street, weather and foot-traffic context (never the dining room). */
+function StreetCams({ userId, planId }: { userId: string; planId: string }) {
+  const [cams, setCams] = useState<StreetCam[]>([]);
+  useEffect(() => { getStreetCams(userId, planId).then(setCams).catch(() => setCams([])); }, [userId, planId]);
+  if (!cams.length) return null;
+  const dist = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1609).toFixed(1)} mi`);
+  return (
+    <View style={styles.cams}>
+      <Text style={styles.kicker}>AROUND THE RESTAURANT · LIVE</Text>
+      <View style={styles.row}>
+        {cams.map((c) => (
+          <View key={c.image_path} style={styles.cam}>
+            <Image source={{ uri: `${API_BASE_URL}${c.image_path}` }} style={styles.camImg} resizeMode="cover" />
+            <Text style={styles.camLabel} numberOfLines={1}>{c.label}</Text>
+            <Text style={styles.camMeta}>{dist(c.distance_m)} away · {c.age_min} min ago</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={styles.camNote}>Public traffic cameras show the street, not the dining room.</Text>
+    </View>
+  );
+}
+
 /** The booking this plan has, with the organizer's Cancel button (preview the fee, then confirm). */
 export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged }: {
   userId: string; planId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
@@ -120,6 +144,7 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
       <Text style={styles.bannerTitle}>{venueName}</Text>
       <Text style={styles.body}>{when}{code ? ` · ${code}` : ""}</Text>
       {!!error && <Text style={styles.err}>{error}</Text>}
+      <StreetCams userId={userId} planId={planId} />
       {isOrganizer && !asking && (
         <Pressable disabled={busy} onPress={preview} style={styles.ghost}><Text style={styles.ghostText}>Cancel booking</Text></Pressable>
       )}
@@ -150,6 +175,12 @@ const styles = StyleSheet.create({
   goText: { fontFamily: FONT.bold, fontSize: 13, color: "#fff" },
   ghost: { alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border },
   ghostText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.muted },
+  cams: { marginTop: 4, gap: 6 },
+  cam: { width: 150, gap: 2 },
+  camImg: { width: 150, height: 100, borderRadius: 10, backgroundColor: COLORS.border },
+  camLabel: { fontFamily: FONT.semibold, fontSize: 12.5, color: COLORS.text },
+  camMeta: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.muted },
+  camNote: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.faint },
   chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: COLORS.primary },
   chipText: { fontFamily: FONT.semibold, fontSize: 12.5, color: COLORS.primary },
   input: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontFamily: FONT.regular, fontSize: 14, color: COLORS.text },

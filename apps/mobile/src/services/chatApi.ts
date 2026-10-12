@@ -70,3 +70,8 @@ export const getSuggestions = (u: string) =>
   call<{ suggestions: Suggestion[] }>("/api/me/suggestions", u).then((r) => r.suggestions);
 export const resolveSuggestion = (u: string, id: string, accept: boolean) =>
   call<Suggestion>(`/api/me/suggestions/${id}/${accept ? "accept" : "dismiss"}`, u, { method: "POST" });
+
+export type StreetCam = { label: string; distance_m: number; age_min: number; image_path: string };
+// Public traffic cameras near the booked venue (street context only). Empty when none is close.
+export const getStreetCams = (u: string, planId: string) =>
+  call<{ cameras: StreetCam[] }>(`/api/plans/${planId}/street-cams`, u).then((r) => r.cameras);

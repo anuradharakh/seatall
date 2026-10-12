@@ -280,6 +280,8 @@ sequenceDiagram
     Note over UI: the card shows Booked for everyone - Cancel booking previews the fee, then confirms
 ```
 
+After a booking the card also shows **"Around the restaurant"**: up to three public traffic camera snapshots within 3 km of the venue (IDOT Gateway open data, no key; `services/street_cams.py`, `GET /api/plans/{id}/street-cams`). The API fetches the images itself (host allow-list, members only), caches answers for 5 minutes and shows nothing when no fresh camera is close. Cameras show streets, not the dining room, so this is context (traffic, weather, foot traffic), not a measure of how busy the restaurant is.
+
 ---
 
 ## 6. Availability: two different things

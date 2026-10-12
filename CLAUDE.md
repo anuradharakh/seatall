@@ -87,6 +87,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 - **Booking service on Postgres, BK1–BK6** (schema `booking`, role `booking_app`, own Alembic): service key, prod guards, `/health/ready`; SeatAll reconciles with it (`services/booking_sync.py`), so a venue-side cancellation puts the plan back to planning, tells the group, and the agent offers another table (demo trigger `POST /api/demo/plans/{id}/venue-cancel`, needs `SEATALL_DEMO_TOOLS`). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`.
 - The agent reads the group chat it was not mentioned in (up to 15 messages since its last reply, as context) but answers only on `@SeatAll` or when the person it just asked a question replies (`agent_runner.unseen_chat`, `runner._with_background`, `answers_agent_question`; agent replies keep `reply_to_id`).
 - Web: Home shows real plans (`GET /api/me/plans`); the bell shows real notifications (`GET /api/me/notifications`, polled every 8 s); the agent's Markdown renders properly; landing screen lists Anu second and labels a never-filled-in person "Guest".
+- After a booking the card shows live public traffic cameras near the venue (`services/street_cams.py`, `GET /api/plans/{id}/street-cams`; street context only, never the dining room).
 - S10: pre-run done by Claude (`docs/QA_TEST_PLAN.md` §7); **the team's own two-browser run is still open**.
 
 **Not done / waiting:**
