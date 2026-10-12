@@ -282,6 +282,8 @@ sequenceDiagram
 
 After a booking the card also shows **"Around the restaurant"**: up to three public traffic camera snapshots within 3 km of the venue (IDOT Gateway open data, no key; `services/street_cams.py`, `GET /api/plans/{id}/street-cams`). The API fetches the images itself (host allow-list, members only), caches answers for 5 minutes and shows nothing when no fresh camera is close. Cameras show streets, not the dining room, so this is context (traffic, weather, foot traffic), not a measure of how busy the restaurant is.
 
+Tapping a venue card's photo, or **Photos & live cameras** on the booked card, opens a popup with two tabs: **Photos** (up to four Google Places photos with the photographer's credit, `services/place_photos.py`) and **Live now** (the cameras above). `GET /api/plans/{id}/options/{option_id}/gallery` lists both and the API serves every image itself, so neither the Places key nor the camera host reaches the browser. Photo references are cached for a day, images for an hour; a place without photos or cameras just shows an empty tab.
+
 ---
 
 ## 6. Availability: two different things

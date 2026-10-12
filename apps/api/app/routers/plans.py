@@ -216,6 +216,59 @@ def get_street_cam_image(plan_id: str, user_id: str, u: str):
     return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "max-age=60"})
 
 
+def _option_in_plan(plan_id: str, user_id: str, option_id: str):
+    """(name, address, snapshot) of one of the plan's options, for a participant (404 / 403 otherwise)."""
+    from sqlalchemy import select
+    from app.db.models import Plan, PlanOption, PlanParticipant
+    from app.db.session import session_scope
+    from app.persistence.messages import _uuid
+
+    pid, uid, oid = _uuid(plan_id), _uuid(user_id), _uuid(option_id)
+    with session_scope() as s:
+        if not pid or not s.get(Plan, pid):
+            raise HTTPException(status_code=404, detail="Plan not found")
+        if not (uid and s.scalar(select(PlanParticipant.id).where(PlanParticipant.plan_id == pid, PlanParticipant.user_id == uid))):
+            raise HTTPException(status_code=403, detail="Not in this plan")
+        option = s.scalar(select(PlanOption).where(PlanOption.plan_id == pid, PlanOption.id == oid)) if oid else None
+        if option is None:
+            raise HTTPException(status_code=404, detail="Option not found")
+        return option.name, option.area, dict(option.snapshot or {}), option.external_id
+
+
+@router.get("/{plan_id}/options/{option_id}/gallery")
+def get_option_gallery(plan_id: str, option_id: str, user_id: str):
+    """Google photos and live street cameras for one option, for the place popup."""
+    from urllib.parse import quote
+    from app.services import place_photos, street_cams
+
+    name, address, snap, external_id = _option_in_plan(plan_id, user_id, option_id)
+    photos = place_photos.photo_refs(snap.get("place_id") or external_id)
+    cams = street_cams.cameras_near(snap.get("lat"), snap.get("lng"))
+    return {
+        "name": name, "address": address, "maps_url": snap.get("maps_url"),
+        "photos": [{"credit": p["credit"],
+                    "image_path": f"/api/plans/{plan_id}/options/{option_id}/photo?user_id={user_id}&i={i}"}
+                   for i, p in enumerate(photos)],
+        "cameras": [{"label": c["label"], "distance_m": c["distance_m"], "age_min": c["age_min"],
+                     "image_path": f"/api/plans/{plan_id}/street-cams/image?user_id={user_id}&u={quote(c['snapshot'], safe='')}"}
+                    for c in cams],
+    }
+
+
+@router.get("/{plan_id}/options/{option_id}/photo")
+def get_option_photo(plan_id: str, option_id: str, user_id: str, i: int = 0):
+    """One Google photo of an option (by position), fetched by the API."""
+    from fastapi.responses import Response
+    from app.services import place_photos
+
+    _, _, snap, external_id = _option_in_plan(plan_id, user_id, option_id)
+    refs = place_photos.photo_refs(snap.get("place_id") or external_id)
+    data = place_photos.photo_bytes(refs[i]["name"]) if 0 <= i < len(refs) else None
+    if data is None:
+        raise HTTPException(status_code=404, detail="Photo not available")
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+
 @router.put("/{plan_id}/availability")
 def put_availability(plan_id: str, body: AvailabilityBody, user_id: str):
     """Replace the caller's free times for this plan (for people without a calendar, and guests)."""

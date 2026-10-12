@@ -4,6 +4,7 @@ import { View, Text, TextInput, Pressable, StyleSheet, Image } from "react-nativ
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
 import { API_BASE_URL } from "../constants/api";
+import { PlaceGalleryModal } from "./PlaceGallery";
 import { BookOverrides, BookResult, StreetCam, bookPlan, cancelBooking, getStreetCams } from "../services/chatApi";
 
 const LABEL: Record<string, string> = { phone: "Mobile number", party_size: "Party size", date: "Date (YYYY-MM-DD)", time_of_day: "Time (e.g. 6:30pm)" };
@@ -118,12 +119,13 @@ function StreetCams({ userId, planId }: { userId: string; planId: string }) {
 }
 
 /** The booking this plan has, with the organizer's Cancel button (preview the fee, then confirm). */
-export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged }: {
-  userId: string; planId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
+export function BookingBanner({ userId, planId, optionId, venueName, when, code, isOrganizer, onChanged }: {
+  userId: string; planId: string; optionId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
 }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gallery, setGallery] = useState(false);
 
   const preview = async () => {
     setBusy(true); setError(null);
@@ -145,6 +147,8 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
       <Text style={styles.body}>{when}{code ? ` · ${code}` : ""}</Text>
       {!!error && <Text style={styles.err}>{error}</Text>}
       <StreetCams userId={userId} planId={planId} />
+      <Pressable onPress={() => setGallery(true)} style={styles.ghost}><Text style={styles.ghostText}>Photos & live cameras</Text></Pressable>
+      {gallery && <PlaceGalleryModal userId={userId} planId={planId} optionId={optionId} name={venueName} onClose={() => setGallery(false)} />}
       {isOrganizer && !asking && (
         <Pressable disabled={busy} onPress={preview} style={styles.ghost}><Text style={styles.ghostText}>Cancel booking</Text></Pressable>
       )}

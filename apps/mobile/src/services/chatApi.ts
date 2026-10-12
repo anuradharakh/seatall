@@ -75,3 +75,9 @@ export type StreetCam = { label: string; distance_m: number; age_min: number; im
 // Public traffic cameras near the booked venue (street context only). Empty when none is close.
 export const getStreetCams = (u: string, planId: string) =>
   call<{ cameras: StreetCam[] }>(`/api/plans/${planId}/street-cams`, u).then((r) => r.cameras);
+
+export type GalleryItem = { image_path: string; credit?: string; label?: string; distance_m?: number; age_min?: number };
+export type PlaceGallery = { name: string; address: string | null; maps_url: string | null; photos: GalleryItem[]; cameras: GalleryItem[] };
+// Google photos and live street cameras for one option (the place popup).
+export const getGallery = (u: string, planId: string, optionId: string) =>
+  call<PlaceGallery>(`/api/plans/${planId}/options/${optionId}/gallery`, u);

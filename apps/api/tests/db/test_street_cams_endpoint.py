@@ -55,3 +55,21 @@ def test_image_goes_through_the_api_and_refuses_other_urls(client, booked, monke
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content.startswith(b"\xff\xd8")
     assert client.get(f"/api/plans/{booked}/street-cams/image", params={"user_id": BESTE, "u": "https://evil.example.com/a.jpg"}).status_code == 404
     assert client.get(f"/api/plans/{booked}/street-cams/image", params={"user_id": "00000000-0000-0000-0000-000000000001", "u": CAM["snapshot"]}).status_code == 403
+
+
+def test_gallery_has_photos_and_cameras_for_any_option(client, booked, monkeypatch):
+    from app.services import place_photos
+    monkeypatch.setattr(street_cams, "cameras_near", lambda lat, lng: [CAM])
+    monkeypatch.setattr(place_photos, "photo_refs", lambda pid: [{"name": "places/x/photos/y", "credit": "Sam P"}])
+    monkeypatch.setattr(place_photos, "photo_bytes", lambda name: b"\xff\xd8jpeg" if name == "places/x/photos/y" else None)
+    view = client.get(f"/api/plans/{booked}", params={"user_id": BESTE}).json()
+    option = view["options"][0]["id"]
+    g = client.get(f"/api/plans/{booked}/options/{option}/gallery", params={"user_id": BESTE}).json()
+    assert g["name"] == "Cams Cafe" and g["photos"][0]["credit"] == "Sam P" and g["cameras"][0]["label"] == "Wacker Dr."
+    photo = client.get(f"/api/plans/{booked}/options/{option}/photo", params={"user_id": BESTE, "i": 0})
+    assert photo.status_code == 200 and photo.content.startswith(b"\xff\xd8")
+    assert client.get(f"/api/plans/{booked}/options/{option}/photo", params={"user_id": BESTE, "i": 5}).status_code == 404
+    stranger = "00000000-0000-0000-0000-000000000001"
+    assert client.get(f"/api/plans/{booked}/options/{option}/gallery", params={"user_id": stranger}).status_code == 403
+    other = "00000000-0000-0000-0000-000000000000"
+    assert client.get(f"/api/plans/{booked}/options/{other}/gallery", params={"user_id": BESTE}).status_code == 404

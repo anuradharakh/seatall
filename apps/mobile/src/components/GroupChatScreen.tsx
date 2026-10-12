@@ -9,6 +9,7 @@ import { ConvMessage, MyGroup, OptionVenue, PlanView, User, VoteSummary } from "
 import Chip from "./Chip";
 import RichText from "./RichText";
 import { BookPanel, BookingBanner } from "./BookPanel";
+import { PlaceGalleryModal } from "./PlaceGallery";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { ArrowRightIcon, ChevronLeftIcon, PinIcon, SparkleIcon, StarIcon, CheckIcon } from "./Icons";
 
@@ -194,6 +195,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
+  const [viewing, setViewing] = useState<{ optionId: string; name: string } | null>(null);
   const planId = card.plan_id;
   const refresh = useCallback(() => { if (planId) getPlan(me.user_id, planId).then(setPlan).catch(() => {}); }, [planId, me.user_id]);
 
@@ -223,8 +225,11 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   return (
     <View>
     {!!active && !!planId && (
-      <BookingBanner userId={me.user_id} planId={planId} venueName={activeName} when={activeWhen}
+      <BookingBanner userId={me.user_id} planId={planId} optionId={active.option_id} venueName={activeName} when={activeWhen}
         code={active.confirmation_number} isOrganizer={plan?.organizer_id === me.user_id} onChanged={refresh} />
+    )}
+    {!!viewing && !!planId && (
+      <PlaceGalleryModal userId={me.user_id} planId={planId} optionId={viewing.optionId} name={viewing.name} onClose={() => setViewing(null)} />
     )}
     {!!booking && !!planId && (
       <BookPanel key={booking.optionId} userId={me.user_id} planId={planId} optionId={booking.optionId} venueName={booking.name}
@@ -237,7 +242,9 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         const canBook = !!v.option_id && !!plan?.book_option_ids.includes(v.option_id);
         return (
           <View key={v.option_id || v.place_id || i} style={[styles.card, leading && styles.cardLeading]}>
-            <PhotoPlaceholder label="venue" tone={TONES[i % TONES.length]} radius={0} style={styles.cardPhoto} />
+            <Pressable disabled={!planId || !v.option_id} onPress={() => setViewing({ optionId: v.option_id!, name: v.name })}>
+              <PhotoPlaceholder label={planId && v.option_id ? "photos & live" : "venue"} tone={TONES[i % TONES.length]} radius={0} style={styles.cardPhoto} />
+            </Pressable>
             <View style={styles.cardBody}>
               <View style={styles.row}>
                 <Chip variant={i === 0 ? "clay" : "solid"} size="sm">
