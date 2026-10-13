@@ -77,7 +77,8 @@ def _step_for_tool(name: str, result: dict) -> str | None:
     """Human-readable step from a tool result (mirrors the old per-node steps)."""
     if name == "resolve_participants":
         if result.get("invited"):
-            return f"Invited {' and '.join(result['invited'])}"
+            return f"Invited {' and '.join(result['invited'])}" + (
+                " and re-ranked the places for everyone" if result.get("options_reranked_for_everyone") else "")
         if result.get("resolved"):
             who = result.get("group_name") or "who's coming"
             return f"Resolved {who} ({result.get('member_count')} members)"
@@ -113,6 +114,8 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         return f"Recorded the vote for {result.get('voted_for') or 'that option'}"
     if name == "set_plan_budget" and result.get("done"):
         return f"Set the budget to {'$' * result['budget_tier']}"
+    if name == "recommend_place" and result.get("done"):
+        return f"Marked {result['recommended']} as a recommendation"
     if name == "cancel_booking":
         return "Cancelled the booking" if result.get("cancelled") else "Checking the cancellation policy"
     return None

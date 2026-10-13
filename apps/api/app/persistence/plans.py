@@ -129,6 +129,9 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
         o.external_id: o
         for o in session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id, PlanOption.source == "google_places"))
     }
+    # A place someone recommended stays on top whatever the scores say (see recommend_option).
+    pinned = {ext for ext, o in existing.items() if (o.snapshot or {}).get("recommended_by")}
+    ranked = sorted(ranked, key=lambda v: v.get("place_id") not in pinned)
     out, rank, seen = [], 0, set()
     for venue in ranked:
         ext = venue.get("place_id")
@@ -144,7 +147,9 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
         opt.rank = rank
         opt.match_score = Decimal(str(min(100, max(0, venue.get("group_match_score") or 0))))
         opt.match_reasons = list(venue.get("match_reasons") or [])
-        opt.snapshot = {k: v for k, v in venue.items() if k not in ("group_match_score", "match_reasons", "option_id")}
+        keep = {"recommended_by": opt.snapshot["recommended_by"]} if (opt.snapshot or {}).get("recommended_by") else {}
+        opt.snapshot = {**{k: v for k, v in venue.items()
+                           if k not in ("group_match_score", "match_reasons", "option_id", "recommended_by")}, **keep}
         session.add(opt)
         session.flush()
         out.append({**venue, "option_id": str(opt.id)})
@@ -152,8 +157,40 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
         if ext not in seen:
             rank += 1
             opt.rank = rank
+    if pinned:                                          # recommended places first, even if this search didn't return them
+        session.flush()
+        every = sorted(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id)),
+                       key=lambda o: (o.external_id not in pinned, o.rank))
+        for i, o in enumerate(every, start=1):
+            o.rank = i
     plan.version += 1                                   # the options people are looking at changed
     return out
+
+
+def recommend_option(plan_id: str, user_id: str, option_id: str) -> dict:
+    """Mark a plan option as recommended by this person (they want to share it, whatever the scores say).
+
+    Kept in the option's snapshot (`recommended_by`: names), so re-ranking never drops it and it stays on top."""
+    pid, uid, oid = _uuid(plan_id), _uuid(user_id), _uuid(option_id)
+    with session_scope() as s:
+        opt = s.get(PlanOption, oid) if oid else None
+        member = s.scalar(select(PlanParticipant.id).where(PlanParticipant.plan_id == pid, PlanParticipant.user_id == uid)) \
+            if pid and uid else None
+        if opt is None or opt.plan_id != pid or member is None:
+            return {"done": False, "message": "That option isn't part of a plan you're in."}
+        name = s.get(User, uid).display_name
+        by = list((opt.snapshot or {}).get("recommended_by") or [])
+        if name not in by:
+            by.append(name)
+        opt.snapshot = {**(opt.snapshot or {}), "recommended_by": by}
+        others = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == pid, PlanOption.id != opt.id)
+                                .order_by(PlanOption.rank)))
+        opt.rank = 1                                    # on top, the rest keep their order after it
+        for i, o in enumerate(others, start=2):
+            o.rank = i
+        plan = s.get(Plan, pid)
+        plan.version += 1
+        return {"done": True, "recommended": opt.name, "recommended_by": by}
 
 
 def default_to_chat_group(session, plan: Plan, thread_id: str) -> None:

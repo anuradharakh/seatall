@@ -89,6 +89,7 @@ def resolve_participants(
     food_outing: bool = True,
     replace_people: bool = False,
     confirm_invite: bool = False,
+    options_after_invite: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
     """Resolve WHO is joining (by id) and combine everyone's preferences.
@@ -108,6 +109,9 @@ def resolve_participants(
       - confirm_invite: in a private chat, adding someone to an existing plan first returns
         status "needs_confirmation" with a question. Ask it, and call again with confirm_invite=True
         only after the person said yes in their own reply.
+      - options_after_invite: when that question also asks about the places already found, pass "keep"
+        (share the organizer's picks as they are) or "refresh" (re-rank them for everyone now in the plan),
+        as the person answered. Leave it out if they didn't say: the picks are kept.
 
     May return status "needs_clarification" (which group? which Sam?) — ask exactly
     that and call again. Otherwise returns members, pending invitees, combined
@@ -182,13 +186,20 @@ def resolve_participants(
     shared = ((config or {}).get("configurable") or {}).get("shared") or resolution.group_for_chat(chat_id) is not None
     if already and newcomers and not shared and not confirm_invite:
         names = " and ".join(resolution._person(i)["name"] for i in newcomers)
+        picks = _saved_option_names(chat_id, current_plan_ref(config))
+        question = f"Should I invite {names} to this plan? You'll all get a shared chat for it, to talk it over."
+        if picks:
+            question += (f" And should I keep your picks so far ({', '.join(picks)}) to share with {names}, "
+                         "or look for places that suit you all?")
         return {
             "resolved": False,
             "status": "needs_confirmation",
             "invite": {"names": names, "member_ids": newcomers},
-            "question": f"Should I invite {names} to this plan? You'll all get a shared chat for it, to talk it over.",
+            "question": question,
             "note": "Ask the person exactly this. Nothing changed yet. Only after they say yes in their own reply, "
-                    "call resolve_participants again with the same names and confirm_invite=True.",
+                    "call resolve_participants again with the same names and confirm_invite=True"
+                    + (', and options_after_invite="keep" or "refresh" as they answered (keep if they did not say).'
+                       if picks else "."),
         }
 
     # People described only in chat (no id) — fold in unless they're already known.
@@ -209,8 +220,10 @@ def resolve_participants(
     recorded = plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
                                               current_plan_ref(config), bind)
     invited = recorded.get("invited") or []
+    reranked = _rerank_saved_options(config, chat_id, user_id, plan) if invited and options_after_invite == "refresh" else None
     return {
         "invited": invited,                    # just added and told (bell alert + a line in the plan chat)
+        **({"options_reranked_for_everyone": reranked} if reranked else {}),
         **({"plan_chat": "Tell the person, in a few words, that " + " and ".join(invited) + " got an invite, that your "
                          "reply is also posted in the plan chat you now share, and that they can carry on there.",
             "plan_chat_id": recorded["plan_chat_id"]} if invited and recorded.get("plan_chat_id") else {}),
@@ -225,6 +238,39 @@ def resolve_participants(
         "unknown_participants": unknown,       # not on SeatAll / not this user's contacts
         **plan,
     }
+
+
+def _saved_option_names(chat_id: str, plan_ref: Optional[str], limit: int = 5) -> list[str]:
+    """The names of the plan's top saved options (what the organizer has seen so far)."""
+    from app.db.models import PlanOption
+    with session_scope() as s:
+        plan = plan_store.current_plan(s, chat_id, plan_ref)
+        if plan is None:
+            return []
+        return list(s.scalars(select(PlanOption.name).where(PlanOption.plan_id == plan.id)
+                              .order_by(PlanOption.rank).limit(limit)))
+
+
+def _rerank_saved_options(config, chat_id: str, user_id: str, profile: dict) -> list[str]:
+    """Re-score the plan's saved options with everyone's combined preferences (after someone joined and the
+    organizer chose "suit us all"). Recommended places stay on top. Returns the new order (names)."""
+    from app.db.models import PlanOption
+    with session_scope() as s:
+        plan = plan_store.current_plan(s, chat_id, current_plan_ref(config))
+        if plan is None:
+            return []
+        venues = [{**(o.snapshot or {}), "place_id": o.external_id, "name": o.name}
+                  for o in s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id))]
+    if not venues:
+        return []
+    budget = (profile.get("budget") or {}).get("tier")
+    wanted = {"cuisines": [str(c).lower() for c in profile.get("cuisines_ranked") or []],
+              "dietary": [str(d).lower() for d in profile.get("dietary_must_accommodate") or []],
+              "avoid": [str(a).lower() for a in profile.get("cuisines_avoid") or []],
+              "budget_target": {1: 15, 2: 35, 3: 60, 4: 100}.get(budget)}
+    ranked = plan_store.record_options(chat_id, user_id, score_and_rank(venues, wanted), current_plan_ref(config),
+                                       lambda pid: bind_plan(config, pid))
+    return _saved_option_names(chat_id, current_plan_ref(config), limit=len(ranked)) or [v["name"] for v in ranked]
 
 
 # ── 2. Check calendars ───────────────────────────────────────────────────────
@@ -596,6 +642,20 @@ def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
     return {"voted": True, "voted_for": name, **card}
 
 
+# ── 9d. Recommend a place ─────────────────────────────────────────────────────
+@tool
+def recommend_place(option_id: str, config: RunnableConfig = None) -> dict:
+    """Mark one of the plan's options as the SPEAKER's recommendation ("I want to recommend Bar La Rue to Anu",
+    "let's keep Gemini, I love it"). `option_id` from the plan block. It stays on top when options are ranked
+    again and the group sees "Beste recommends: …". It is not a vote: votes are still each person's own.
+    """
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    return plan_store.recommend_option(plan_id, user_id, option_id)
+
+
 # ── 10. Change the plan ───────────────────────────────────────────────────────
 def _plan_id_or_none(config, chat_id: str):
     """The plan this run is about (the server-resolved one, else the chat's default), or None."""
@@ -888,6 +948,7 @@ ALL_TOOLS = [
     set_my_rsvp,
     get_plan_status,
     cast_my_vote,
+    recommend_place,
     suggest_change,
     decide_suggestion,
     set_plan_area,

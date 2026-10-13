@@ -37,6 +37,11 @@ def handoff_summary(plan_id: str) -> str | None:
         f = plan_status.facts(s, plan)
         host = s.get(User, plan.organizer_id).display_name
         what, area, budget, vibes = _what(plan), plan.area_preference, plan.budget_tier, list(plan.vibes or [])
+        from sqlalchemy import select
+        from app.db.models import PlanOption
+        recommended = [(o.name, o.snapshot["recommended_by"]) for o in s.scalars(
+            select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
+            if (o.snapshot or {}).get("recommended_by")]
 
     lines = [f"{host} started this plan. Here's where it stands (just the plan details):", ""]
     if what:
@@ -54,6 +59,8 @@ def handoff_summary(plan_id: str) -> str | None:
     options = [o["name"] for o in f["votes"]["options"]]
     if options:
         lines.append(f"• Options: {', '.join(options[:5])}{' and more' if len(options) > 5 else ''} (vote below)")
+    for name, by in recommended:
+        lines.append(f"• {' and '.join(by)} recommends: {name}")
     open_items = [STILL_OPEN[b] for b in plan_status.blockers(f) if b in STILL_OPEN]
     if open_items:
         lines += ["", "Still to decide: " + ", ".join(open_items) + "."]
