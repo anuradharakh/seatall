@@ -106,6 +106,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
 | **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | Done (PR #9, merged) |
+| **S23** | Speak gate | S21, S22 | In group and plan chats SeatAll answers requests meant for it without the tag, and stays quiet for chat between friends | S23a done (branch `fix/shared-chat-summary-privacy`) |
 | **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–d done (PR #10, merged); S22e–f on branch `fix/resolve-person-names` |
 
 ---
@@ -324,6 +325,12 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Migrations run as a Cloud Run job before each deploy, after an automatic backup
 - [ ] Intent-parser eval (fixed date, ~40 cases) on demand / nightly
 - [ ] LangSmith tracing with `plan_id`, `conversation_id`; structured JSON logs; Cloud Monitoring alerts on 5xx and DB connection errors
+
+### S23 — Speak gate
+
+In a shared plan chat, people asked SeatAll things without tagging it ("recommend us something", "what do we have as an option") and got no answer.
+
+- [x] **S23a** Live Jev gate (`app/chat/gate.py`) for group and plan chats only: fixed rules first (tag and answer window as before; pure chatter never asks Jev), then one Jev yes/no question with the message, recent chat (names) and SeatAll's last message; reply at probability ≥ 0.6 (`SEATALL_GATE_THRESHOLD`); Jev down or no key = tag-only; runs in the background; every decision logged (`gate`). Live check on the reported chat plus fresh messages (14): friends ≤ 0.37, requests ≥ 0.70. Tests never call Jev (`SEATALL_GATE=off` in `tests/conftest.py`)
 
 ### S22 — Conversation constraints and invites
 

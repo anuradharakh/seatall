@@ -57,16 +57,20 @@ class JevClassifier:
         key = os.getenv("JEV_API")
         if not key:
             raise NotImplementedError("Jev needs JEV_API")
-        from typesafe_sdk import Noul, TypeSafeClient
+        from typesafe_sdk import TypeSafeClient
         self.model = os.getenv("SEATALL_JEV_MODEL", "jev-1.13.0")
         self._client = TypeSafeClient(api_key=key, model=self.model, timeout=5.0)
-        self._questions = {"answers": Noul(instructions=JEV_QUESTION)}
+
+    def noul(self, state: dict, instructions: str) -> tuple[float, str]:
+        """Ask Jev one yes/no question about `state`: (probability of yes, the model that answered)."""
+        from typesafe_sdk import Noul
+        out = self._client.system_one(state=state, questions={"q": Noul(instructions=instructions)})
+        return out.answers["q"].noul, out.model
 
     def classify(self, question: str, reply: str) -> Verdict:
-        out = self._client.system_one(state={"seatall_said": question, "person_replied": reply}, questions=self._questions)
-        p = out.answers["answers"].noul           # probability that it is a reply
+        p, model = self.noul({"seatall_said": question, "person_replied": reply}, JEV_QUESTION)   # p: it is a reply
         answers = p >= 0.5
-        return Verdict(answers, round(p if answers else 1 - p, 3), out.model)
+        return Verdict(answers, round(p if answers else 1 - p, 3), model)
 
 
 BACKENDS = {"regex": RegexClassifier, "jev": JevClassifier}
