@@ -106,6 +106,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
 | **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | Done (PR #9, merged) |
+| **S23** | Speak gate | S21, S22 | In group and plan chats SeatAll answers requests meant for it without the tag, and stays quiet for chat between friends | S23a done (branch `fix/shared-chat-summary-privacy`) |
 | **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–d done (PR #10, merged); S22e–f on branch `fix/resolve-person-names` |
 
 ---
@@ -325,6 +326,12 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Intent-parser eval (fixed date, ~40 cases) on demand / nightly
 - [ ] LangSmith tracing with `plan_id`, `conversation_id`; structured JSON logs; Cloud Monitoring alerts on 5xx and DB connection errors
 
+### S23 — Speak gate
+
+In a shared plan chat, people asked SeatAll things without tagging it ("recommend us something", "what do we have as an option") and got no answer.
+
+- [x] **S23a** Live Jev gate (`app/chat/gate.py`) for group and plan chats only: fixed rules first (tag and answer window as before; pure chatter never asks Jev), then one Jev yes/no question with the message, recent chat (names) and SeatAll's last message; reply at probability ≥ 0.6 (`SEATALL_GATE_THRESHOLD`); Jev down or no key = tag-only; runs in the background; every decision logged (`gate`). Live check on the reported chat plus fresh messages (14): friends ≤ 0.37, requests ≥ 0.70. Tests never call Jev (`SEATALL_GATE=off` in `tests/conftest.py`)
+
 ### S22 — Conversation constraints and invites
 
 A test chat showed two gaps: "cheaper" was forgotten once Anu was added (it lived only in the transcript, and re-resolving people recomputed the budget from profiles), and "add Anu" silently added her to the plan when the person meant to bring her into a chat.
@@ -335,6 +342,7 @@ A test chat showed two gaps: "cheaper" was forgotten once Anu was added (it live
 - [x] **S22d** Web: `/api/me/plans` returns `plan_chat_id`; a plan without a group opens its shared plan chat from Home (`GroupChatScreen`), and so does an alert about it (e.g. the invite)
 - [x] **S22e** Fix: names passed only as `person_names` (no `people_text`) are now matched instead of silently dropped (the agent then invented "Anu (ID: 123)…"); prompt: never invent people, options or ids, never show ids, offer only the tool's own options (full name + @handle)
 - [x] **S22f** An invite from a private chat carries the conversation over: the turn's reply and venue cards are also posted in the shared plan chat ("Here's where the plan stands so far"), and the private chat shows "Continue in the shared chat with Anu" (`shared_chat` in the `/chat/stream` result). The agent's memory is the plan's in both chats
+- [x] **S22g** Privacy fix for S22f: the shared chat no longer gets a copy of the agent's private reply (which could echo anything personal the organizer said). It opens with a summary built only from the plan's data (`app/agents/plan_summary.py`: what, when, where, budget, vibe, who, options, what's still open) and the options card
 
 ### S21 — Group facilitation
 

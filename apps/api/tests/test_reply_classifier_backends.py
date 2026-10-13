@@ -41,7 +41,7 @@ def test_jev_turns_its_probability_into_a_verdict(monkeypatch):
     def fake_system_one(state, questions):
         sent.append(state)
         p = 0.98 if state["person_replied"] == "8 works" else 0.03
-        return SimpleNamespace(model="jev-1.13.0", answers={"answers": SimpleNamespace(noul=p)})
+        return SimpleNamespace(model="jev-1.13.0", answers={"q": SimpleNamespace(noul=p)})
     monkeypatch.setattr(jev._client, "system_one", fake_system_one)
 
     yes = jev.classify("Which time, 6:30 or 8?", "8 works")

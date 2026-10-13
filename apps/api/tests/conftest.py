@@ -10,6 +10,14 @@ def fixed_oauth_state_secret(monkeypatch):
     yield
     oauth_state._secret.cache_clear()
 
+@pytest.fixture(autouse=True)
+def no_live_speak_gate(monkeypatch):
+    """The speak gate calls Jev (a hosted model) when a key is in .env: tests never do. Gate tests pass a fake."""
+    from app.chat import gate
+    monkeypatch.setenv("SEATALL_GATE", "off")
+    monkeypatch.setattr(gate, "_backend", None)
+
+
 from app.data import directory
 from tests.fixtures.mock_users import GUESTS, USERS
 from tests.fixtures.mock_groups import GROUPS

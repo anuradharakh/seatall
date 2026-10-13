@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.chat import agent_runner, reply_classifier, service
+from app.chat import agent_runner, gate, reply_classifier, service
 from app.chat.service import ChatError
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
@@ -31,6 +31,10 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
                and agent_runner.answers_agent_question(conversation_id, user_id, message["id"], message["text"]))
     if created and (agent_runner.should_run(kind, message["mentions_agent"]) or answers):
         background.add_task(agent_runner.run_for_message, conversation_id, user_id, message["text"], body.user_timezone,
+                            message["id"])
+    elif created and kind in ("group", "plan"):
+        # Not tagged and not an answer: Jev decides, live, whether it was meant for SeatAll (app/chat/gate.py).
+        background.add_task(gate.gate_then_run, conversation_id, user_id, message["text"], body.user_timezone,
                             message["id"])
     if created and kind != "assistant" and not message["mentions_agent"] and reply_classifier.shadow_backend():
         # Shadow mode only: logs a second opinion next to `answers`, never changes it (S21f).

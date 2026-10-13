@@ -234,7 +234,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     if reply and persist:
         save_message(group_id, user_id, reply, sender_type="agent", plan_id=run.get("plan_id"))
     if shared_chat and not shared:
-        _post_to_shared_chat(shared_chat, user_id, reply, places, run.get("plan_id"))
+        _post_to_shared_chat(shared_chat, user_id, run.get("plan_id"))
 
     yield "result", {
         "type": "result",
@@ -245,13 +245,20 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     }
 
 
-def _post_to_shared_chat(shared_chat: dict, user_id: str, reply: str, places: list, plan_id: str | None) -> None:
-    """Someone was just invited from a private chat: put where the plan stands into the shared plan chat, so the
-    people invited see it and the conversation can carry on there (the agent's memory is the plan's either way)."""
-    from app.chat.agent_runner import _options_card
-    text = "Here's where the plan stands so far:\n\n" + reply
+def _post_to_shared_chat(shared_chat: dict, user_id: str, plan_id: str | None) -> None:
+    """Someone was just invited from a private chat: open the shared plan chat with where the plan stands, so the
+    people invited can catch up and the conversation can carry on there (the agent's memory is the plan's either way).
+
+    Built from the plan's data only (plan_summary), never from the private conversation or the agent's reply to it:
+    what the organizer said in private stays private."""
+    from app.agents.plan_summary import handoff_summary
+    from app.chat.agent_runner import plan_options_card
+    text = handoff_summary(plan_id) if plan_id else None
+    if not text:
+        return
+    card = plan_options_card(plan_id)
     save_message(shared_chat["conversation_id"], user_id, text, sender_type="agent", plan_id=plan_id,
-                 card=_options_card(places, plan_id), card_type="options" if places else None)
+                 card=card, card_type="options" if card else None)
 
 
 def run_agent(user_id: str, group_id: str, message: str, user_timezone: str = None) -> dict:
