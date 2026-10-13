@@ -8,6 +8,7 @@ import { subscribe } from "../services/liveStream";
 import { ConvMessage, MyGroup, OptionVenue, PlanView, User, VoteSummary } from "../types";
 import Chip from "./Chip";
 import RichText from "./RichText";
+import { priceLabel } from "../constants/price";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { ArrowRightIcon, ChevronLeftIcon, PinIcon, SparkleIcon, StarIcon, CheckIcon } from "./Icons";
@@ -21,9 +22,6 @@ type Props = {
 };
 
 const TONES = ["sage", "rose", "warm", "clay", "dim"] as const;
-const PRICE: Record<string, string> = {
-  PRICE_LEVEL_INEXPENSIVE: "$", PRICE_LEVEL_MODERATE: "$$", PRICE_LEVEL_EXPENSIVE: "$$$", PRICE_LEVEL_VERY_EXPENSIVE: "$$$$",
-};
 
 export default function GroupChatScreen({ user, conversationId, title, group, onBack }: Props) {
   const [messages, setMessages] = useState<ConvMessage[]>([]);
@@ -248,7 +246,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
               <Text style={styles.cardTitle} numberOfLines={1}>{v.name}</Text>
               <View style={styles.row}>
                 {v.rating != null && (<><StarIcon color={COLORS.amber} size={12} /><Text style={styles.meta}> {v.rating} · </Text></>)}
-                <Text style={styles.meta}>{PRICE[v.price_level || ""] || "—"}</Text>
+                <Text style={styles.meta}>{priceLabel(v.price_level, "—")}</Text>
               </View>
               {!!v.address && (
                 <View style={styles.row}><PinIcon color={COLORS.faint} size={11} /><Text style={styles.addr} numberOfLines={1}> {v.address}</Text></View>

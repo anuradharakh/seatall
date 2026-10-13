@@ -19,6 +19,7 @@ import { Message, Place, Reservation, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import RichText from "./RichText";
+import { priceLabel } from "../constants/price";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { SparkleIcon, ArrowRightIcon, StarIcon, PinIcon, CheckIcon } from "./Icons";
 
@@ -378,7 +379,7 @@ function VenueCard({ place, index }: { place: Place; index: number }) {
               <Text style={styles.cardMetaText}> {place.rating} · </Text>
             </>
           )}
-          <Text style={styles.cardMetaText}>{place.price_level || "Price n/a"}</Text>
+          <Text style={styles.cardMetaText}>{priceLabel(place.price_level)}</Text>
         </View>
         {!!place.address && (
           <View style={styles.cardAddr}>
