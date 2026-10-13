@@ -383,7 +383,7 @@ def check_table_availability(
 # ── 6. Book (GUARDED) ────────────────────────────────────────────────────────
 @tool
 def book_reservation(
-    option_id: str,
+    option_id: Optional[str] = None,
     date: Optional[str] = None,
     time_of_day: Optional[str] = None,
     party_size: Optional[int] = None,
@@ -394,7 +394,9 @@ def book_reservation(
 ) -> dict:
     """Book the chosen venue (GUARDED — the server decides, not you).
 
-    `option_id` is the id rank_venues returned for the venue the user picked. It refuses unless:
+    `option_id` is the id rank_venues returned for the venue the user picked. Leave it out for "book it" /
+    "the one we picked": the server books the group's pick (most votes), or says the vote is tied. Date and time
+    default to the plan's own when it has them; if it has none, the answer says what to do next. It refuses unless:
     the caller is the plan's organizer; date, time and party size are known; a mobile `phone` is
     known (ask for it if the tool says it's missing); and the table is really open.
 
@@ -413,9 +415,37 @@ def book_reservation(
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
-    return booking_flow.book(chat_id, user_id, option_id, date, time_of_day, party_size,
-                             confirmed, accept_cancellation_policy, phone, venue_tz, current_plan_ref(config),
-                             gate=lambda plan_pk, summary, params: _propose_or_go(config, plan_pk, user_id, "book", params, summary))
+    if not option_id or not date or not time_of_day:
+        picked = _plan_pick_and_time(chat_id, current_plan_ref(config))
+        if not option_id:                     # "book it": the group's pick, never a guess
+            if picked["pick"]["status"] != "picked":
+                tied = [o["name"] for o in picked["pick"]["leading"]]
+                return {"booked": False, "reason": "needs_option", "options_tied": tied,
+                        "message": ("The vote is tied between " + " and ".join(tied) + ": ask the organizer which one."
+                                    if tied else "Nobody has voted yet: ask which option to book.")}
+            option_id = picked["pick"]["option_id"]
+        date = date or picked["date"]
+        time_of_day = time_of_day or picked["time"]
+    out = booking_flow.book(chat_id, user_id, option_id, date, time_of_day, party_size,
+                            confirmed, accept_cancellation_policy, phone, venue_tz, current_plan_ref(config),
+                            gate=lambda plan_pk, summary, params: _propose_or_go(config, plan_pk, user_id, "book", params, summary))
+    if out.get("reason") == "missing_required_slots" and {"date", "time_of_day"} & set(out.get("missing") or []):
+        out["next"] = ("The plan has no day and time yet. Call check_availability for the people in the plan and propose "
+                       "the common time(s); if nobody's times are known, ask the group which day and time suit them.")
+    return out
+
+
+def _plan_pick_and_time(chat_id: str, plan_ref: Optional[str]) -> dict:
+    """The group's pick (plan_status.group_pick) and the plan's own date / time on the venue's clock, if set."""
+    from zoneinfo import ZoneInfo
+    from app.persistence import votes
+    with session_scope() as s:
+        plan = plan_store.current_plan(s, chat_id, plan_ref)
+        if plan is None:
+            return {"pick": {"status": "none", "leading": []}, "date": None, "time": None}
+        local = plan.start_at.astimezone(ZoneInfo(plan.timezone)) if plan.start_at else None
+        return {"pick": plan_status.group_pick(votes.summary(s, plan)),
+                "date": local.date().isoformat() if local else None, "time": local.strftime("%H:%M") if local else None}
 
 
 # ── 7. Remember a stated preference ──────────────────────────────────────────

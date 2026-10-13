@@ -39,3 +39,27 @@ def test_booked_or_closed_plans_have_nothing_in_the_way():
     assert ps.blockers(_facts(status="booked", **stuck)) == []
     assert ps.blockers(_facts(status="cancelled", **stuck)) == []
     assert ps.blockers(_facts(booking={"status": "held", "venue": "Alpha"}, **stuck)) == []
+
+
+def _tally(votes_by_option, eligible=2):
+    options = [{"option_id": k, "name": k.title(), "votes": v} for k, v in votes_by_option.items()]
+    top = max(votes_by_option.values(), default=0)
+    voted = sum(votes_by_option.values())
+    return {"options": options, "leading_option_ids": [k for k, v in votes_by_option.items() if top and v == top],
+            "voted": voted, "eligible": eligible, "all_voted": voted == eligible}
+
+
+def test_the_group_pick_is_named_so_book_it_is_never_ambiguous():
+    pick = ps.group_pick(_tally({"gemini": 2, "bar": 0}))
+    assert (pick["status"], pick["name"], pick["everyone"]) == ("picked", "Gemini", True)
+    line = ps.pick_line(pick)
+    assert "everyone has voted (2 of 2)" in line and "the group's pick is Gemini" in line and "don't ask which" in line
+
+
+def test_a_tie_or_no_votes_is_said_plainly():
+    tie = ps.group_pick(_tally({"gemini": 1, "bar": 1}))
+    assert tie["status"] == "tie" and "tied between Gemini and Bar" in ps.pick_line(tie)
+    none = ps.group_pick(_tally({"gemini": 0, "bar": 0}))
+    assert none["status"] == "none" and ps.pick_line(none) == "no votes yet"
+    partial = ps.group_pick(_tally({"gemini": 1, "bar": 0}, eligible=3))
+    assert partial["status"] == "picked" and "1 of 3 have voted" in ps.pick_line(partial)

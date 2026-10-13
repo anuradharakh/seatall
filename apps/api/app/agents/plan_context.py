@@ -10,6 +10,7 @@ import logging
 
 from sqlalchemy import select
 
+from app.agents import plan_status
 from app.db.models import Booking, Guest, PlanOption, PlanParticipant, PlanSuggestion, User
 from app.db.session import session_scope
 from app.persistence import plans as plan_store
@@ -51,7 +52,9 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
             speaker = next((p for p in parts if p.user_id == me), None)
             who = ("the organizer" if speaker and speaker.is_organizer else "a participant") if speaker else "NOT in this plan"
 
-            tally = {o["option_id"]: o["votes"] for o in votes.summary(s, plan)["options"]}
+            summary = votes.summary(s, plan)
+            tally = {o["option_id"]: o["votes"] for o in summary["options"]}
+            pick = plan_status.group_pick(summary)
             options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(MAX_OPTIONS)))
             option_lines = "\n".join(
                 f"  {o.rank}. {o.name} — option_id {o.id} — {int(o.match_score)}% match — {tally.get(str(o.id), 0)} vote(s)"
@@ -88,6 +91,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                 f"- Budget: {budget_line}\n"
                 f"- People: {people}\n"
                 f"- Options (use these exact option_ids with the booking tools):\n{option_lines}\n"
+                f"- Votes: {plan_status.pick_line(pick)}\n"
                 f"- Booking: {booking_line}\n"
                 f"- Open suggestions: {'; '.join(open_suggestions) or 'none'}"
                 + other_lines)
