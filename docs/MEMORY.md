@@ -11,7 +11,7 @@
 1. **The database is the truth; agent memory is a view.** RSVPs, suggestions, options, bookings and preferences are rows. The agent reads them; it never "remembers" them from chat.
 2. **Short-term memory is per plan**, never per group or per user. A new plan can't inherit another plan's state.
 3. **Long-term memory is written in the background**, after a plan completes — not mid-conversation. The one exception: a clearly permanent statement about yourself ("I hate sushi") is saved right away (team decision PR-04).
-4. **One person's data is never quoted to the group.** The group sees aggregates ("4/5 free", "one vegetarian").
+4. **One person's data is never quoted to the group.** The group sees aggregates ("4/5 free", "one vegetarian"). A private chat is never summarised into a group: when someone is invited from one, the shared chat opens with a summary built from the plan's data only (`plan_summary.py`), not from the conversation.
 5. **Nothing changes someone's profile because someone else said it.** "Jen hates sushi" applies to this plan only.
 6. **Context is rebuilt every agent run** with a fixed budget, so an old group chat costs the same as a new one.
 7. **Collect data when it's needed.** Phone at the reservation step; timezone from the browser; never ask for what's in `declined_fields`.

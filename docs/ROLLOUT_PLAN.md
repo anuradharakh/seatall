@@ -335,6 +335,7 @@ A test chat showed two gaps: "cheaper" was forgotten once Anu was added (it live
 - [x] **S22d** Web: `/api/me/plans` returns `plan_chat_id`; a plan without a group opens its shared plan chat from Home (`GroupChatScreen`), and so does an alert about it (e.g. the invite)
 - [x] **S22e** Fix: names passed only as `person_names` (no `people_text`) are now matched instead of silently dropped (the agent then invented "Anu (ID: 123)…"); prompt: never invent people, options or ids, never show ids, offer only the tool's own options (full name + @handle)
 - [x] **S22f** An invite from a private chat carries the conversation over: the turn's reply and venue cards are also posted in the shared plan chat ("Here's where the plan stands so far"), and the private chat shows "Continue in the shared chat with Anu" (`shared_chat` in the `/chat/stream` result). The agent's memory is the plan's in both chats
+- [x] **S22g** Privacy fix for S22f: the shared chat no longer gets a copy of the agent's private reply (which could echo anything personal the organizer said). It opens with a summary built only from the plan's data (`app/agents/plan_summary.py`: what, when, where, budget, vibe, who, options, what's still open) and the options card
 
 ### S21 — Group facilitation
 

@@ -68,20 +68,26 @@ def _plan_options_card(plan_id: str | None, reply: str) -> dict | None:
     """The plan's options card (so people can vote) when the reply talks about two or more of its options but
     brought no card of its own: the model sometimes lists the other venues in words, and the vote buttons of
     the earlier card are far up the chat."""
+    if not plan_id or not reply:
+        return None
+    card = plan_options_card(plan_id)
+    mentioned = [v for v in (card or {}).get("venues", []) if v["name"] and v["name"].lower() in reply.lower()]
+    return card if len(mentioned) >= 2 else None
+
+
+def plan_options_card(plan_id: str | None, limit: int = 5) -> dict | None:
+    """The plan's top options as a vote-able options card (None when it has none)."""
     from sqlalchemy import select
     from app.db.models import PlanOption
     pid = _uuid(plan_id) if plan_id else None
-    if pid is None or not reply:
+    if pid is None:
         return None
     with session_scope() as s:
-        options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == pid).order_by(PlanOption.rank).limit(5)))
-        mentioned = [o for o in options if o.name and o.name.lower() in reply.lower()]
-        if len(mentioned) < 2:
-            return None
+        options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == pid).order_by(PlanOption.rank).limit(limit)))
         venues = [{**{k: o.snapshot.get(k) for k in CARD_FIELDS if k in (o.snapshot or {})},
                    "option_id": str(o.id), "name": o.name, "group_match_score": float(o.match_score),
                    "match_reasons": list(o.match_reasons or [])} for o in options]
-    return {"venues": venues, "plan_id": str(pid)}
+    return {"venues": venues, "plan_id": str(pid)} if venues else None
 
 
 ANSWER_WINDOW = timedelta(minutes=10)   # how long a question to someone stays open for their plain-message answer
