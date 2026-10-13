@@ -325,7 +325,7 @@ Availability precedence (FC#14): connected calendar → these slots → `preferr
 | `rank` | smallint | Yes | | ≥ 1 | | |
 | `match_score` | numeric(5,2) | Yes | | 0–100 | Group fit | AG-16 |
 | `match_reasons` | jsonb | Yes | `'[]'` | | "fits vegetarian + budget" | AG-17 |
-| `snapshot` | jsonb | Yes | | | Address, lat/lng, rating, reviews, photos refs, maps URL, reservable, phone; for Luma: start/end, capacity, sold out, approval required, URL | PLC-02…15, LUM-03…10 |
+| `snapshot` | jsonb | Yes | | | Address, lat/lng, rating, reviews, photos refs, maps URL, reservable, phone; for Luma: start/end, capacity, sold out, approval required, URL. `recommended_by` (names): someone recommended this option to the group (`recommend_place`); kept through re-ranking, which keeps it on top | PLC-02…15, LUM-03…10 |
 | `snapshot_at` | timestamptz | Yes | `now()` | | Refresh before booking; never show a stale slot | |
 | `rejected_reason` | text | No | | IN (`too_far`, `too_pricey`, `cuisine`, `vibe`, `dietary`, `been_there`, `other`) | Rejected suggestion + reason — learning signal | SYS-09 |
 

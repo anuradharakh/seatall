@@ -42,6 +42,7 @@ With the model choosing the order of steps, the rules that matter are enforced i
 
 | Rule | Where it's enforced |
 |---|---|
+| Venue facts come from Google, not the model | `rank_venues` re-fills each venue from the run's search results / the plan's saved options (by place_id, else name) before ranking, so a model that re-types a venue can't drop its address or place_id |
 | Never invent a venue | `book_reservation` / `check_table_availability` take a `plan_options.id`, not a venue dict |
 | Only the organizer books | `book_reservation` checks the caller is `plans.organizer_id` |
 | Book the popular choice | The "most popular" card shows Book on the leading option (most `plan_votes`; each tied option on a tie); votes are advisory — the organizer decides. In chat, "book it" books the group's pick: the plan block's Votes line names it and `book_reservation` without `option_id` uses it (a tie asks which) |

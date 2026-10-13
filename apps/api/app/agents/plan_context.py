@@ -58,6 +58,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
             options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(MAX_OPTIONS)))
             option_lines = "\n".join(
                 f"  {o.rank}. {o.name} — option_id {o.id} — {int(o.match_score)}% match — {tally.get(str(o.id), 0)} vote(s)"
+                + (f" — recommended by {' and '.join(o.snapshot['recommended_by'])}" if (o.snapshot or {}).get("recommended_by") else "")
                 for o in options) or "  (none yet: search and rank venues first)"
 
             booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status.in_(("held", "confirmed"))))

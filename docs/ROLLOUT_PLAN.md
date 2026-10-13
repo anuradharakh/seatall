@@ -356,6 +356,10 @@ SeatAll facilitates the group's decision, not only the search. Rules stay in cod
 - [x] **S21f** Reply classifier in shadow mode (`app/chat/reply_classifier.py`, `SEATALL_REPLY_CLASSIFIER=off|regex|jev`): regex stays authoritative; both verdicts logged per candidate message
 - [x] **S21g** Jev (TypeSafe AI, `typesafe-sdk` 0.7.4, key `JEV_API`, pinned `jev-1.13.0`) as a real shadow backend: one yes/no question, probability logged. First 12-case hand-labelled check: regex 8/12, Gemini Flash-Lite 9/12 (median 539 ms), Jev 10/12 (median 117 ms; 12/12 at a 0.8 cut-off chosen on the same cases, so unproven). The Gemini judge was then removed: Jev did better, and Gemini stays the agent's model only
 - [x] **S21h** "Book it" = the group's pick: the plan block has a Votes line ("everyone has voted (2 of 2); the group's pick is GEMINI … don't ask which"); `book_reservation` without `option_id` books the pick (a tie or no votes returns `needs_option`), takes the plan's own day and time when set, and with none says to check availability, else ask for a day and time
+- [x] **S21i** Venue data comes from the search, never the model's copy: `rank_venues` fills each venue back in from this run's search results, else the plan's saved options, else (place_id missing) one name lookup accepted only on an exact name match. Fixes a top card with no address that was never saved as an option
+- [x] **S21j** On invite, the confirmation also asks "keep your picks so far (…) or look for places that suit you all?" (`options_after_invite`: keep is the default; refresh re-scores the saved options with everyone's combined preferences before the shared chat opens). `recommend_place` marks an option as the speaker's recommendation (`snapshot.recommended_by`, no schema change): it stays on top through any re-ranking and the summary says "Beste recommends: …"
+- [ ] **S21k** The "Cheaper option" button lowers the plan budget directly, then asks for options
+- [ ] **S21l** Prompt: never promise a step ("let me check when you're both free") without doing it in the same turn
 
 ---
 
