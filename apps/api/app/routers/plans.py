@@ -113,6 +113,18 @@ def dismiss_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Dec
     return _act(plan_suggestions.resolve, plan_id, suggestion_id, user_id, False, body.expected_version if body else None)
 
 
+@router.post("/{plan_id}/budget/{direction}")
+def step_budget(plan_id: str, direction: str, user_id: str):
+    """One budget step cheaper or pricier for this plan (the chat's "Cheaper option" button). Anyone in the plan."""
+    return _act(plan_edits.step_budget, plan_id, user_id, direction)
+
+
+@router.post("/{plan_id}/area/near-me")
+def area_near_me(plan_id: str, user_id: str):
+    """The plan's area becomes the caller's home area (the chat's "Closer to me" button). Anyone in the plan."""
+    return _act(plan_edits.area_near_me, plan_id, user_id)
+
+
 @router.patch("/{plan_id}")
 def patch_plan(plan_id: str, body: PlanDetails, user_id: str):
     """Edit the plan's details (organizer only). Send the version you last saw; a stale one gets 409."""

@@ -54,6 +54,12 @@ export type CancelResult = { cancelled?: boolean; needs_confirmation?: boolean; 
 export const cancelBooking = (u: string, planId: string, confirm: boolean) =>
   call<CancelResult>(`/api/plans/${planId}/cancel`, u, { method: "POST" }, { confirm: String(confirm) });
 
+// One budget step for the plan ("Cheaper option"): saved on the plan, so it survives people joining.
+export const stepPlanBudget = (u: string, planId: string, direction: "cheaper" | "pricier") =>
+  call<{ budget_tier: number; was: number }>(`/api/plans/${planId}/budget/${direction}`, u, post({}));
+// "Closer to me": the plan's area becomes the person's home area (null area = none in their profile).
+export const setAreaNearMe = (u: string, planId: string) =>
+  call<{ area: string | null }>(`/api/plans/${planId}/area/near-me`, u, post({}));
 export const castVote = (u: string, planId: string, optionId: string) =>
   call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
 

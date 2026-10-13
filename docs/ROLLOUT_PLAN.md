@@ -358,8 +358,8 @@ SeatAll facilitates the group's decision, not only the search. Rules stay in cod
 - [x] **S21h** "Book it" = the group's pick: the plan block has a Votes line ("everyone has voted (2 of 2); the group's pick is GEMINI … don't ask which"); `book_reservation` without `option_id` books the pick (a tie or no votes returns `needs_option`), takes the plan's own day and time when set, and with none says to check availability, else ask for a day and time
 - [x] **S21i** Venue data comes from the search, never the model's copy: `rank_venues` fills each venue back in from this run's search results, else the plan's saved options, else (place_id missing) one name lookup accepted only on an exact name match. Fixes a top card with no address that was never saved as an option
 - [x] **S21j** On invite, the confirmation also asks "keep your picks so far (…) or look for places that suit you all?" (`options_after_invite`: keep is the default; refresh re-scores the saved options with everyone's combined preferences before the shared chat opens). `recommend_place` marks an option as the speaker's recommendation (`snapshot.recommended_by`, no schema change): it stays on top through any re-ranking and the summary says "Beste recommends: …"
-- [ ] **S21k** The "Cheaper option" button lowers the plan budget directly, then asks for options
-- [ ] **S21l** Prompt: never promise a step ("let me check when you're both free") without doing it in the same turn
+- [x] **S21k** The chat's suggestion buttons do their part in code, then ask SeatAll: "Cheaper option" lowers the plan budget one step from the budget in effect (`POST /api/plans/{id}/budget/cheaper`) and sends "Cheaper option (budget is now $$)"; "Closer to me" sets the plan's area to the person's home area (`POST /api/plans/{id}/area/near-me`) and sends "Closer to me (area is now South Loop)" (no home area: SeatAll asks which area); "Why this pick?" names the venue. `search_restaurants` takes an `area`
+- [x] **S21l** Prompt: never promise a next step ("let me check…") without calling that tool in the same reply; otherwise ask or say what the person can do next
 
 ---
 

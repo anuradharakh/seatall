@@ -20,6 +20,7 @@ import Avatar from "./Avatar";
 import Chip from "./Chip";
 import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
+import { setAreaNearMe, stepPlanBudget } from "../services/chatApi";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { SparkleIcon, ArrowRightIcon, StarIcon, PinIcon, CheckIcon } from "./Icons";
 
@@ -55,6 +56,8 @@ export default function ChatScreen({
 
   // One id per chat; regenerated whenever the user starts a new chat.
   const [conversationId, setConversationId] = useState<string>(newConversationId);
+  // The plan this chat is working on (from the last reply), so buttons can act on it directly.
+  const [planId, setPlanId] = useState<string | null>(null);
 
   const welcome = (): Message => ({
     id: "welcome_user",
@@ -71,6 +74,7 @@ export default function ChatScreen({
     setPlaces([]);
     setSteps([]);
     setText("");
+    setPlanId(null);
   };
 
   useEffect(() => {
@@ -101,6 +105,7 @@ export default function ChatScreen({
         ...prev,
         { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply, sharedChat: evt.shared_chat },
       ]);
+      if (evt.plan_id) setPlanId(evt.plan_id);
       // Only replace the carousel when this turn actually returned venues.
       // Follow-ups ("why this one?") return none — keep the cards on screen.
       if (evt.places && evt.places.length) setPlaces(evt.places);
@@ -110,6 +115,33 @@ export default function ChatScreen({
         { id: `${Date.now()}_err`, sender: "agent", text: evt.text || "Something went wrong." },
       ]);
     }
+  };
+
+  // The suggestion buttons do their part in code (not left to the model to read the text), then ask SeatAll:
+  //   "Cheaper option" lowers the plan's budget, "Closer to me" sets the area to the person's home area,
+  //   "Why this pick?" names the venue it is about.
+  const onSuggestion = async (s: string) => {
+    if (s === "Why this pick?" && places[0]?.name) {
+      sendMessage(`Why this pick? (${places[0].name})`);
+      return;
+    }
+    if (s === "Closer to me" && planId) {
+      const r = await setAreaNearMe(selectedUser.user_id, planId).catch(() => null);
+      if (r?.area) {
+        sendMessage(`Closer to me (area is now ${r.area})`);
+        return;
+      }
+    }
+    if (s === "Cheaper option" && planId) {
+      const r = await stepPlanBudget(selectedUser.user_id, planId, "cheaper").catch(() => null);
+      if (r) {
+        // Tell SeatAll it is already saved, so it ranks at this budget instead of lowering it again.
+        const now = "$".repeat(r.budget_tier);
+        sendMessage(r.budget_tier < r.was ? `Cheaper option (budget is now ${now})` : `Cheaper option (budget is already ${now}, the lowest)`);
+        return;
+      }
+    }
+    sendMessage(s);
   };
 
   const sendMessage = async (override?: string) => {
@@ -223,7 +255,7 @@ export default function ChatScreen({
             {places.length > 0 && !loading && (
               <View style={styles.suggestions}>
                 {SUGGESTIONS.map((s) => (
-                  <Pressable key={s} onPress={() => sendMessage(s)}>
+                  <Pressable key={s} onPress={() => onSuggestion(s)}>
                     <Chip variant="ghost">{s}</Chip>
                   </Pressable>
                 ))}

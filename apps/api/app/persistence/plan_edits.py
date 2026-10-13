@@ -244,3 +244,46 @@ def set_budget(plan_id: str, user_id: str, tier: int) -> dict:
         conv, out = plan_chat.conversation_id(s, plan), {"version": plan.version, "changed": ["budget_tier"], "budget_tier": tier}
     plan_chat.announce(conv, user_id, line, plan_id)
     return out
+
+
+def effective_budget(plan_id: str) -> int:
+    """The budget the plan is using right now: its own when someone set one, else everyone's combined profile
+    budget (the same fallbacks the agent ranks with: members' median, the group norm, then $$)."""
+    from app.db.models import PlanParticipant
+    from app.services import resolution
+    pid = _uuid(plan_id)
+    with session_scope() as s:
+        plan = s.get(Plan, pid) if pid else None
+        if plan is None:
+            raise PlanActionError("not_found", "Plan not found")
+        if plan.budget_tier:
+            return plan.budget_tier
+        organizer = str(plan.organizer_id)
+        members = [str(u) for u in s.scalars(select(PlanParticipant.user_id).where(
+            PlanParticipant.plan_id == pid, PlanParticipant.user_id.is_not(None),
+            PlanParticipant.response_status != "declined"))]
+    return resolution.build_plan_profile(organizer, members)["budget"]["tier"]
+
+
+def step_budget(plan_id: str, user_id: str, direction: str) -> dict:
+    """One step cheaper or pricier than the budget in effect (the "Cheaper option" button). Saved on the plan like
+    set_plan_budget, so it survives people joining or leaving."""
+    if direction not in ("cheaper", "pricier"):
+        raise PlanActionError("invalid", "direction must be cheaper or pricier")
+    now = effective_budget(plan_id)
+    tier = max(1, now - 1) if direction == "cheaper" else min(4, now + 1)
+    return {**set_budget(plan_id, user_id, tier), "budget_tier": tier, "was": now}
+
+
+def area_near_me(plan_id: str, user_id: str) -> dict:
+    """The "Closer to me" button: the plan's area becomes the home area in this person's profile (set_area rules:
+    anyone in the plan). Returns {"area": None} when they never saved one, so the app lets SeatAll ask instead."""
+    from app.db.models import UserPreferences
+    uid = _uuid(user_id)
+    with session_scope() as s:
+        prefs = s.scalar(select(UserPreferences).where(UserPreferences.user_id == uid)) if uid else None
+        home = (prefs.home_area or "").strip() if prefs else ""
+    if not home:
+        return {"area": None, "changed": []}
+    return {**set_area(plan_id, user_id, home), "area": home}
+
