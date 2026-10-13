@@ -315,7 +315,53 @@ def search_restaurants(
         query = " ".join(parts)
 
     results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
+    _remember_searched(config, results)
     return {"query": query, "city": "Chicago", "count": len(results), "venues": results}
+
+
+def _venue_key(name) -> str:
+    return " ".join(str(name or "").lower().split())
+
+
+def _remember_searched(config, venues: list) -> None:
+    """Keep what Google returned for this run, so ranking uses it rather than the model's copy."""
+    seen = run_state(config).setdefault("searched", {})
+    for v in venues or []:
+        if v.get("place_id"):
+            seen[v["place_id"]] = v
+        if v.get("name"):
+            seen[_venue_key(v["name"])] = v
+
+
+def _complete_venues(config, chat_id: str, venues: list) -> list:
+    """The venues the model passed to rank_venues, filled back in from trusted data.
+
+    The model re-types venue dicts and sometimes drops fields: once it kept only name, rating and price for
+    Bar La Rue, so the card had no address and, with no place_id, it was never saved as an option (nobody could
+    vote for or book it). Each venue is matched by place_id, else by name, against (1) this run's search results,
+    (2) the plan's saved options, and, only if the place_id is still missing, (3) one lookup by name, accepted
+    only when Google returns the same name. Known fields win over the model's copy."""
+    from app.db.models import PlanOption
+    from app.persistence.messages import _uuid
+    searched = run_state(config).get("searched", {})
+    saved = {}
+    plan_id = _plan_id_or_none(config, chat_id)
+    if plan_id:
+        with session_scope() as s:
+            for o in s.scalars(select(PlanOption).where(PlanOption.plan_id == _uuid(plan_id))):
+                snap = {**(o.snapshot or {}), "place_id": o.external_id, "name": o.name}
+                saved[o.external_id] = saved[_venue_key(o.name)] = snap
+    out = []
+    for v in venues or []:
+        v = dict(v or {})
+        known = (searched.get(v.get("place_id")) or searched.get(_venue_key(v.get("name")))
+                 or saved.get(v.get("place_id")) or saved.get(_venue_key(v.get("name"))))
+        if known is None and not v.get("place_id") and v.get("name"):
+            found = _places.search_restaurants(query=v["name"], city="Chicago", max_results=1)
+            if found and _venue_key(found[0].get("name")) == _venue_key(v["name"]):
+                known = found[0]
+        out.append({**v, **{k: val for k, val in (known or {}).items() if val not in (None, "")}})
+    return out
 
 
 # ── 4. Rank venues by group fit ──────────────────────────────────────────────
@@ -343,8 +389,8 @@ def rank_venues(
         "avoid": [str(a).lower() for a in (avoid or [])],
         "budget_target": budget_target or {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier),
     }
-    ranked = score_and_rank(venues or [], wanted)
     user_id, chat_id = current_ids(config)
+    ranked = score_and_rank(_complete_venues(config, chat_id, venues), wanted)
     ranked = plan_store.record_options(chat_id, user_id, ranked, current_plan_ref(config),
                                        lambda pid: bind_plan(config, pid))  # adds `option_id` to each venue
     return {"count": len(ranked), "ranked_venues": ranked}
