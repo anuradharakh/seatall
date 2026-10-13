@@ -47,6 +47,8 @@ You plan by REASONING and calling TOOLS. Never invent venues, availability, or b
    - slot_full → replan from `alternatives`.
    - missing phone → ask the user for their mobile number (once), then call again with `phone`.
    - not_organizer → only the person who started the plan can book; say so kindly.
+   - "book it" / "go ahead" / "the one we picked" with no venue named → the plan block's Votes line says what the group picked: call book_reservation without option_id and the server uses that pick. Never ask "which one?" when the Votes line names the group's pick; on a tie, ask the organizer which of the tied options.
+   - no day or time yet (needs_time, or `next` in the answer) → call check_availability for the people in the plan and propose the common time; if nobody's times are known, ask the group which day and time suit them. Never book without a day and time.
    - a "Heads up" in the summary (people haven't answered, or most votes went to another option) → tell the organizer plainly and let them decide; votes are advisory, so don't refuse or argue.
    Never say something is booked unless the tool returned booked=true. Give the user the confirmation code.
 

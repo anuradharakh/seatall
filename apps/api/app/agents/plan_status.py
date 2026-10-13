@@ -120,3 +120,27 @@ def status_for(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
             return {"found": False, "message": "Only people in this plan can see where it stands."}
         f = facts(s, plan)
     return {"found": True, **f, "blockers": blockers(f)}
+
+
+def group_pick(tally: dict) -> dict:
+    """What the votes say, from votes.summary(...) (pure):
+    "picked" (one option leads), "tie" (several share the lead), or "none" (no votes yet).
+    `everyone` is True once every eligible participant has voted."""
+    names = {o["option_id"]: o["name"] for o in tally["options"]}
+    leading = [{"option_id": i, "name": names.get(i)} for i in tally["leading_option_ids"]]
+    status = "none" if not leading else "picked" if len(leading) == 1 else "tie"
+    return {"status": status, "leading": leading, "voted": tally["voted"], "eligible": tally["eligible"],
+            "everyone": tally["all_voted"], **({"option_id": leading[0]["option_id"], "name": leading[0]["name"]}
+                                               if status == "picked" else {})}
+
+
+def pick_line(pick: dict) -> str:
+    """The plan block's sentence about the vote, so "book it" / "the one we picked" is never ambiguous."""
+    if pick["status"] == "none":
+        return "no votes yet"
+    who = f"everyone has voted ({pick['voted']} of {pick['eligible']})" if pick["everyone"] \
+        else f"{pick['voted']} of {pick['eligible']} have voted"
+    if pick["status"] == "tie":
+        return f"{who}; tied between {' and '.join(o['name'] for o in pick['leading'])} — ask the organizer which one"
+    return (f"{who}; the group's pick is {pick['name']} (option_id {pick['option_id']}). \"Book it\", \"that one\" "
+            "or \"the one we picked\" means this option: don't ask which")
