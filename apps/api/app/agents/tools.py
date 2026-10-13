@@ -331,9 +331,13 @@ def search_restaurants(
     cuisine: Optional[str] = None,
     vibe: Optional[str] = None,
     dietary: Optional[list] = None,
+    area: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
     """Search for candidate restaurants/venues in Chicago (returns up to 5).
+
+    `area` narrows it to a neighborhood ("River North", "South Loop"): pass the plan block's area whenever the
+    plan has one, so the places are near where the group wants to be.
 
     If the user asks for a SPECIFIC restaurant BY NAME (e.g. "Rose Mary",
     "book Alinea"), pass that in `name` — this looks the place up directly. Google
@@ -358,6 +362,8 @@ def search_restaurants(
             parts.append(vibe)
         parts.extend(f"{d} friendly" for d in dietary)
         parts.append("restaurants")
+        if area and area.strip():
+            parts.append(f"in {area.strip()}")
         query = " ".join(parts)
 
     results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
