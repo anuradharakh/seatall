@@ -72,6 +72,26 @@ def read_notifications(body: MarkRead, user_id: str):
     return {"unread": notifications.mark_read(user_id, body.ids)}
 
 
+@router.get("/me/conversations")
+def get_my_conversations(user_id: str):
+    """The Messages hub: group chats, shared plan chats and past 1:1 SeatAll chats, newest first (read-only)."""
+    from app.chat import hub
+    try:
+        return {"conversations": hub.my_conversations(user_id)}
+    except hub.HubError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.get("/me/private-chats/{plan_id}")
+def get_private_chat(plan_id: str, user_id: str):
+    """One past 1:1 chat with SeatAll and the chat id to continue it with (read-only; only its owner gets it)."""
+    from app.chat import hub
+    try:
+        return hub.private_chat(user_id, plan_id)
+    except hub.HubError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
 @router.get("/me/groups")
 def get_groups(user_id: str):
     return {"groups": _call(service.list_groups, user_id)}

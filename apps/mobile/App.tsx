@@ -8,6 +8,7 @@ import HomeScreen from "./src/components/HomeScreen";
 import FriendsScreen from "./src/components/FriendsScreen";
 import GroupChatScreen from "./src/components/GroupChatScreen";
 import PlanDetailScreen from "./src/components/PlanDetailScreen";
+import MessagesScreen from "./src/components/MessagesScreen";
 import ProfileScreen from "./src/components/ProfileScreen";
 import BottomTabs, { Tab } from "./src/components/BottomTabs";
 import Wordmark from "./src/components/Wordmark";
@@ -19,8 +20,8 @@ import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
 import { useFontsReady } from "./src/constants/typography";
 import NotificationsPanel from "./src/components/NotificationsPanel";
-import { getGroups, getMyPlans, getNotifications, markNotificationsRead } from "./src/services/chatApi";
-import { AppNotification, MyGroup, PlanSummary, User } from "./src/types";
+import { getGroups, getMyPlans, getNotifications, getPrivateChat, markNotificationsRead } from "./src/services/chatApi";
+import { AppNotification, ConversationItem, MyGroup, PlanSummary, PrivateChat, User } from "./src/types";
 
 export default function App() {
   const fontsReady = useFontsReady();
@@ -34,6 +35,9 @@ export default function App() {
   const [planChat, setPlanChat] = useState<{ conversationId: string; title: string } | null>(null);
   // The plan detail screen (time, place, guests, booking, actions), opened from Home.
   const [planDetail, setPlanDetail] = useState<PlanSummary | null>(null);
+  // The Messages hub: a group / plan chat opened from it, and a past 1:1 chat being reopened in the Plans tab.
+  const [hubChat, setHubChat] = useState<{ conversationId: string; title: string } | null>(null);
+  const [resumeChat, setResumeChat] = useState<PrivateChat | null>(null);
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
   const [bell, setBell] = useState<{ unread: number; items: AppNotification[] }>({ unread: 0, items: [] });
   const [bellOpen, setBellOpen] = useState(false);
@@ -96,6 +100,17 @@ export default function App() {
 
   // Tapping a plan on Home opens its detail screen; "Open chat" there goes to where the plan is discussed.
   const openPlan = (plan: PlanSummary) => setPlanDetail(plan);
+  const openFromHub = async (c: ConversationItem) => {
+    if (c.kind === "private" && c.plan_id) {
+      const chat = await getPrivateChat(selectedUser.user_id, c.plan_id).catch(() => null);
+      if (chat) {
+        setResumeChat(chat);
+        setActiveTab("plans");
+      }
+      return;
+    }
+    if (c.conversation_id) setHubChat({ conversationId: c.conversation_id, title: c.title });
+  };
 
   // A plan lives in a group chat (open that chat), in its own shared plan chat, or in the person's own SeatAll chat.
   const openPlanConversation = async (plan: PlanSummary) => {
@@ -137,6 +152,8 @@ export default function App() {
     setOpenGroup(null);
     setPlanChat(null);
     setPlanDetail(null);
+    setHubChat(null);
+    setResumeChat(null);
     setActiveTab("home");
   };
 
@@ -197,8 +214,23 @@ export default function App() {
               setPlanChat({ conversationId, title });
               setActiveTab("home");
             }}
+            resume={resumeChat}
+            onResumeConsumed={() => setResumeChat(null)}
           />
         </View>
+
+        {activeTab === "chats" &&
+          (hubChat ? (
+            <GroupChatScreen
+              key={hubChat.conversationId}
+              user={selectedUser}
+              conversationId={hubChat.conversationId}
+              title={hubChat.title}
+              onBack={() => setHubChat(null)}
+            />
+          ) : (
+            <MessagesScreen user={selectedUser} onOpen={openFromHub} onNewChat={() => setActiveTab("plans")} />
+          ))}
 
         {activeTab === "friends" &&
           (openGroup && openGroup.conversation_id ? (

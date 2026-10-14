@@ -7,9 +7,10 @@ import {
   CalendarIcon,
   FriendsIcon,
   ProfileIcon,
+  ChatIcon,
 } from "./Icons";
 
-export type Tab = "home" | "plans" | "friends" | "profile";
+export type Tab = "home" | "plans" | "chats" | "friends" | "profile";
 
 type Props = {
   activeTab: Tab;
@@ -23,6 +24,7 @@ const ITEMS: {
 }[] = [
   { id: "home", label: "Home", Icon: HomeIcon },
   { id: "plans", label: "Plans", Icon: CalendarIcon },
+  { id: "chats", label: "Chats", Icon: ChatIcon },
   { id: "friends", label: "Friends", Icon: FriendsIcon },
   { id: "profile", label: "Profile", Icon: ProfileIcon },
 ];
