@@ -1,7 +1,7 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
 // `user_id` is a query parameter until real login lands (S12).
 import { API_BASE_URL } from "../constants/api";
-import { AppNotification, ConvMessage, FriendPerson, MyGroup, Person, PlanSummary, PlanView, Suggestion, VoteSummary } from "../types";
+import { AppNotification, ConvMessage, ConversationItem, FriendPerson, MyGroup, Person, PlanSummary, PlanView, PrivateChat, Suggestion, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
@@ -67,6 +67,9 @@ export const setRsvp = (u: string, planId: string, status: "accepted" | "decline
 export const cancelPlan = (u: string, planId: string, withBooking: boolean, expectedVersion?: number) =>
   call<{ status?: string }>(`/api/plans/${planId}/cancel-plan`, u,
     post({ with_booking: withBooking, expected_version: expectedVersion ?? null }));
+export const getConversations = (u: string) =>
+  call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);
+export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);
 export const castVote = (u: string, planId: string, optionId: string) =>
   call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
 

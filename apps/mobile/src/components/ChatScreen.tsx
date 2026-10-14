@@ -15,7 +15,7 @@ import {
 import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { Message, Place, Reservation, User } from "../types";
+import { Message, Place, PrivateChat, Reservation, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import RichText from "./RichText";
@@ -30,6 +30,9 @@ type Props = {
   onStarterTextConsumed?: () => void;
   // Open a plan's shared chat (after someone was invited from this private chat).
   onOpenSharedChat?: (conversationId: string, title: string) => void;
+  // A past 1:1 chat to reopen (from the Messages hub): its history and the chat id to continue with.
+  resume?: PrivateChat | null;
+  onResumeConsumed?: () => void;
 };
 
 type TraceStep = { id: number; text: string };
@@ -48,6 +51,8 @@ export default function ChatScreen({
   starterText,
   onStarterTextConsumed,
   onOpenSharedChat,
+  resume,
+  onResumeConsumed,
 }: Props) {
   const [text, setText] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
@@ -76,6 +81,21 @@ export default function ChatScreen({
     setText("");
     setPlanId(null);
   };
+
+  // Reopen a past private chat: same chat id, so SeatAll carries on with the same plan and memory.
+  useEffect(() => {
+    if (!resume) return;
+    setConversationId(resume.thread_id);
+    setPlanId(resume.plan_id);
+    setMessages([welcome(), ...resume.messages
+      .filter((m) => (m.text || "").trim())
+      .map((m) => ({ id: `h_${m.id}`, sender: (m.sender_type === "user" ? "user" : "agent") as Message["sender"], text: m.text as string }))]);
+    const lastCard = [...resume.messages].reverse().find((m) => (m.card as any)?.venues?.length);
+    setPlaces(((lastCard?.card as any)?.venues as Place[]) ?? []);
+    setSteps([]);
+    setText("");
+    onResumeConsumed?.();
+  }, [resume]);
 
   useEffect(() => {
     if (starterText) {

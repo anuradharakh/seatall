@@ -148,3 +148,19 @@ export type AppNotification = {
   id: string; type: string; body: string; plan_id: string | null; group_id: string | null;
   created_at: string; read_at: string | null;
 };
+
+// The Messages hub (GET /api/me/conversations): every chat a person can open, newest first.
+export type ConversationItem = {
+  kind: "group" | "plan" | "private";
+  conversation_id: string | null;    // group and plan chats
+  group_id: string | null;
+  plan_id: string | null;
+  thread_id?: string | null;         // private: the 1:1 chat id to continue with
+  title: string;
+  plan_status?: string;
+  last_text: string | null;
+  last_sender: string | null;
+  last_at: string | null;
+};
+
+export type PrivateChat = { plan_id: string; thread_id: string; title: string; messages: ConvMessage[] };
