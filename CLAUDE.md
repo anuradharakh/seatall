@@ -70,7 +70,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 - `apps/api/seed/` — `data.py`, `mock_calendars.json` (dev-only: only marks who "has a calendar" in a plan's scheduling summary; availability reads real connections),
   `accounts.local.json` (git-ignored test Gmail mapping).
 - `apps/fake_booking/` — booking service: `app/store.py` (SQL), `migrations/` (schema `booking`), `scripts/setup_database.py` (role + schema), own tests and README. SeatAll talks to it only via `app/services/booking_provider.py` (HTTP).
-- `apps/mobile/src/components/` — `GroupChatScreen` (chat, vote cards), `BookPanel` (Book / Cancel), `HomeScreen`, `NotificationsPanel`, `RichText`.
+- `apps/mobile/src/components/` — `GroupChatScreen` (chat, vote cards), `BookPanel` (Book / Cancel), `PlanDetailScreen` (tap a plan on Home: time, place, guests, booking + cancellation window, I'm in / leave, cancel plan, open chat), `HomeScreen`, `NotificationsPanel`, `RichText`.
 - `docs/ARCHITECTURE.md` — the diagrams (system, agent run, confirmation gate, venue cancellation, data, deployment).
 - `apps/api/tests/fixtures/` — Beste's original mock personas/groups (fixed `user_001` ids) for the
   resolution scenario tests; `tests/db/` = tests against real Postgres.

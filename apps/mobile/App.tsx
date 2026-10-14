@@ -7,6 +7,7 @@ import ChatScreen from "./src/components/ChatScreen";
 import HomeScreen from "./src/components/HomeScreen";
 import FriendsScreen from "./src/components/FriendsScreen";
 import GroupChatScreen from "./src/components/GroupChatScreen";
+import PlanDetailScreen from "./src/components/PlanDetailScreen";
 import ProfileScreen from "./src/components/ProfileScreen";
 import BottomTabs, { Tab } from "./src/components/BottomTabs";
 import Wordmark from "./src/components/Wordmark";
@@ -31,6 +32,8 @@ export default function App() {
   const [openGroup, setOpenGroup] = useState<MyGroup | null>(null);
   // A plan's own shared chat (plans made outside a group chat, once two people are in them).
   const [planChat, setPlanChat] = useState<{ conversationId: string; title: string } | null>(null);
+  // The plan detail screen (time, place, guests, booking, actions), opened from Home.
+  const [planDetail, setPlanDetail] = useState<PlanSummary | null>(null);
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
   const [bell, setBell] = useState<{ unread: number; items: AppNotification[] }>({ unread: 0, items: [] });
   const [bellOpen, setBellOpen] = useState(false);
@@ -91,8 +94,12 @@ export default function App() {
     setActiveTab("home");
   };
 
+  // Tapping a plan on Home opens its detail screen; "Open chat" there goes to where the plan is discussed.
+  const openPlan = (plan: PlanSummary) => setPlanDetail(plan);
+
   // A plan lives in a group chat (open that chat), in its own shared plan chat, or in the person's own SeatAll chat.
-  const openPlan = async (plan: PlanSummary) => {
+  const openPlanConversation = async (plan: PlanSummary) => {
+    setPlanDetail(null);
     const group = plan.group_id
       ? (await getGroups(selectedUser.user_id).catch(() => [] as MyGroup[])).find((g) => g.id === plan.group_id)
       : undefined;
@@ -129,6 +136,7 @@ export default function App() {
     setSelectedUser(null);
     setOpenGroup(null);
     setPlanChat(null);
+    setPlanDetail(null);
     setActiveTab("home");
   };
 
@@ -160,6 +168,14 @@ export default function App() {
               conversationId={planChat.conversationId}
               title={planChat.title}
               onBack={() => setPlanChat(null)}
+            />
+          ) : planDetail ? (
+            <PlanDetailScreen
+              key={planDetail.id}
+              user={selectedUser}
+              summary={planDetail}
+              onBack={() => setPlanDetail(null)}
+              onOpenChat={openPlanConversation}
             />
           ) : (
             <HomeScreen

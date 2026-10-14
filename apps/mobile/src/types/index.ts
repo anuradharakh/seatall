@@ -121,11 +121,19 @@ export type PlanView = {
   book_option_ids: string[];
   timezone?: string;
   start_at?: string | null;
-  options?: { id: string; name: string }[];
+  version?: number;
+  party_size?: number | null;
+  selected_option_id?: string | null;
+  my_rsvp?: "pending" | "accepted" | "declined" | null;
+  participants?: {
+    user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;
+    response_status: "pending" | "accepted" | "declined";
+  }[];
+  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null }[];
   bookings?: {
     id: string; option_id: string; status: string; start_at: string; party_size: number;
     confirmation_number: string | null; cancelled_reason?: string | null;
-    cancellation_policy?: { fee_cents: number; free_cancellation_hours: number } | null;
+    cancellation_policy?: { fee_cents: number; free_cancellation_hours: number; free_cancellation_until?: string } | null;
   }[];
 };
 

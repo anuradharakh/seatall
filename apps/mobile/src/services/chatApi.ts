@@ -60,6 +60,13 @@ export const stepPlanBudget = (u: string, planId: string, direction: "cheaper" |
 // "Closer to me": the plan's area becomes the person's home area (null area = none in their profile).
 export const setAreaNearMe = (u: string, planId: string) =>
   call<{ area: string | null }>(`/api/plans/${planId}/area/near-me`, u, post({}));
+// The person's own answer to a plan (the plan detail's I'm in / Can't make it / Leave).
+export const setRsvp = (u: string, planId: string, status: "accepted" | "declined" | "pending") =>
+  call<{ status: string }>(`/api/plans/${planId}/rsvp`, u, post({ status }));
+// Organizer only: cancel the whole plan (with its booking, when it has one).
+export const cancelPlan = (u: string, planId: string, withBooking: boolean, expectedVersion?: number) =>
+  call<{ status?: string }>(`/api/plans/${planId}/cancel-plan`, u,
+    post({ with_booking: withBooking, expected_version: expectedVersion ?? null }));
 export const castVote = (u: string, planId: string, optionId: string) =>
   call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
 
