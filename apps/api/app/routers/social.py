@@ -1,0 +1,102 @@
+"""Friends, groups and the current user. `user_id` is a query parameter until login (S12)."""
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app.social import service
+from app.social.service import SocialError
+
+router = APIRouter(prefix="/api", tags=["social"])
+_STATUS = {"not_found": 404, "forbidden": 403, "invalid": 422}
+
+
+def _call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except SocialError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+class NewFriend(BaseModel):
+    handle: str | None = None
+    friend_id: str | None = None
+
+
+class MarkRead(BaseModel):
+    ids: list[str] | None = None        # none = everything
+
+
+class NewGroup(BaseModel):
+    name: str
+    member_ids: list[str]
+
+
+@router.get("/me")
+def get_me(user_id: str):
+    return _call(service.me, user_id)
+
+
+@router.get("/users/search")
+def search_users(q: str, user_id: str):
+    return {"users": _call(service.search_users, user_id, q)}
+
+
+@router.get("/me/friends")
+def get_friends(user_id: str):
+    return {"friends": _call(service.list_friends, user_id)}
+
+
+@router.post("/me/friends")
+def post_friend(body: NewFriend, user_id: str):
+    return _call(service.add_friend, user_id, body.handle, body.friend_id)
+
+
+@router.get("/me/plans")
+def get_my_plans(user_id: str):
+    """The home screen's plans: the ones this person is in that are booked or still being planned."""
+    from app.persistence.plans import my_plans
+    return {"plans": my_plans(user_id)}
+
+
+@router.get("/me/notifications")
+def get_notifications(user_id: str, limit: int = 30):
+    """The bell: this person's alerts, newest first, and how many are unread."""
+    from app.persistence import notifications
+    return notifications.list_for(user_id, min(max(limit, 1), 100))
+
+
+@router.post("/me/notifications/read")
+def read_notifications(body: MarkRead, user_id: str):
+    """Mark some (or all) of this person's alerts as read."""
+    from app.persistence import notifications
+    return {"unread": notifications.mark_read(user_id, body.ids)}
+
+
+@router.get("/me/conversations")
+def get_my_conversations(user_id: str):
+    """The Messages hub: group chats, shared plan chats and past 1:1 SeatAll chats, newest first (read-only)."""
+    from app.chat import hub
+    try:
+        return {"conversations": hub.my_conversations(user_id)}
+    except hub.HubError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.get("/me/private-chats/{plan_id}")
+def get_private_chat(plan_id: str, user_id: str):
+    """One past 1:1 chat with SeatAll and the chat id to continue it with (read-only; only its owner gets it)."""
+    from app.chat import hub
+    try:
+        return hub.private_chat(user_id, plan_id)
+    except hub.HubError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.get("/me/groups")
+def get_groups(user_id: str):
+    return {"groups": _call(service.list_groups, user_id)}
+
+
+@router.post("/groups")
+def post_group(body: NewGroup, user_id: str):
+    return _call(service.create_group, user_id, body.name, body.member_ids)

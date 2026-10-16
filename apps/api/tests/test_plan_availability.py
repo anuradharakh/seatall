@@ -1,0 +1,73 @@
+"""S15c: who is free when, from calendar / entered times / preferred times (pure, fixed clock)."""
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from app.services import plan_availability as pa
+
+TZ = "America/Chicago"
+Z = ZoneInfo(TZ)
+NOW = datetime(2026, 10, 12, 8, 0, tzinfo=Z)          # a Monday morning
+
+
+def at(day: int, hour: int, minute: int = 0):
+    return datetime(2026, 10, day, hour, minute, tzinfo=Z)
+
+
+def labels(result):
+    return [w["label"] for w in result["windows"]]
+
+
+def test_each_person_is_covered_by_their_best_source_and_the_free_times_intersect():
+    people = [
+        {"name": "Cal", "busy": [(at(13, 9), at(13, 17))], "slots": None, "preferred": None},                  # Tue busy until 5pm
+        {"name": "Slo", "busy": None, "slots": [(at(13, 13), at(13, 20))], "preferred": ["weekday_evening"]},  # entered times win over preferences
+        {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]},                        # Tue 5-10pm
+    ]
+    r = pa.compute(people, TZ, NOW)
+    assert r["sources"] == {"calendar": ["Cal"], "slots": ["Slo"], "preferred_times": ["Pre"], "none": []}
+    assert labels(r) == ["Tue Oct 13 · 5:00 PM–8:00 PM CDT"]
+    assert r["proposals"] == []                                                       # everyone is covered and there is overlap
+
+
+def test_a_calendar_beats_entered_times_even_when_it_is_empty():
+    people = [{"name": "Cal", "busy": [], "slots": [(at(13, 13), at(13, 14))], "preferred": ["weekend_morning"]}]
+    r = pa.compute(people, TZ, NOW)
+    assert r["sources"]["calendar"] == ["Cal"] and r["sources"]["slots"] == []
+    assert len(r["windows"]) == pa.DAYS_AHEAD                                      # free all day, each of the 7 days
+
+
+def test_someone_with_no_information_means_proposed_times_are_offered_too():
+    people = [{"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]},
+              {"name": "Nobody", "busy": None, "slots": None, "preferred": None}]
+    r = pa.compute(people, TZ, NOW)
+    assert r["sources"]["none"] == ["Nobody"] and r["windows"]                           # the known people still get windows
+    assert 2 <= len(r["proposals"]) <= 3
+    assert all(p["free"] == 1 and p["of"] == 1 for p in r["proposals"])                  # Pre is free at each proposed time (weekdays only)
+    assert all("7:00 PM–9:00 PM" in p["label"] for p in r["proposals"])
+
+
+def test_no_overlap_still_offers_the_best_three_evenings():
+    people = [{"name": "Mon", "busy": None, "slots": [(at(13, 9), at(13, 12))], "preferred": None},
+              {"name": "Wed", "busy": None, "slots": [(at(15, 9), at(15, 12))], "preferred": None}]
+    r = pa.compute(people, TZ, NOW)
+    assert r["windows"] == [] and "No shared free time" in r["note"]
+    assert len(r["proposals"]) == 3 and [p["start"] for p in r["proposals"]] == sorted(p["start"] for p in r["proposals"])
+
+
+def test_proposals_prefer_friday_saturday_sunday_evenings_when_everyone_is_free():
+    r = pa.compute([{"name": "Nobody", "busy": None, "slots": None, "preferred": None}], TZ, NOW)
+    days = [datetime.fromisoformat(p["start"]).astimezone(Z).strftime("%a") for p in r["proposals"]]
+    assert days == ["Fri", "Sat", "Sun"]
+
+
+def test_short_gaps_are_dropped_and_weekend_preferences_only_apply_to_weekends():
+    short = pa.compute([{"name": "A", "busy": None, "slots": [(at(13, 10), at(13, 10, 30))], "preferred": None}], TZ, NOW)
+    assert short["windows"] == []                                                       # half an hour is not a window
+    wk = pa.compute([{"name": "B", "busy": None, "slots": None, "preferred": ["weekend_morning"]}], TZ, NOW)
+    assert labels(wk) == ["Sat Oct 17 · 9:00 AM–12:00 PM CDT", "Sun Oct 18 · 9:00 AM–12:00 PM CDT"]
+
+
+def test_nobody_asked_means_no_windows_and_a_note():
+    r = pa.compute([], TZ, NOW)
+    assert r["windows"] == [] and len(r["proposals"]) == 3

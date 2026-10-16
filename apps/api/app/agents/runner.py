@@ -1,0 +1,273 @@
+# app/agents/runner.py
+# Drives the ReAct orchestrator for the HTTP layer and translates its live tool
+# activity into the same {step}/{result} shape the frontend already consumes. Each
+# tool the agent calls becomes a real "thinking" step (not hand-authored filler),
+# and the venue cards are pulled from the search/rank tool outputs.
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+
+from langgraph.errors import GraphRecursionError
+
+from app.agents.orchestrator import agent
+from app.persistence import plans as plan_store
+from app.data.directory import USERS
+from app.persistence.messages import save_message
+from app.services import booking_sync
+from app.services.resolution import group_for_chat
+
+
+# Bounded cost: a turn may call at most this many tools (each costs ~2 graph steps).
+log = logging.getLogger(__name__)
+
+MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "8"))
+GAVE_UP = "That took more steps than I'm allowed in one go — tell me what to focus on and I'll continue."
+
+
+def _tag_sender(user_id: str, chat_id: str, message: str, shared: bool = False) -> str:
+    """In a shared group chat, prefix each message with its sender so the agent knows
+    WHO said "I'm vegan this week". Private chats are left untouched."""
+    if not (shared or group_for_chat(chat_id)):
+        return message
+    u = USERS.get(user_id) or {}
+    label = u.get("name", user_id) + (f" {u['last_name'][0]}." if u.get("last_name") else "")
+    return f"[{label} · {user_id}] {message}"
+
+
+def _with_background(tagged: str, background: list[tuple[str, str]] | None, chat_id: str) -> str:
+    """The message as the model sees it: the chat since its last reply (said by people, not to the agent) first.
+
+    The agent answers only when mentioned, but it reads the rest so "402-999-9999" typed a moment before
+    "@SeatAll" is not lost. Only what the model reads changes: the confirmation check still judges the raw message."""
+    if not background:
+        return tagged
+    lines = "\n".join(_tag_sender(uid, chat_id, text, True) for uid, text in background)
+    return ("[Recent chat since your last reply. It was NOT addressed to you: use it as context only and do not "
+            f"answer it separately]\n{lines}\n\n[Addressed to you now]\n{tagged}")
+
+
+def _msg_text(msg) -> str:
+    """Extract plain text from a message whose content may be a string or a list
+    of Gemini content parts."""
+    c = getattr(msg, "content", "")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "".join(
+            p.get("text", "") for p in c
+            if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return str(c or "")
+
+
+def _parse_tool_result(msg):
+    """A ToolMessage's content is the JSON-serialized dict the tool returned."""
+    raw = getattr(msg, "content", None)
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+
+
+def _step_for_tool(name: str, result: dict) -> str | None:
+    """Human-readable step from a tool result (mirrors the old per-node steps)."""
+    if name == "resolve_participants":
+        if result.get("invited"):
+            return f"Invited {' and '.join(result['invited'])}" + (
+                " and re-ranked the places for everyone" if result.get("options_reranked_for_everyone") else "")
+        if result.get("resolved"):
+            who = result.get("group_name") or "who's coming"
+            return f"Resolved {who} ({result.get('member_count')} members)"
+        return None  # solo — no signal, stay quiet
+    if name == "check_availability":
+        nc = result.get("not_connected") or []
+        if nc:
+            return f"Checked calendars ({len(nc)} without one connected)"
+        return "Checked everyone's calendars"
+    if name == "search_restaurants":
+        n = result.get("count", 0)
+        return f"Found {n} venue{'' if n == 1 else 's'}" if n else None
+    if name == "rank_venues":
+        n = result.get("count", 0)
+        return f"Ranked {n} option{'' if n == 1 else 's'} by group fit" if n else None
+    if name == "check_table_availability":
+        status = result.get("status")
+        venue = result.get("venue_name") or "the venue"
+        labels = {
+            "available": f"{venue} has a table",
+            "slot_full": f"{venue} is full — finding other times",
+            "party_over_max": f"{venue} is too small for the group",
+            "closed": f"{venue} is closed that day",
+            "timeout": f"Couldn't reach {venue}'s booking system",
+        }
+        return labels.get(status, "Checked table availability")
+    if name == "book_reservation":
+        return "Booked the table" if result.get("booked") else "Checking booking details"
+    if name == "get_plan_status" and result.get("found"):
+        r = result["rsvp"]
+        return f"Checked the plan: {r['accepted']} of {r['invited']} in, {result['votes']['voted']} voted"
+    if name == "cast_my_vote" and result.get("voted"):
+        return f"Recorded the vote for {result.get('voted_for') or 'that option'}"
+    if name == "set_plan_budget" and result.get("done"):
+        return f"Set the budget to {'$' * result['budget_tier']}"
+    if name == "recommend_place" and result.get("done"):
+        return f"Marked {result['recommended']} as a recommendation"
+    if name == "cancel_booking":
+        return "Cancelled the booking" if result.get("cancelled") else "Checking the cancellation policy"
+    return None
+
+
+def _places_from_tool(name: str, result: dict) -> list | None:
+    """Venue cards for the UI: prefer ranked venues, fall back to raw search."""
+    if name == "rank_venues":
+        return result.get("ranked_venues")
+    if name == "search_restaurants":
+        return result.get("venues")
+    return None
+
+
+def _messages(thread_key: str) -> list:
+    return agent.get_state({"configurable": {"thread_id": thread_key}}).values.get("messages", []) or []
+
+
+def _carry_over(start_key: str, end_key: str, already: int) -> None:
+    """A run can start in one memory and end on another plan (it created a plan, or switched to one).
+    The next message will be handled in the memory of the plan it ended on, so the turn that led there
+    (the question just asked, the options just shown) is copied into it. Otherwise "yes, do it" would
+    arrive in a memory that never saw the question."""
+    try:
+        turn = _messages(start_key)[already:]
+        if turn:
+            agent.update_state({"configurable": {"thread_id": end_key}}, {"messages": turn}, as_node="agent")
+    except Exception:
+        log.exception("could not carry this turn over to the plan's memory (%s -> %s)", start_key, end_key)
+
+
+def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None,
+                     shared: bool = False, persist: bool = True, plan_id: str | None = None,
+                     background: list[tuple[str, str]] | None = None):
+    """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
+    final ('result', {...}) with the reply and venues. The checkpointer persists
+    conversation state by thread_id (the plan's id once there is a plan) — no manual history handling.
+
+    `user_timezone` is where the sender's device is right now. Injected like the
+    ids so day words resolve on the user's calendar while clock times stay on the
+    venue's; the model can't override it.
+
+    `background` is the chat people had since the agent's last reply without mentioning it, as (user_id, text).
+
+    `shared` marks a group/plan thread (messages get the sender's name). `persist=False`
+    leaves saving the messages to the caller (the conversation API already saved the
+    user's message and saves the reply itself)."""
+    # The server decides which plan this message is about (the model never does). The agent's memory is
+    # that plan's own thread, so a new plan starts clean; until the chat has a plan it is the chat's.
+    plan = plan_id or plan_store.run_default_plan_id(group_id, user_id)
+    booking_sync.reconcile_plan(plan)     # did the venue cancel since we last looked? (best effort, throttled)
+    start_key = plan or group_id
+    already = len(_messages(start_key))   # where this turn begins in the starting memory
+    # Shared by every tool call of this run. `started_at` and `user_message` are what the confirmation gate
+    # checks: the person's own words in THIS run, and that a proposal came from an earlier one.
+    run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message}
+    config = {"configurable": {
+        "thread_id": start_key,           # the agent's memory
+        "chat_id": group_id,              # the chat the message belongs to (plans and chat messages are keyed by it)
+        "group_id": group_id,
+        "user_id": user_id,
+        "user_timezone": user_timezone,
+        "shared": shared,                 # a group or plan chat (everyone there already sees the conversation)
+        "run": run,
+    }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
+
+    places: list = []
+    shared_chat = None                    # set when this run invited someone into the plan's shared chat
+    reply = ""
+    last_tool_message = ""
+
+    if persist:
+        save_message(group_id, user_id, message)
+
+    chunks = agent.stream(
+        {"messages": [{"role": "user", "content": _with_background(
+            _tag_sender(user_id, group_id, message, shared), background, group_id)}]},
+        config=config,
+        stream_mode="updates",
+    )
+    while True:
+        try:
+            chunk = next(chunks)
+        except StopIteration:
+            break
+        except GraphRecursionError:
+            reply = GAVE_UP
+            break
+        for node, update in chunk.items():
+            for msg in (update or {}).get("messages", []) or []:
+                kind = msg.__class__.__name__
+                if kind == "ToolMessage":
+                    result = _parse_tool_result(msg)
+                    if isinstance(result, dict) and result.get("message"):
+                        last_tool_message = result["message"]
+                    step = _step_for_tool(getattr(msg, "name", ""), result)
+                    if step:
+                        yield "step", {"type": "step", "text": step}
+                    got = _places_from_tool(getattr(msg, "name", ""), result)
+                    if got:
+                        places = got
+                    if getattr(msg, "name", "") == "resolve_participants" and isinstance(result, dict) \
+                            and result.get("invited") and result.get("plan_chat_id"):
+                        shared_chat = {"conversation_id": result["plan_chat_id"], "with": result["invited"]}
+                elif kind == "AIMessage":
+                    # The final assistant turn has text and no pending tool calls.
+                    if not getattr(msg, "tool_calls", None):
+                        text = _msg_text(msg)
+                        if text.strip():
+                            reply = text
+
+    end_key = run.get("plan_id") or group_id
+    if end_key != start_key:
+        _carry_over(start_key, end_key, already)
+
+    if not reply.strip():
+        # The model can end a turn with no words after a tool call (e.g. saving a preference).
+        reply = last_tool_message or "Got it."
+    if reply and persist:
+        save_message(group_id, user_id, reply, sender_type="agent", plan_id=run.get("plan_id"))
+    if shared_chat and not shared:
+        _post_to_shared_chat(shared_chat, user_id, run.get("plan_id"))
+
+    yield "result", {
+        "type": "result",
+        "reply": reply,
+        "places": places,
+        "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
+        **({"shared_chat": shared_chat} if shared_chat and not shared else {}),   # the app offers to continue there
+    }
+
+
+def _post_to_shared_chat(shared_chat: dict, user_id: str, plan_id: str | None) -> None:
+    """Someone was just invited from a private chat: open the shared plan chat with where the plan stands, so the
+    people invited can catch up and the conversation can carry on there (the agent's memory is the plan's either way).
+
+    Built from the plan's data only (plan_summary), never from the private conversation or the agent's reply to it:
+    what the organizer said in private stays private."""
+    from app.agents.plan_summary import handoff_summary
+    from app.chat.agent_runner import plan_options_card
+    text = handoff_summary(plan_id) if plan_id else None
+    if not text:
+        return
+    card = plan_options_card(plan_id)
+    save_message(shared_chat["conversation_id"], user_id, text, sender_type="agent", plan_id=plan_id,
+                 card=card, card_type="options" if card else None)
+
+
+def run_agent(user_id: str, group_id: str, message: str, user_timezone: str = None) -> dict:
+    """Non-streaming convenience: run the agent and return the final result dict."""
+    final = {"reply": "", "places": []}
+    for event_type, payload in run_agent_stream(user_id, group_id, message, user_timezone):
+        if event_type == "result":
+            final = payload
+    return final

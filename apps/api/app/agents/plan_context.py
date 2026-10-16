@@ -1,0 +1,101 @@
+"""What the agent is told about the current plan, rebuilt from the database at every model step.
+
+The transcript is only a short window (see orchestrator.trim), so facts must not depend on it.
+This block carries the plan's real state, including the `option_id`s the booking tools need, and
+says plainly that it is authoritative. It holds only what the group may see: who is in and how they
+answered, never anyone's preferences, calendar or private notes.
+"""
+
+import logging
+
+from sqlalchemy import select
+
+from app.agents import plan_status
+from app.db.models import Booking, Guest, PlanOption, PlanParticipant, PlanSuggestion, User
+from app.db.session import session_scope
+from app.persistence import plans as plan_store
+from app.persistence import votes
+from app.persistence.messages import _uuid
+from app.persistence.plan_edits import BUDGET_WORDS, when_text
+
+log = logging.getLogger(__name__)
+MAX_OPTIONS, MAX_OTHER_PLANS = 8, 5
+
+
+def _when(plan) -> str:
+    return when_text(plan.start_at, plan.timezone) + f" ({plan.timezone})" if plan.start_at else "not set yet"
+
+
+def _plan_line(plan) -> str:
+    return f"- {plan.id} — {plan.title or 'Untitled plan'} — {plan.status} — {_when(plan)}"
+
+
+def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
+    """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on)."""
+    try:
+        with session_scope() as s:
+            plan = plan_store.current_plan(s, chat_id, plan_id) if plan_id else plan_store.current_plan(s, chat_id)
+            others = [p for p in plan_store.chat_plans(s, chat_id) if plan is None or p.id != plan.id][:MAX_OTHER_PLANS]
+            other_lines = ("\n\nOther plans in this chat (use switch_plan with the id only if the person is clearly talking about one):\n"
+                           + "\n".join(_plan_line(p) for p in others)) if others else ""
+            if plan is None:
+                return ("# This plan\nThis chat has no plan yet. One is created when you resolve who is joining. "
+                        "Don't call tools that need a plan until then." + other_lines)
+
+            me = _uuid(user_id)
+            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)))
+            names = {u.id: u.display_name for u in s.scalars(select(User).where(User.id.in_([p.user_id for p in parts if p.user_id])))}
+            guests = {g.id: g.display_name for g in s.scalars(select(Guest).where(Guest.id.in_([p.guest_id for p in parts if p.guest_id])))}
+            people = ", ".join(
+                f"{names.get(p.user_id) or guests.get(p.guest_id) or 'Someone'}"
+                f"{' (guest)' if p.guest_id else ''}{' [organizer]' if p.is_organizer else ''}: {p.response_status}" for p in parts)
+            speaker = next((p for p in parts if p.user_id == me), None)
+            who = ("the organizer" if speaker and speaker.is_organizer else "a participant") if speaker else "NOT in this plan"
+
+            summary = votes.summary(s, plan)
+            tally = {o["option_id"]: o["votes"] for o in summary["options"]}
+            pick = plan_status.group_pick(summary)
+            options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(MAX_OPTIONS)))
+            option_lines = "\n".join(
+                f"  {o.rank}. {o.name} — option_id {o.id} — {int(o.match_score)}% match — {tally.get(str(o.id), 0)} vote(s)"
+                + (f" — recommended by {' and '.join(o.snapshot['recommended_by'])}" if (o.snapshot or {}).get("recommended_by") else "")
+                for o in options) or "  (none yet: search and rank venues first)"
+
+            booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status.in_(("held", "confirmed"))))
+            if booking is not None:
+                venue = s.get(PlanOption, booking.option_id).name
+                booking_line = (f"{booking.status} at {venue} for {booking.party_size}, "
+                                f"{when_text(booking.start_at, plan.timezone)}, code {booking.confirmation_number}")
+            else:
+                booking_line = "none"
+                last = s.scalar(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at.desc()))
+                if last is not None and last.status == "cancelled" and last.cancelled_reason == "by_venue":
+                    booking_line = (f"none. The venue cancelled the earlier reservation at {s.get(PlanOption, last.option_id).name} "
+                                    f"({when_text(last.start_at, plan.timezone)}); nobody was charged. Offer to find another table "
+                                    "(another time or another option) and book again only when the organizer confirms")
+
+            budget_line = (f"{BUDGET_WORDS[plan.budget_tier]} (set for this plan: use it when ranking, even after people join or leave)"
+                           if plan.budget_tier else "not set for this plan (from people's profiles)")
+
+            open_suggestions = []
+            for sug in s.scalars(select(PlanSuggestion).where(PlanSuggestion.plan_id == plan.id, PlanSuggestion.status == "open")):
+                by = s.get(PlanParticipant, sug.participant_id)
+                what = (f"time {when_text(sug.proposed_start_at, plan.timezone)}" if sug.kind == "time"
+                        else f"venue {s.get(PlanOption, sug.proposed_option_id).name}" if sug.kind == "venue" else (sug.note or "other"))
+                open_suggestions.append(f"{names.get(by.user_id, 'Someone')}: {what}")
+
+            return (
+                "# This plan (read from the database just now — authoritative; trust it over anything said earlier)\n"
+                f"- Plan {plan.id}: {plan.title or 'untitled'}; status {plan.status}; version {plan.version}\n"
+                f"- You are talking with {names.get(me, 'someone')}, {who}\n"
+                f"- When: {_when(plan)}; area: {plan.area_preference or 'not set'}; party size: {plan.party_size or 'not set'}\n"
+                f"- Budget: {budget_line}\n"
+                f"- People: {people}\n"
+                f"- Options (use these exact option_ids with the booking tools):\n{option_lines}\n"
+                f"- Votes: {plan_status.pick_line(pick)}\n"
+                f"- Booking: {booking_line}\n"
+                f"- Open suggestions: {'; '.join(open_suggestions) or 'none'}"
+                + other_lines)
+    except Exception:
+        log.exception("could not build the plan context (chat=%s, plan=%s)", chat_id, plan_id)
+        return ""

@@ -1,8 +1,28 @@
 fastapi
-uvicorn
+uvicorn[standard]
 python-dotenv
 requests
 pydantic
+# LangGraph + LangChain
 langgraph
-google-genai
+langchain
+langchain-core
+langchain-google-vertexai
 langsmith
+# Database (Postgres: local Docker + Cloud SQL)
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.1
+psycopg-pool>=3.2
+pgvector>=0.3
+langgraph-checkpoint-postgres
+# Google
+google-genai
+google-auth
+google-cloud-kms        # Cloud KMS for calendar tokens in production (SEATALL_KMS_KEY)
+cryptography           # local development key (Fernet)
+# Utilities
+pyyaml
+tzdata
+# Optional: Jev (TypeSafe AI) for the shadow reply classifier; imported only when SEATALL_REPLY_CLASSIFIER=jev
+typesafe-sdk==0.7.4

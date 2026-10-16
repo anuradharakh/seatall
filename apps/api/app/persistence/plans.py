@@ -1,0 +1,399 @@
+"""Plans, participants and options in Postgres (DATA_MODEL.md §2.3).
+
+A chat finds its current plan by `plans.thread_id` (the conversation id the client
+sends, also the agent's LangGraph thread). The agent tools call the `record_*`
+helpers; they are best-effort and never break a chat turn. Booking and cancelling
+use the strict helpers (`current_plan`, `plan_view`) instead.
+"""
+
+import logging
+import uuid
+from decimal import Decimal
+
+from sqlalchemy import func, select
+
+from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, User
+from app.db.session import session_scope
+from app.chat.service import ensure_plan_conversation
+from app.persistence.messages import _uuid
+from app.services.consensus import _price_tier
+
+log = logging.getLogger(__name__)
+
+OPEN = ("draft", "planning", "ready_to_book")      # still being planned
+CURRENT = OPEN + ("booked",)                       # what a chat can still act on
+
+
+def current_plan(session, thread_id: str, plan_id: str | None = None) -> Plan | None:
+    """The plan a run is about, in the chat `thread_id` (the chat, not the agent's memory key).
+
+    With `plan_id` (resolved by the server and injected into the run): exactly that plan, and only
+    if it belongs to this chat and is not finished or cancelled; otherwise None, never another plan.
+    Without it: the chat's default plan, the newest one still being planned, else the newest booked one.
+    """
+    if plan_id is not None:
+        pid = _uuid(plan_id)
+        plan = session.get(Plan, pid) if pid else None
+        return plan if plan is not None and plan.thread_id == thread_id and plan.status in CURRENT else None
+    return session.scalar(
+        select(Plan)
+        .where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
+        .order_by((Plan.status == "booked").asc(), Plan.created_at.desc())
+        .limit(1)
+    )
+
+
+def current_plan_id(thread_id: str, plan_id: str | None = None) -> str | None:
+    with session_scope() as s:
+        plan = current_plan(s, thread_id, plan_id)
+        return str(plan.id) if plan else None
+
+
+def run_default_plan_id(thread_id: str, user_id: str) -> str | None:
+    """Which plan a new message in this chat is about: the one the last agent run ended on if it is
+    still going (so "yes, cancel it" stays with the plan being discussed), else the chat's default."""
+    from app.persistence.messages import last_agent_plan
+    focus = last_agent_plan(thread_id, user_id)
+    if focus:
+        picked = current_plan_id(thread_id, focus)
+        if picked:
+            return picked
+    return current_plan_id(thread_id)
+
+
+def chat_plans(session, thread_id: str) -> list[Plan]:
+    """Every plan of this chat that is still going (being planned or booked), default first."""
+    return list(session.scalars(
+        select(Plan).where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
+        .order_by((Plan.status == "booked").asc(), Plan.created_at.desc())))
+
+
+def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = None, plan_id: str | None = None) -> Plan | None:
+    """The run's plan if it is still open; otherwise a new one (organizer = this user).
+
+    None when the user is not a real SeatAll user (nothing to attach a plan to).
+    """
+    organizer = _uuid(user_id)
+    if not organizer or session.get(User, organizer) is None:
+        return None
+    plan = current_plan(session, thread_id, plan_id)
+    if plan is None or plan.status not in OPEN:
+        plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
+        session.add(plan)
+        session.flush()
+        session.add(PlanParticipant(
+            plan_id=plan.id, user_id=organizer, is_organizer=True, response_status="accepted",
+        ))
+    gid = _uuid(group_id)
+    if gid and plan.group_id != gid and session.get(Group, gid) is not None:
+        plan.group_id = gid
+    return plan
+
+
+def sync_participants(session, plan: Plan, member_ids: list[str]) -> list[uuid.UUID]:
+    """Make the plan's member participants match `member_ids` (the organizer stays). Returns who was added."""
+    wanted = {u for u in map(_uuid, member_ids) if u and session.get(User, u) is not None}
+    wanted.add(plan.organizer_id)
+    rows = list(session.scalars(
+        select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None))
+    ))
+    have = {r.user_id for r in rows}
+    for row in rows:
+        if row.user_id not in wanted and row.response_status != "declined":    # a decline is a record worth keeping
+            session.delete(row)
+    if wanted - have or any(r.user_id not in wanted and r.response_status != "declined" for r in rows):
+        plan.version += 1                               # the roster changed
+    for uid in wanted - have:
+        session.add(PlanParticipant(
+            plan_id=plan.id, user_id=uid, response_status="pending",
+            invited_by=plan.organizer_id, plan_prefs_source="self",
+        ))
+    plan.party_size = len(wanted) - sum(1 for r in rows if r.user_id in wanted and r.response_status == "declined")
+    session.flush()
+    ensure_plan_conversation(session, plan.id)
+    return sorted(wanted - have)
+
+
+def _tier(price_level) -> int | None:
+    tier = _price_tier(price_level)
+    return tier if tier and 1 <= tier <= 4 else None
+
+
+def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
+    """Upsert the ranked venues as plan options; returns them with their `option_id`.
+
+    Options from an earlier ranking that are not in this one stay, ranked after the
+    new ones (votes and bookings may point at them).
+    """
+    existing = {
+        o.external_id: o
+        for o in session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id, PlanOption.source == "google_places"))
+    }
+    # A place someone recommended stays on top whatever the scores say (see recommend_option).
+    pinned = {ext for ext, o in existing.items() if (o.snapshot or {}).get("recommended_by")}
+    ranked = sorted(ranked, key=lambda v: v.get("place_id") not in pinned)
+    out, rank, seen = [], 0, set()
+    for venue in ranked:
+        ext = venue.get("place_id")
+        if not ext or ext in seen:
+            out.append(venue)
+            continue
+        seen.add(ext)
+        rank += 1
+        opt = existing.get(ext) or PlanOption(plan_id=plan.id, source="google_places", external_id=ext)
+        opt.name = venue.get("name") or ext
+        opt.area = venue.get("address")
+        opt.price_tier = _tier(venue.get("price_level"))
+        opt.rank = rank
+        opt.match_score = Decimal(str(min(100, max(0, venue.get("group_match_score") or 0))))
+        opt.match_reasons = list(venue.get("match_reasons") or [])
+        keep = {"recommended_by": opt.snapshot["recommended_by"]} if (opt.snapshot or {}).get("recommended_by") else {}
+        opt.snapshot = {**{k: v for k, v in venue.items()
+                           if k not in ("group_match_score", "match_reasons", "option_id", "recommended_by")}, **keep}
+        session.add(opt)
+        session.flush()
+        out.append({**venue, "option_id": str(opt.id)})
+    for ext, opt in existing.items():
+        if ext not in seen:
+            rank += 1
+            opt.rank = rank
+    if pinned:                                          # recommended places first, even if this search didn't return them
+        session.flush()
+        every = sorted(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id)),
+                       key=lambda o: (o.external_id not in pinned, o.rank))
+        for i, o in enumerate(every, start=1):
+            o.rank = i
+    plan.version += 1                                   # the options people are looking at changed
+    return out
+
+
+def recommend_option(plan_id: str, user_id: str, option_id: str) -> dict:
+    """Mark a plan option as recommended by this person (they want to share it, whatever the scores say).
+
+    Kept in the option's snapshot (`recommended_by`: names), so re-ranking never drops it and it stays on top."""
+    pid, uid, oid = _uuid(plan_id), _uuid(user_id), _uuid(option_id)
+    with session_scope() as s:
+        opt = s.get(PlanOption, oid) if oid else None
+        member = s.scalar(select(PlanParticipant.id).where(PlanParticipant.plan_id == pid, PlanParticipant.user_id == uid)) \
+            if pid and uid else None
+        if opt is None or opt.plan_id != pid or member is None:
+            return {"done": False, "message": "That option isn't part of a plan you're in."}
+        name = s.get(User, uid).display_name
+        by = list((opt.snapshot or {}).get("recommended_by") or [])
+        if name not in by:
+            by.append(name)
+        opt.snapshot = {**(opt.snapshot or {}), "recommended_by": by}
+        others = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == pid, PlanOption.id != opt.id)
+                                .order_by(PlanOption.rank)))
+        opt.rank = 1                                    # on top, the rest keep their order after it
+        for i, o in enumerate(others, start=2):
+            o.rank = i
+        plan = s.get(Plan, pid)
+        plan.version += 1
+        return {"done": True, "recommended": opt.name, "recommended_by": by}
+
+
+def default_to_chat_group(session, plan: Plan, thread_id: str) -> None:
+    """A plan made in a group chat that never resolved who is coming defaults to that group
+    (what resolve_participants does too), so the whole group can see it and vote."""
+    conv_id = _uuid(thread_id)
+    conv = session.get(Conversation, conv_id) if conv_id else None
+    if conv is None or conv.kind != "group":
+        return
+    count = session.scalar(select(func.count()).select_from(PlanParticipant).where(PlanParticipant.plan_id == plan.id))
+    if count != 1:
+        return
+    members = session.scalars(select(GroupMember.user_id).where(
+        GroupMember.group_id == conv.group_id, GroupMember.status == "active"))
+    plan.group_id = conv.group_id
+    sync_participants(session, plan, [str(m) for m in members])
+
+
+def record_participants(thread_id: str, user_id: str, group_id: str | None, member_ids: list[str],
+                        plan_id: str | None = None, on_plan=None) -> dict:
+    """Tool hook: resolving who is coming creates/updates the plan and its participants.
+    `on_plan(plan_id)` tells the caller which plan that was (it may be a new one).
+
+    Someone added to a plan made outside a group chat is invited: a bell alert for them and a line in the plan's
+    shared chat. (In a group chat everyone already sees the conversation, so nobody is alerted.) Returns
+    {"invited": [names], "plan_chat_id": the shared chat's id or None}."""
+    from app.persistence import plan_chat           # plan_chat -> chat.service; imported here to keep this module light
+    out, line, conv = {"invited": [], "plan_chat_id": None}, None, None
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, group_id, plan_id)
+            if plan is None:
+                return out
+            added, pid = sync_participants(s, plan, member_ids), str(plan.id)
+            if on_plan:
+                on_plan(pid)
+            origin = s.get(Conversation, _uuid(thread_id)) if _uuid(thread_id) else None
+            in_group_chat = origin is not None and origin.kind == "group"
+            conv = s.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
+            out["plan_chat_id"] = str(conv) if conv else None
+            if added and not in_group_chat:
+                names = [u.display_name for u in s.scalars(select(User).where(User.id.in_(added)))]
+                host = s.get(User, plan.organizer_id).display_name
+                what = plan.title or "a plan"
+                plan_chat.notify(s, plan, "invited", f"{host} invited you to {what}. Open the plan chat to talk it over.",
+                                 only=list(added))
+                line = f"{host} invited {' and '.join(names)} to this plan."
+                out["invited"] = names
+        if line and conv:
+            plan_chat.announce(conv, user_id, line, pid)
+    except Exception:
+        log.exception("could not record participants (thread=%s)", thread_id)
+    return out
+
+
+def open_plan_id(thread_id: str, user_id: str, plan_id: str | None = None, on_plan=None) -> str | None:
+    """Tool hook: the run's open plan, created if the chat has none yet (so a constraint said before any plan
+    exists, like "somewhere cheaper", is not lost). None when the user is not a real SeatAll user."""
+    with session_scope() as s:
+        plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+        if plan is None:
+            return None
+        default_to_chat_group(s, plan, thread_id)
+        pid = str(plan.id)
+    if on_plan:
+        on_plan(pid)
+    return pid
+
+
+def participant_user_ids(session, thread_id: str, plan_id: str | None = None) -> list[str]:
+    """SeatAll users already in the run's open plan (organizer first); [] when the chat has no plan."""
+    plan = current_plan(session, thread_id, plan_id)
+    if plan is None or plan.status not in OPEN:
+        return []
+    rows = session.scalars(select(PlanParticipant).where(
+        PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None))
+        .order_by(PlanParticipant.is_organizer.desc(), PlanParticipant.created_at))
+    return [str(r.user_id) for r in rows]
+
+
+def plan_budget(session, thread_id: str, plan_id: str | None = None) -> int | None:
+    """The budget set on the run's plan, if any."""
+    plan = current_plan(session, thread_id, plan_id)
+    return plan.budget_tier if plan is not None else None
+
+
+def record_options(thread_id: str, user_id: str, ranked: list[dict], plan_id: str | None = None, on_plan=None) -> list[dict]:
+    """Tool hook: ranking writes plan options; returns the venues with `option_id` added."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+            if plan is None:
+                return ranked
+            default_to_chat_group(s, plan, thread_id)
+            out = save_options(s, plan, ranked)
+            if on_plan:
+                on_plan(str(plan.id))
+            return out
+    except Exception:
+        log.exception("could not record options (thread=%s)", thread_id)
+        return ranked
+
+
+def _iso(dt):
+    return dt.isoformat() if dt else None
+
+
+def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
+    """The plan as the API returns it: participants, ranked options, votes, bookings.
+
+    `book_option_ids` (the leading options) is only filled for the organizer."""
+    from app.persistence import votes
+    people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
+        select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
+    guest_names = {g.id: g.display_name for g in session.scalars(select(Guest).where(Guest.id.in_(
+        select(PlanParticipant.guest_id).where(PlanParticipant.plan_id == plan.id))))}
+    participants_list = list(session.scalars(
+        select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)
+    ))
+    participants = participants_list
+    options = session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
+    bookings = session.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at))
+    return {
+        "id": str(plan.id),
+        "status": plan.status,
+        "thread_id": plan.thread_id,
+        "organizer_id": str(plan.organizer_id),
+        "group_id": str(plan.group_id) if plan.group_id else None,
+        "party_size": plan.party_size,
+        "version": plan.version, "revision": plan.revision, "timezone": plan.timezone,
+        "start_at": _iso(plan.start_at), "end_at": _iso(plan.end_at),
+        "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
+        "votes": votes.summary(session, plan),
+        "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
+        "my_rsvp": next((p.response_status for p in participants_list if p.user_id == viewer), None) if viewer else None,
+        "book_option_ids": votes.summary(session, plan)["leading_option_ids"] if viewer == plan.organizer_id else [],
+        "participants": [{
+            "user_id": str(p.user_id) if p.user_id else None,
+            "name": people[p.user_id].display_name if p.user_id in people else guest_names.get(p.guest_id),
+            "is_guest": p.guest_id is not None,
+            "is_organizer": p.is_organizer,
+            "response_status": p.response_status,
+        } for p in participants],
+        "options": [{
+            "id": str(o.id), "name": o.name, "area": o.area, "rank": o.rank,
+            "price_tier": o.price_tier, "match_score": float(o.match_score), "match_reasons": o.match_reasons,
+        } for o in options],
+        "bookings": [{
+            "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),
+            "party_size": b.party_size, "confirmation_number": b.confirmation_number,
+            "cancellation_policy": b.cancellation_policy, "end_at": _iso(b.end_at),
+            "cancelled_at": _iso(b.cancelled_at), "cancelled_reason": b.cancelled_reason,
+            "cancellation_fee_cents": b.cancellation_fee_cents,
+        } for b in bookings],
+    }
+
+
+def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
+    """('ok', view) | ('not_found', None) | ('forbidden', None) for a participant check."""
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    if not pid:
+        return "not_found", None
+    with session_scope() as s:
+        plan = s.get(Plan, pid)
+        if plan is None:
+            return "not_found", None
+        member = uid and s.scalar(
+            select(PlanParticipant.id).where(PlanParticipant.plan_id == pid, PlanParticipant.user_id == uid)
+        )
+        if not member:
+            return "forbidden", None
+        return "ok", plan_view(s, plan, uid)
+
+
+def my_plans(user_id: str, limit: int = 5) -> list[dict]:
+    """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
+
+    Each carries what the home screen shows: the venue (booked, else chosen, else the top option), when, how many
+    have said yes, and the group it lives in or its own shared plan chat (so the app can open that chat)."""
+    uid = _uuid(user_id)
+    if uid is None:
+        return []
+    with session_scope() as s:
+        plans = list(s.scalars(
+            select(Plan).join(PlanParticipant, PlanParticipant.plan_id == Plan.id)
+            .where(PlanParticipant.user_id == uid, Plan.status.in_(CURRENT))
+            .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()).limit(limit)))
+        out = []
+        for plan in plans:
+            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)))
+            booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed"))
+            option_id = booking.option_id if booking else plan.selected_option_id
+            option = s.get(PlanOption, option_id) if option_id else s.scalar(
+                select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(1))
+            group = s.get(Group, plan.group_id) if plan.group_id else None
+            plan_chat = s.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
+            out.append({
+                "id": str(plan.id), "title": plan.title, "status": plan.status,
+                "venue_name": option.name if option else None, "booked": booking is not None,
+                "confirmation_number": booking.confirmation_number if booking else None,
+                "start_at": _iso(plan.start_at), "timezone": plan.timezone,
+                "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
+                "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
+                "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
+            })
+        return out

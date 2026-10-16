@@ -1,0 +1,8 @@
+{
+  "_note": "Copy to accounts.local.json (git-ignored). Map seed handles to test Gmail accounts for Google Calendar testing.",
+  "alberto": "seatall.test.alberto@gmail.com",
+  "anu": "seatall.test.anu@gmail.com",
+  "beste": "seatall.test.beste@gmail.com",
+  "minhae": "seatall.test.minhae@gmail.com",
+  "sam": "seatall.test.sam@gmail.com"
+}

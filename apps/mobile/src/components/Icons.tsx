@@ -36,6 +36,13 @@ export const FriendsIcon = ({ color = "#000", size = 22, filled }: IconProps) =>
   </Svg>
 );
 
+export const ChatIcon = ({ color = "#000", size = 22, filled }: IconProps) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M4 5.5A2.5 2.5 0 016.5 3h11A2.5 2.5 0 0120 5.5v8a2.5 2.5 0 01-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 014 13.5v-8z"
+      stroke={color} strokeWidth={1.8} strokeLinejoin="round" fill={filled ? color : "none"} fillOpacity={filled ? 0.12 : 0} />
+  </Svg>
+);
+
 export const ProfileIcon = ({ color = "#000", size = 22, filled }: IconProps) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Circle cx="12" cy="8.5" r="3.8" stroke={color} strokeWidth={1.8}

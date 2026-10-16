@@ -1,0 +1,108 @@
+# SeatAll — context for Claude Code
+
+SeatAll is a UChicago capstone: a group-outing planner. Friends chat in a group, the agent
+(`@SeatAll`) proposes venues, members vote, and the plan organizer books. This repo is the
+**production system** (target: GCP), not a POC.
+
+- **In scope:** `apps/api` (FastAPI + LangGraph ReAct agent, Gemini on Vertex AI) and `apps/mobile`
+  (Expo, shipped as a **web** app). `apps/fake_booking` = the booking service (Alberto; a demo provider with its own Postgres schema).
+  `apps/mcp` is archived — don't touch it.
+- **Team:** Anu (owner of data model + memory, works with Claude), Beste, Alberto, Minhae (testing).
+
+## Read first
+
+`docs/README.md` (index) → `docs/ROLLOUT_PLAN.md` (steps S0–S20, the working agreement) →
+`docs/DATA_MODEL.md` (schema source of truth) → `docs/MEMORY.md` → `docs/ARCHITECTURE.md`,
+`docs/AGENT_DESIGN.md`, `docs/QA_TEST_PLAN.md` (TEST_001 "3 Girls" happy path, scenarios A/B/C).
+
+## Working agreement (must follow)
+
+1. **Plan before code.** Small steps, one rollout step (S<n>) at a time.
+2. After each step: show `git status` + diff summary, run the tests, then **stop and wait for Anu's
+   explicit "approved, commit"** before committing.
+3. **Never push, never change GCP** (Cloud SQL, Cloud Run, secrets, IAM) without separate explicit approval.
+4. Commits: **Conventional Commits** with a scope — `feat(db): …`, `fix(api): …`, `docs(plan): …`,
+   `refactor(…)`, `test(…)`, `chore(…)`. Body explains why and ends with `Plan step: S<n>`.
+5. **No merge commits** — rebase unpushed work onto `origin/master`.
+6. Keep code minimal; update the docs in the same commit when a decision or schema changes.
+7. **Secrets:** never print or commit values from `apps/api/.env` or `apps/api/seed/accounts.local.json`
+   (both git-ignored). Real emails never go into committed files.
+
+## Key decisions
+
+- Postgres only (local Docker → Cloud SQL), **no Firestore**. One environment: **GCP prod**, proven locally first.
+- The only agent is the ReAct agent (`create_react_agent`, `app/agents/orchestrator.py`). The old fixed node pipeline and its `SEATALL_USE_AGENT` flag were removed (2026-10-11): it needed Gemini too, so it was no safety net. A failed turn ends with a plain "Sorry, I couldn't finish that" reply (`/chat`, `/chat/stream`, the conversation API), never a broken stream. No state lives in Python dicts.
+- Memory: short-term = LangGraph `PostgresSaver` (schema `langgraph`), one thread per plan (`thread_id = plans.id`; the chat's id until a plan exists), the plan chosen by the server and injected into the run, context rebuilt from the tables and the transcript trimmed (decision 2026-10-10); long-term = `PostgresStore` +
+  pgvector + `user_signals` / `memory_suggestions` tables. Postgres tables are the source of truth.
+- Live group chat: SSE + Postgres LISTEN/NOTIFY. Say "group", never "room".
+- Roles: one **group admin** per group; the **plan organizer** alone sees Book. Advisory voting
+  (`plan_votes`, one vote per participant, most-voted option gets the Book button). No deadline.
+- `friends` table = one-sided adds (source `contacts` | `handle`), **no request/accept flow**.
+  Friends shown = friends rows ∪ shared-group members. Admin creates groups from friends.
+- Preferences are tri-state: `None` = never answered, `[]` = answered "none"; `declined_fields`;
+  `field_meta[field].source` = onboarding | profile | chat | accepted_suggestion | inferred.
+
+## Commands (repo root; `make help` lists all)
+
+```
+make setup / make db-up / make db-check
+make migrate      # alembic upgrade head + LangGraph tables (scripts/setup_langgraph.py) + booking service schema
+make accounts      # create seed/accounts.local.json (handle -> Google account) from the example if missing (make setup runs it)
+make seed         # idempotent seed: 12 personas + 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test); `make seed ARGS=--all-groups` = the 17 scenario groups the tests use; make fresh = redo + seed
+make reset-demo   # delete local plans/chats/groups + agent short-term memory, reload the 4 demo groups (keeps people, preferences, calendars)
+make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests + make test-booking
+make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
+make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
+```
+
+Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `seatall-postgres`.
+Prod plan: Cloud SQL instance `seatall-db`, database `seatall`, user `seatall_app`.
+Gemini needs `gcloud auth application-default login` on the Mac (Anu does this herself).
+
+## Code map (data + memory + booking)
+
+- `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`.
+- `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
+  uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
+- `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
+- `apps/api/app/persistence/calendar.py` + `app/security/crypto.py` — Google Calendar connections in Postgres, refresh token encrypted (KMS in prod, local key in dev). No SQLite anywhere in `apps/api`.
+- `apps/api/seed/` — `data.py`, `mock_calendars.json` (dev-only: only marks who "has a calendar" in a plan's scheduling summary; availability reads real connections),
+  `accounts.local.json` (git-ignored test Gmail mapping).
+- `apps/fake_booking/` — booking service: `app/store.py` (SQL), `migrations/` (schema `booking`), `scripts/setup_database.py` (role + schema), own tests and README. SeatAll talks to it only via `app/services/booking_provider.py` (HTTP).
+- `apps/mobile/src/components/` — `MessagesScreen` (Chats tab: every group chat, plan chat and past 1:1 SeatAll chat; `GET /api/me/conversations`, `app/chat/hub.py`, read-only), `GroupChatScreen` (chat, vote cards), `BookPanel` (Book / Cancel), `PlanDetailScreen` (tap a plan on Home: time, place, guests, booking + cancellation window, I'm in / leave, cancel plan, open chat), `HomeScreen`, `NotificationsPanel`, `RichText`.
+- `docs/ARCHITECTURE.md` — the diagrams (system, agent run, confirmation gate, venue cancellation, data, deployment).
+- `apps/api/tests/fixtures/` — Beste's original mock personas/groups (fixed `user_001` ids) for the
+  resolution scenario tests; `tests/db/` = tests against real Postgres.
+
+## Status (update this section after every commit)
+
+Branch `feature/postgres-memory` (tracks origin; many local commits are **not pushed**: push only when Anu asks).
+Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` (rewritten by `npm install`) is deliberately left uncommitted.
+
+**Done and committed (local):**
+- S1–S2 Postgres + schema; S4 seed (12 people + **4 demo groups**: Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test; `make reset-demo`); S5 directory adapter; S6 short-term memory.
+- S7 plans/options/bookings through the agent tools **and the web Book / Cancel buttons** (`POST /api/plans/{id}/book`, preview then confirm).
+- S8 live group chat (SSE + LISTEN/NOTIFY); S9 long-term memory; S15 plan flows (RSVP, suggest a change, reschedule, hand off, cancel plan, availability slots, plan versions); S16a/b calendar in Postgres (encrypted, free/busy only, signed OAuth state; S16c contacts import not built).
+- **ReAct agent is the only agent** (flag and fixed pipeline removed 2026-10-11). One memory per plan; plan facts re-read from the tables; code-enforced confirmation (`pending_actions`) for book / cancel booking / cancel plan / reschedule / hand off (`update_plan_details` and `decide_suggestion` still use the model-set `confirmed` flag). Named times ("lunch", "afternoon") resolve on the server (`services/time_text.py`).
+- **Booking service on Postgres, BK1–BK6** (schema `booking`, role `booking_app`, own Alembic): service key, prod guards, `/health/ready`; SeatAll reconciles with it (`services/booking_sync.py`), so a venue-side cancellation puts the plan back to planning, tells the group, and the agent offers another table (demo trigger `POST /api/demo/plans/{id}/venue-cancel`, needs `SEATALL_DEMO_TOOLS`). Plan: `docs/BOOKING_SERVICE_ROLLOUT_PLAN.md`.
+- The agent reads the group chat it was not mentioned in (up to 15 messages since its last reply, as context) but answers only on `@SeatAll` or when the person it just asked a question replies (`agent_runner.unseen_chat`, `runner._with_background`, `answers_agent_question`; agent replies keep `reply_to_id`).
+- Web: Home shows real plans (`GET /api/me/plans`); the bell shows real notifications (`GET /api/me/notifications`, polled every 8 s); the agent's Markdown renders properly; landing screen lists Anu second and labels a never-filled-in person "Guest".
+- S23a: live Jev speak gate for group/plan chats (`app/chat/gate.py`, threshold 0.6, tag-only without a Jev key). S22g: shared chat opens with a plan-data summary, never the private reply (`plan_summary.py`).
+- S22a (branch `feature/plan-constraints-and-invites`, local only): price requests saved on the plan (`set_plan_budget`, `plans.budget_tier` wins in `build_plan_profile`, shown in the plan block). S22b: adding someone in a private chat is confirmed first (`confirm_invite`), adding is additive (`replace_people` for "just me and X"). S22c: invited people get an `invited` alert and a line in the plan chat (not in group-chat plans). S22d: Home and alerts open a plan's shared chat when it has no group (`plan_chat_id` in `/api/me/plans`). S22 complete (`docs/ROLLOUT_PLAN.md` §S22).
+- S21 (merged, PR #9): decision log `app/agents/decisions.py` → `activity_events` (`type = agent_decision`) + LangSmith. S21b: `get_plan_status` tool (`app/agents/plan_status.py`, pure `blockers()`). S21c: `cast_my_vote` (the sender only). S21d: booking warnings in the confirmation summary (re-checked at the yes). S21e: event-driven nudges (`app/agents/triggers.py`, `make triggers`, table `agent_triggers`). S21f: reply classifier in shadow mode (`app/chat/reply_classifier.py`, off by default; regex stays authoritative). S21g: Jev backend (`typesafe-sdk`, key `JEV_API`; note PyPI `typesafe` is an unrelated package). S21 complete; next is the eval harness.
+- S10: pre-run done by Claude (`docs/QA_TEST_PLAN.md` §7); **the team's own two-browser run is still open**.
+
+**Not done / waiting:**
+- S3, S11, S13, BK7 (Cloud SQL, Cloud Run) need Anu's explicit GCP approval. BK8 demo readiness follows.
+- **S12 login** (a user picker stands in; `user_id` travels in the URL). Plan: email + password for the test people (one shared dev password) and Google sign-in, cookie sessions.
+
+## Known gaps (next candidates)
+
+- **Availability-first:** tables are checked only after a venue and time are picked, so options can turn out to have no table; the demo restaurants only have dinner slots (17:00–21:30), so lunch always fails. Plan: check the top candidates against the booking service before showing them (no times on the cards), plus lunch/brunch slot templates.
+- Book is shown only on the most-voted option; with no votes nobody can book (open question: let the organizer book any option).
+- Tagging friends in chat; web screens for RSVP / suggestions / plan details / notes; group rename; starting a plan from plain chat.
+- `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.
+- `apps/api/app/registry/` (category loader) is dead code.
+- Four real emails remain in git history (`tests/fixtures/mock_users.py` was fixed in 688f5de); removing them needs a history rewrite and force-push, which needs Anu's approval.
+- `make migrate-redo` and `make db-reset` wipe the dev database (keep using `make reset-demo` for a clean chat).

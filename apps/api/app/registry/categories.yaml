@@ -1,0 +1,120 @@
+# SeatAll category registry.
+# This is "Event Metadata.xlsx" turned into config: the single source of truth for
+# what each outing type needs and how it gets booked. The orchestrator reads
+# `required_slots` to know what to ask; the booking gate reads them to know what to
+# enforce; `dietary_relevant` drives food-context gating.
+#
+# SCOPE: Only the Dining "reservation" subcategories are populated for real use in
+# this phase. Other categories are declared (name + flags) so the seams exist, but
+# they are marked `deferred: true` and have no handler yet.
+#
+# booking_mode values:
+#   reservation    -> table booking (OpenTable / Resy / venue site)   [BUILT]
+#   ticketed       -> buy tickets (Ticketmaster / Eventbrite)         [deferred]
+#   space          -> reserve a space/court (arena / studio)          [deferred]
+#   walkin         -> no booking needed, just go                      [partial]
+#   self_organized -> no external venue; coordination only            [deferred]
+
+categories:
+
+  dining:
+    label: Dining
+    subcategories:
+
+      brunch:
+        label: Brunch
+        booking_mode: reservation
+        booking_sources: [opentable, resy, restaurant_website]
+        required_slots: [date, party_size, who]
+        optional_slots: [cuisine, budget, time_of_day, location_area, occasion]
+        group_size: {min: 2, max: 10}
+        lead_time_days: {min: 1, max: 3}
+        duration_hrs: {min: 1.5, max: 2.0}
+        price_pp: {min: 20, max: 50}
+        dietary_relevant: true
+        agent_notes: "Weekend peak demand — book early. Check wait times. Vegan/GF options common."
+
+      casual_dinner:
+        label: Casual Dinner
+        booking_mode: reservation
+        booking_sources: [opentable, resy, restaurant_website]
+        required_slots: [date, party_size, who]
+        optional_slots: [cuisine, budget, time_of_day, location_area, occasion]
+        group_size: {min: 2, max: 12}
+        lead_time_days: {min: 1, max: 3}
+        duration_hrs: {min: 1.5, max: 2.5}
+        price_pp: {min: 20, max: 60}
+        dietary_relevant: true
+        agent_notes: "Most common use case. Check dietary across group. Budget most likely to surface here."
+
+      fine_dining:
+        label: Fine Dining
+        booking_mode: reservation
+        booking_sources: [restaurant_website, opentable]
+        required_slots: [date, party_size, who]
+        optional_slots: [cuisine, budget, time_of_day, location_area, occasion]
+        group_size: {min: 2, max: 8}
+        lead_time_days: {min: 7, max: 28}
+        duration_hrs: {min: 2.0, max: 3.0}
+        price_pp: {min: 80, max: 200}
+        dietary_relevant: true
+        agent_notes: "Long lead time required. Dress code may apply. Special-occasion flag likely. Confirm budget with all members."
+
+      fast_casual:
+        label: Casual Eats / Fast Casual
+        booking_mode: walkin
+        booking_sources: [walk_in, google_maps]
+        required_slots: [date, party_size, who]
+        group_size: {min: 2, max: 15}
+        price_pp: {min: 10, max: 25}
+        dietary_relevant: true
+        agent_notes: "Walk-in friendly. Good for spontaneous plans. Lower dietary conflict risk due to menu variety."
+
+      cafe_coffee:
+        label: Café / Coffee
+        booking_mode: walkin
+        booking_sources: [walk_in]
+        required_slots: [date, party_size, who]
+        group_size: {min: 1, max: 6}
+        price_pp: {min: 5, max: 15}
+        dietary_relevant: true
+        agent_notes: "Casual catch-ups / study sessions. Low planning overhead."
+
+  # ── Deferred categories: declared so the registry shape is proven, NOT built. ──
+  nightlife:
+    label: Nightlife
+    deferred: true
+  entertainment:
+    label: Entertainment
+    deferred: true
+  activity:
+    label: Activity
+    deferred: true
+  experiences:
+    label: Experiences
+    deferred: true
+  casual_hangouts:
+    label: Casual Hangouts
+    deferred: true
+  at_home:
+    label: At-Home Hangouts
+    deferred: true
+    default_booking_mode: self_organized
+
+# Special occasions are MODIFIERS that reshape a base subcategory (e.g. a birthday
+# dinner is still `dining/casual_dinner` but the honoree's prefs win). Declared here
+# for the seam; not applied this phase.
+occasion_modifiers:
+  birthday:
+    label: Birthday
+    prioritize_honoree: true
+    deferred: true
+  date_night:
+    label: Date Night
+    skip_group_calendar: true
+    weight_ambiance: high
+    deferred: true
+  anniversary:
+    label: Anniversary
+    prefer_elevated: true
+    deferred: true

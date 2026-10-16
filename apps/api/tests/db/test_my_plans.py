@@ -1,0 +1,64 @@
+"""The home screen's list of plans: real plans, only the person's own, not the finished ones."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.agents.tools import rank_venues
+from app.db.models import Plan, PlanParticipant
+from app.db.session import session_scope
+from app.persistence.plans import record_participants
+from scripts.seed import sid
+
+ANU, MINHAE, BESTE = (str(sid("user", h)) for h in ("anu", "minhae", "beste"))
+
+
+@pytest.fixture(scope="module")
+def client(seeded):
+    from main import app
+    return TestClient(app)
+
+
+def make(chat, people, days, venue, status="planning"):
+    record_participants(chat, people[0], None, people)
+    rank_venues.func(venues=[{"place_id": f"mp-{chat}", "name": venue, "address": "1 A St"}],
+                     config={"configurable": {"user_id": people[0], "thread_id": chat}})
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        plan.start_at = datetime.now(timezone.utc) + timedelta(days=days)
+        plan.status = status
+        return str(plan.id)
+
+
+def test_a_person_sees_their_own_open_plans_soonest_first(client):
+    later = make("mp-later", [ANU, MINHAE], 9, "Later Cafe")
+    soon = make("mp-soon", [ANU, MINHAE, BESTE], 2, "Soon Bistro")
+    make("mp-done", [ANU], 1, "Done Diner", status="completed")
+    make("mp-cancelled", [ANU], 1, "Cancelled Cafe", status="cancelled")
+    make("mp-theirs", [BESTE, MINHAE], 1, "Not Anus")
+
+    plans = client.get("/api/me/plans", params={"user_id": ANU}).json()["plans"]
+    assert [p["id"] for p in plans] == [soon, later]
+    first = plans[0]
+    assert first["venue_name"] == "Soon Bistro" and first["people"] == 3 and first["booked"] is False
+    assert first["accepted"] == 1                                   # the organizer counts themselves in
+
+    assert [p["venue_name"] for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]][:2] == ["Not Anus", "Soon Bistro"]
+    assert client.get("/api/me/plans", params={"user_id": "not-a-user"}).json() == {"plans": []}
+
+
+def test_a_plan_made_outside_a_group_carries_its_shared_chat_both_people_can_open(client):
+    """S22d: Anu invited to Minhae's plan from a private chat can open the plan chat from Home (and so can Minhae)."""
+    plan = make("chat_mp_shared", [MINHAE, ANU], 3, "Shared Spot")
+    solo = make("chat_mp_solo", [BESTE], 3, "Just Me")
+    mine = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": MINHAE}).json()["plans"]}
+    theirs = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": ANU}).json()["plans"]}
+    chat = mine[plan]["plan_chat_id"]
+    assert chat and mine[plan]["group_id"] is None and theirs[plan]["plan_chat_id"] == chat
+    assert client.get(f"/api/conversations/{chat}/messages", params={"user_id": ANU}).status_code == 200     # she may read it
+    assert any("invited Anu" in (m.get("text") or "") for m in
+               client.get(f"/api/conversations/{chat}/messages", params={"user_id": ANU}).json()["messages"])
+    beste = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]}
+    assert beste[solo]["plan_chat_id"] is None                                        # one person: no shared chat

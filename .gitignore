@@ -1,5 +1,7 @@
 # Environment & virtual environments
 .env
+# Seed: real/test account emails stay local
+apps/api/seed/accounts.local.json
 .env*.local
 .venv/
 
@@ -7,6 +9,15 @@
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
+
+# Local-only encryption key for dev (calendar refresh tokens); production uses Cloud KMS
+apps/api/.local_encryption_key
+apps/api/.local_oauth_state_secret
+
+# Local database files (nothing in the app uses SQLite any more)
+*.db
+*.db-shm
+*.db-wal
 
 # Dependencies
 node_modules/
@@ -48,7 +59,6 @@ yarn-error.*
 *.orig.*
 
 # Secrets
-.env
 *.env
 service-account*.json
 credentials*.json
@@ -57,3 +67,28 @@ credentials*.json
 apps/moonshot_mood_board/cache/
 apps/moonshot_mood_board/**/*.pkl
 apps/moonshot_mood_board/**/*.pickle
+
+# SeatAll MCP local runtime
+mcp/data/
+mcp/logs/
+mcp/.pytest_cache/
+mcp/.ruff_cache/
+mcp/.mypy_cache/
+mcp/*.sqlite
+mcp/*.sqlite3
+mcp/**/*.db
+
+# OAuth and local auth runtime files
+mcp/**/*token*
+mcp/**/*secret*
+mcp/**/*credential*
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# IDE settings
+.vscode/
+.idea/

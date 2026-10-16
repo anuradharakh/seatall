@@ -9,14 +9,18 @@ import {
   StyleSheet,
   Animated,
   Easing,
+  Linking,
 } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { Message, Place, User } from "../types";
+import { Message, Place, PrivateChat, Reservation, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
+import RichText from "./RichText";
+import { priceLabel } from "../constants/price";
+import { setAreaNearMe, stepPlanBudget } from "../services/chatApi";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { SparkleIcon, ArrowRightIcon, StarIcon, PinIcon, CheckIcon } from "./Icons";
 
@@ -24,6 +28,11 @@ type Props = {
   selectedUser: User;
   starterText?: string;
   onStarterTextConsumed?: () => void;
+  // Open a plan's shared chat (after someone was invited from this private chat).
+  onOpenSharedChat?: (conversationId: string, title: string) => void;
+  // A past 1:1 chat to reopen (from the Messages hub): its history and the chat id to continue with.
+  resume?: PrivateChat | null;
+  onResumeConsumed?: () => void;
 };
 
 type TraceStep = { id: number; text: string };
@@ -31,23 +40,62 @@ type TraceStep = { id: number; text: string };
 const SUGGESTIONS = ["Why this pick?", "Cheaper option", "Closer to me"];
 const CARD_TONES = ["sage", "rose", "warm", "clay", "dim"] as const;
 
+// Each chat is its own conversation on the backend. A fresh id per chat means old
+// chats never bleed into new ones — SeatAll still knows your saved profile, but it
+// doesn't assume you're continuing a previous conversation.
+const newConversationId = () =>
+  `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
 export default function ChatScreen({
   selectedUser,
   starterText,
   onStarterTextConsumed,
+  onOpenSharedChat,
+  resume,
+  onResumeConsumed,
 }: Props) {
   const [text, setText] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
   const [steps, setSteps] = useState<TraceStep[]>([]);
 
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome_user",
-      sender: "agent",
-      text: `Hi ${selectedUser.name}, I'm SeatAll. What kind of outing should we plan?`,
-    },
-  ]);
+  // One id per chat; regenerated whenever the user starts a new chat.
+  const [conversationId, setConversationId] = useState<string>(newConversationId);
+  // The plan this chat is working on (from the last reply), so buttons can act on it directly.
+  const [planId, setPlanId] = useState<string | null>(null);
+
+  const welcome = (): Message => ({
+    id: "welcome_user",
+    sender: "agent",
+    text: `Hi ${selectedUser.name}, I'm SeatAll. What kind of outing should we plan?`,
+  });
+
+  const [messages, setMessages] = useState<Message[]>([welcome()]);
+
+  // Wipe this conversation and start a clean one (new backend thread, empty UI).
+  const startNewChat = () => {
+    setConversationId(newConversationId());
+    setMessages([welcome()]);
+    setPlaces([]);
+    setSteps([]);
+    setText("");
+    setPlanId(null);
+  };
+
+  // Reopen a past private chat: same chat id, so SeatAll carries on with the same plan and memory.
+  useEffect(() => {
+    if (!resume) return;
+    setConversationId(resume.thread_id);
+    setPlanId(resume.plan_id);
+    setMessages([welcome(), ...resume.messages
+      .filter((m) => (m.text || "").trim())
+      .map((m) => ({ id: `h_${m.id}`, sender: (m.sender_type === "user" ? "user" : "agent") as Message["sender"], text: m.text as string }))]);
+    const lastCard = [...resume.messages].reverse().find((m) => (m.card as any)?.venues?.length);
+    setPlaces(((lastCard?.card as any)?.venues as Place[]) ?? []);
+    setSteps([]);
+    setText("");
+    onResumeConsumed?.();
+  }, [resume]);
 
   useEffect(() => {
     if (starterText) {
@@ -75,15 +123,45 @@ export default function ChatScreen({
     } else if (evt.type === "result") {
       setMessages((prev) => [
         ...prev,
-        { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply },
+        { id: `${Date.now()}_agent`, sender: "agent", text: evt.reply, sharedChat: evt.shared_chat },
       ]);
-      setPlaces(evt.places || []);
+      if (evt.plan_id) setPlanId(evt.plan_id);
+      // Only replace the carousel when this turn actually returned venues.
+      // Follow-ups ("why this one?") return none — keep the cards on screen.
+      if (evt.places && evt.places.length) setPlaces(evt.places);
     } else if (evt.type === "error") {
       setMessages((prev) => [
         ...prev,
         { id: `${Date.now()}_err`, sender: "agent", text: evt.text || "Something went wrong." },
       ]);
     }
+  };
+
+  // The suggestion buttons do their part in code (not left to the model to read the text), then ask SeatAll:
+  //   "Cheaper option" lowers the plan's budget, "Closer to me" sets the area to the person's home area,
+  //   "Why this pick?" names the venue it is about.
+  const onSuggestion = async (s: string) => {
+    if (s === "Why this pick?" && places[0]?.name) {
+      sendMessage(`Why this pick? (${places[0].name})`);
+      return;
+    }
+    if (s === "Closer to me" && planId) {
+      const r = await setAreaNearMe(selectedUser.user_id, planId).catch(() => null);
+      if (r?.area) {
+        sendMessage(`Closer to me (area is now ${r.area})`);
+        return;
+      }
+    }
+    if (s === "Cheaper option" && planId) {
+      const r = await stepPlanBudget(selectedUser.user_id, planId, "cheaper").catch(() => null);
+      if (r) {
+        // Tell SeatAll it is already saved, so it ranks at this budget instead of lowering it again.
+        const now = "$".repeat(r.budget_tier);
+        sendMessage(r.budget_tier < r.was ? `Cheaper option (budget is now ${now})` : `Cheaper option (budget is already ${now}, the lowest)`);
+        return;
+      }
+    }
+    sendMessage(s);
   };
 
   const sendMessage = async (override?: string) => {
@@ -103,9 +181,12 @@ export default function ChatScreen({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          group_id: "demo_group",
+          group_id: conversationId,
           user_id: selectedUser.user_id,
           message: outgoing,
+          // Where this device is right now, so "tomorrow" / "next Thursday" resolve
+          // on the user's calendar even when they're planning from another zone.
+          user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
 
@@ -156,7 +237,16 @@ export default function ChatScreen({
           <Text style={styles.contextTitle}>New plan</Text>
           <Text style={styles.contextSub}>Planning as {selectedUser.name}</Text>
         </View>
-        <Avatar name={selectedUser.name} size={30} tone="clay" />
+        <View style={styles.contextRight}>
+          <Pressable
+            onPress={startNewChat}
+            disabled={loading}
+            style={[styles.newChatBtn, loading && styles.newChatBtnDisabled]}
+          >
+            <Text style={styles.newChatText}>New chat</Text>
+          </Pressable>
+          <Avatar name={selectedUser.name} size={30} tone="clay" />
+        </View>
       </View>
 
       <FlatList
@@ -164,7 +254,7 @@ export default function ChatScreen({
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.threadContent}
-        renderItem={({ item }) => <Bubble message={item} />}
+        renderItem={({ item }) => <Bubble message={item} onOpenSharedChat={onOpenSharedChat} />}
         ListFooterComponent={
           <>
             {loading && <ThinkingTrace steps={steps} />}
@@ -185,7 +275,7 @@ export default function ChatScreen({
             {places.length > 0 && !loading && (
               <View style={styles.suggestions}>
                 {SUGGESTIONS.map((s) => (
-                  <Pressable key={s} onPress={() => sendMessage(s)}>
+                  <Pressable key={s} onPress={() => onSuggestion(s)}>
                     <Chip variant="ghost">{s}</Chip>
                   </Pressable>
                 ))}
@@ -222,7 +312,10 @@ export default function ChatScreen({
   );
 }
 
-function Bubble({ message }: { message: Message }) {
+function Bubble({ message, onOpenSharedChat }: {
+  message: Message;
+  onOpenSharedChat?: (conversationId: string, title: string) => void;
+}) {
   const isUser = message.sender === "user";
   return (
     <View
@@ -237,9 +330,21 @@ function Bubble({ message }: { message: Message }) {
           <Text style={styles.bubbleBrandText}>SeatAll</Text>
         </View>
       )}
-      <Text style={[styles.bubbleText, isUser && styles.userBubbleText]}>
-        {message.text}
-      </Text>
+      {isUser ? (
+        <Text style={[styles.bubbleText, styles.userBubbleText]}>{message.text}</Text>
+      ) : (
+        <RichText text={message.text} style={styles.bubbleText} />
+      )}
+      {!!message.sharedChat && !!onOpenSharedChat && (
+        <Pressable
+          style={styles.sharedChatButton}
+          accessibilityRole="button"
+          onPress={() => onOpenSharedChat(message.sharedChat!.conversation_id, `Plan with ${message.sharedChat!.with.join(" & ")}`)}
+        >
+          <Text style={styles.sharedChatButtonText}>Continue in the shared chat with {message.sharedChat.with.join(" & ")}</Text>
+          <ArrowRightIcon color={COLORS.card} size={14} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -326,7 +431,7 @@ function VenueCard({ place, index }: { place: Place; index: number }) {
               <Text style={styles.cardMetaText}> {place.rating} · </Text>
             </>
           )}
-          <Text style={styles.cardMetaText}>{place.price_level || "Price n/a"}</Text>
+          <Text style={styles.cardMetaText}>{priceLabel(place.price_level)}</Text>
         </View>
         {!!place.address && (
           <View style={styles.cardAddr}>
@@ -337,7 +442,42 @@ function VenueCard({ place, index }: { place: Place; index: number }) {
             </Text>
           </View>
         )}
+        {!!place.reservation && <ReservationRow reservation={place.reservation} />}
       </View>
+    </View>
+  );
+}
+
+function ReservationRow({ reservation }: { reservation: Reservation }) {
+  const { status, for_time, opentable_search_url } = reservation;
+  const label =
+    status === "reservable"
+      ? for_time
+        ? `Reservable · ${for_time}`
+        : "Reservable"
+      : status === "walk_in_only"
+      ? "Walk-in only"
+      : "Check availability";
+  const canBook = status !== "walk_in_only" && !!opentable_search_url;
+  const dotColor =
+    status === "reservable"
+      ? COLORS.primary
+      : status === "walk_in_only"
+      ? COLORS.faint
+      : COLORS.amber;
+
+  return (
+    <View style={styles.resvRow}>
+      <View style={[styles.resvDot, { backgroundColor: dotColor }]} />
+      <Text style={styles.resvText}>{label}</Text>
+      {canBook && (
+        <Pressable
+          onPress={() => Linking.openURL(opentable_search_url!)}
+          style={styles.resvBtn}
+        >
+          <Text style={styles.resvBtnText}>Book on OpenTable</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -357,6 +497,17 @@ const styles = StyleSheet.create({
   },
   contextTitle: { fontFamily: FONT.semibold, fontSize: 14, color: COLORS.text },
   contextSub: { fontFamily: FONT.regular, fontSize: 11, color: COLORS.muted, marginTop: 1 },
+  contextRight: { flexDirection: "row", alignItems: "center", gap: 10 },
+  newChatBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.card,
+  },
+  newChatBtnDisabled: { opacity: 0.5 },
+  newChatText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.primary },
 
   thread: { flex: 1 },
   threadContent: { padding: 16, paddingBottom: 12, gap: 10 },
@@ -391,6 +542,22 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     letterSpacing: 1,
     textTransform: "uppercase",
+  },
+  sharedChatButton: {
+    marginTop: 10,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  sharedChatButtonText: {
+    fontFamily: FONT.semibold,
+    fontSize: 13,
+    color: COLORS.card,
   },
   bubbleText: {
     fontFamily: FONT.regular,
@@ -476,6 +643,18 @@ const styles = StyleSheet.create({
   cardMetaText: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted },
   cardAddr: { flexDirection: "row", alignItems: "center", marginTop: 4 },
   cardAddrText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.faint, flex: 1 },
+  resvRow: { flexDirection: "row", alignItems: "center", marginTop: 8, gap: 6 },
+  resvDot: { width: 7, height: 7, borderRadius: 999 },
+  resvText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.muted },
+  resvBtn: {
+    marginLeft: "auto",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  resvBtnText: { fontFamily: FONT.semibold, fontSize: 11, color: COLORS.primary },
 
   // Suggestions
   suggestions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },

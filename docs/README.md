@@ -1,0 +1,18 @@
+# SeatAll — Design Docs
+
+| Doc | What it answers | Status |
+|---|---|---|
+| [`ARCHITECTURE.md`](./ARCHITECTURE.md) | **Diagrams** and how the system fits together: services, the agent's contract, booking, availability, chat, plan lifecycle, data, deploy; decision log | Current (2026-10-11) |
+| [`DATA_MODEL.md`](./DATA_MODEL.md) | Every table and column (type, required, default, constraints), architecture decisions for storage, login, chat, memory | Current — **source of truth for the schema** |
+| [`ERD.md`](./ERD.md) | Entity relationship diagrams (Mermaid) | Current, follows `DATA_MODEL.md` |
+| [`MEMORY.md`](./MEMORY.md) | Persistent, short-term and long-term memory; privacy and retention | Current |
+| [`BOOKING_SERVICE_DATA_MODEL.md`](./BOOKING_SERVICE_DATA_MODEL.md) | The demo booking service's own tables (schema `booking`), invariants, and what SeatAll keeps about a confirmed booking | **Approved 2026-10-10** |
+| [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md) | Steps BK1–BK8 to make the booking service durable and wire it into SeatAll | BK1–BK6 done; BK7–BK8 wait for GCP approval |
+| [`AGENT_DESIGN.md`](./AGENT_DESIGN.md) | ReAct vs deterministic; guardrails inside the agent's tools | Current |
+| [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md) | Step-by-step build plan, laptop → prod, review-and-approve workflow | Current |
+| [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md) | Happy path TEST_001 ("3 Girls"), acceptance scenarios A/B/C, P0/P1 cases, group chat cases, results log | Current |
+| [`PRODUCTION_PLAN.md`](./PRODUCTION_PLAN.md) | — | Retired (see `ROLLOUT_PLAN.md`) |
+
+**Key decisions (2026-10-07):** ReAct agent only (the legacy pipeline was removed 2026-10-11) · group chat in scope · Postgres only (Cloud SQL), no Firestore · one environment (GCP prod), proven locally first · web app, serverless where possible, in-app alerts · group admin + plan organizer · advisory voting (most-voted option gets the organizer's Book button) · `friends` table (one-sided adds, no request flow; admin creates groups from friends) · every build step reviewed and approved by Anu before commit.
+
+**Team inputs:** `Seatall_Data_Inputs_v9.xlsx` (data inventory and decisions), `User Case Scenarios.xlsx`, Figma "SeatAll UX Design" ver3.
