@@ -1,0 +1,88 @@
+# Moonshot: Mood Board
+
+Recommend venues by **ambiance**, not only cuisine, price and rating. SeatAll is a UChicago capstone and will not be released to users, but the moonshot is built as if it will ship inside it. A user builds a personal **mood board** (a few inspiration images plus an optional sentence). The system turns it into a **vibe profile**, scores venues against it using their Google Places photos, and ranks them. Inside SeatAll, the top venues become plan options: the group votes and the organizer books, exactly as today.
+
+Status: **experiment.** One notebook works end to end on the mood images. The venue side, evaluation and SeatAll integration are not built. Nothing in `apps/api` or `apps/mobile` uses this yet.
+
+## Decisions (2026-10-16)
+
+| Topic | Decision |
+|---|---|
+| Who it is for | A capstone project (not released to users), built to fit inside SeatAll. Success = finds places that genuinely match the visual and textual mood board |
+| Board | Personal to the user (a profile asset), not per group or plan. A group view is built from members' boards and shown only as a summary ("the group leans cozy"), never one person's board |
+| Venue photos | Google Places, **fetched live at scoring time, embedded in memory and discarded** (see "Google Places photos: how we handle them"). Only Place IDs are stored |
+| Embeddings | Gemini on Vertex AI, on GCP only. Model currently `gemini-embedding-2-preview`, 768 dims. The model is fixed for now (see risks) |
+| Ontology | The 35 dimensions in the notebook are a working start, not final |
+| Venue types | Widen beyond restaurants (bars, cafes, lounges, rooftops, live music...). Booking will support more types |
+| Ranking | Vibe adds to today's ranking; it does not replace it (see below) |
+
+## How it works today (notebook)
+
+`notebooks/vibe_ontology_experiment.ipynb`, run on Vertex AI Workbench (project `spring-2026-seatall`).
+
+1. **Ontology.** 35 dimensions, each with positive and negative text descriptions.
+   - atmosphere (12): cozy, relaxed, intimate, romantic, lively, high_energy, conversational, casual, upscale, playful, low_key, celebratory
+   - decor (17): warm_dim_lighting, candlelit, natural_light, neon_lighting, exposed_brick, warm_wood, greenery, minimalist_modern, industrial, vintage_retro, maximalist_eclectic, art_filled, plush_textiles, booth_seating, communal_seating, rooftop_skyline, patio_garden
+   - occasion (6): date_night, group_hangout, birthday, casual_drinks, special_occasion, daytime_social
+2. **Embeddings.** Text and images in one space (Gemini, 768 dims, L2-normalized).
+3. **Contrastive score per dimension.** mean cosine similarity to the positive descriptions minus the mean to the negatives, then a sigmoid (temperature 0.08) gives a 0-1 `relative_score`. This is a heuristic, not a probability.
+4. **Vision board.** Average the profiles of the selected images (the standard deviation is kept as a "disagreement" signal), then blend 60% image and 40% text into `user_vibe_score`. Saved as JSON.
+
+Data: `data/moodboard_images/` has 30 curated images (6 groups of 5: artsy, casual, nightlife, outdoor, romantic, upscale). `src/*.py` are empty placeholders for moving the notebook code into modules.
+
+## How SeatAll ranks venues today
+
+- **Search** (`app/agents/tools.py` `search_restaurants`, `app/services/places_service.py`): Google Places text search, 5 results, city fixed to Chicago. The query is built from cuisine, a free-text `vibe` word, "<diet> friendly", and always ends with **"restaurants"**. Photos are not requested.
+- **Ranking** (`app/services/consensus.py` `score_and_rank`): a 45-98 score from four factors, weight-normalized over the ones that apply: rating 0.30, dietary 0.30 (only Places' vegetarian flag), cuisine 0.20 (substring match on type and name), budget 0.20. An "avoid" hit multiplies the score by 0.35. Ties break on rating, then review count. There is no ambiance signal, and `vibe` only changes the search text.
+- **Options** (`plan_options`): `rank`, `match_score` (0-100), `match_reasons`, and a `snapshot` of the venue. `source` is limited to `google_places` and `luma`.
+
+So vibe would be one more factor next to these, and the "restaurants" suffix and the restaurant-centric search tool must change for venue types to widen.
+
+## Google Places photos: how we handle them (decision 2026-10-16)
+
+For this capstone we use the lowest-risk approach that still uses Places photos:
+
+1. **Fetch live, score, discard.** At scoring time call Places Details for fresh photo names, download 3-5 photos, embed them **in memory**, compute the vibe score, and discard the images. Never write photos, photo references or photo-derived embeddings or captions to disk or git.
+2. **Store only the Place ID** (allowed indefinitely).
+3. If scores must be kept between runs, keep only `{place_id, scores, model_id}` in a git-ignored local file and delete it when the project ends. This is a grey area; prefer option 1.
+4. Request `authorAttributions` with photos, and show attribution if a photo appears in the app.
+5. Hard negatives and any demo venues that need persistent images use photos we own or have a license for (our own, Wikimedia / Flickr Creative Commons with the license recorded, partner-supplied).
+6. State in the capstone writeup that photos were fetched at run time and not stored.
+
+Other sources considered: the Yelp Open Dataset (academic, non-commercial; photos plus Ambience labels, useful to validate the method, but it probably does not cover Chicago and must not feed anything that ships) and structured Places attributes with venue-written text as a photo-free baseline.
+
+## What is unfinished or unclear
+
+- **No venue side.** No venue photos, no venue embeddings, no user-to-venue score. This is the core missing piece. `VENUE_CATEGORIES` in the notebook is unused.
+- **Scoring is unvalidated.** Margins are small (about 0.05-0.08), so scores crowd into 0.6-0.8. Temperature and the 60/40 weights are guesses. Some dimensions overlap (relaxed / low_key / casual, lively / high_energy) and some negatives are weak ("no candlelight").
+- **Venue category is missing from the ontology**, so results can fixate on "bar" instead of what the user wants overall.
+- **Embedding model is a preview.** A change or retirement would invalidate every stored vector. Pin the exact model id with each stored vector, and check whether a GA multimodal option exists on Vertex before launch.
+- **Google Places terms.** Only the Place ID may be stored; other Places content (including photos) must not be cached, and photo references expire. Whether embeddings or captions derived from photos count as prohibited derived content is unconfirmed (I have not found the clause; this is not a legal determination). We handle it as described in the next section.
+- **Dependency clash.** The notebook used `google-genai` 2.x; `apps/api` pins versions that want `<2.0` (`langchain-google-genai`, `google-cloud-aiplatform`).
+- **Board UX**: how users pick images (the fixed 30? search?), how many, and who curates. The 30 mood images were downloaded from Google Images, so they are not license-free; fine for the experiment, replace with images we have rights to before any wider sharing.
+- **Cost and latency** per venue photo embedding or caption.
+- **Housekeeping**: hard-coded project id and paths in the notebook, pickles written to the working directory, stored notebook outputs.
+
+## Next steps (proposed order)
+
+1. **Evaluation set first.** Without it we cannot tell whether any change helps.
+   - Pick about 40-60 Chicago venues across types. Collect a few reviews and the ontology definitions; venue photos are fetched live (see above), not stored.
+   - Have several people rank venues for a handful of sample boards. Record inter-rater agreement.
+   - Metrics: precision@k and NDCG or rank correlation of model score vs human rank.
+   - **Hard negatives:** deliberately confusable pairs (a dim, noisy club vs a dim, quiet wine bar; bright cafe vs bright sports bar). Check the model separates them.
+2. **Baseline.** Score the eval venues with the current notebook method and record the numbers.
+3. **Improve one thing at a time, measured on the eval set:**
+   - Ontology: add a **venue category** facet (use Places' structured `primaryType` and `types` as filters or features, not embeddings), fix overlapping dimensions, rewrite weak negatives.
+   - **Vision model captions:** have a Gemini model caption each venue photo, embed the caption, and compare image-only vs caption-only vs both. Captions also give readable `match_reasons`.
+   - Tune temperature and weights.
+4. **Final scoring shape.** Atmosphere, decor and occasion from the vibe match. `user_preference` from the user's profile. `logistics` (price, hours, party size, reservable, distance) from the chat and plan. Keep logistics as filters and existing factors, and keep vibe a separate term, then tune weights on the eval set.
+5. **Modularize** into `src/` (`config.py`, `ontology.py`, `embeddings.py`, `scoring.py`), env-driven config, cache in `cache/` (git-ignored), no hard-coded project.
+6. **Integrate into SeatAll** (scoring at request time per the Places photo rule, not a stored vector table) as its own rollout step (plan first, then code, tests, Anu's approval): board storage (Postgres, pgvector), widen the search tool and drop the "restaurants" suffix, request photos, add the vibe factor and reasons to `plan_options`, show reasons on venue cards, update `docs/`.
+7. **Board UI** in `apps/mobile`: image picker plus text box.
+
+## Open questions
+
+- How many images does a user pick, and where do they come from beyond the 30 curated ones?
+- Which venue types does the booking service support first (needs Alberto)?
+- Where should a user's board live in the data model (Anu owns the data model and memory)?
+- What counts as success: a target for precision@k or human agreement?
