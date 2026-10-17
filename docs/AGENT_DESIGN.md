@@ -69,3 +69,19 @@ With the model choosing the order of steps, the rules that matter are enforced i
 | Understanding messages, choosing tools, writing replies | LLM (ReAct loop, at most 8 tool calls per turn) |
 | Who may do what, explicit "yes", fees shown, ids, idempotency, booking and cancelling | **Deterministic code inside the tools** |
 | Plan facts | Read from Postgres on every step |
+
+---
+
+## 7. Where the prompt lives (S24a)
+
+The system prompt is assembled by `app/agents/prompt.py` from files in `app/agents/prompts/`, split by **who may change them**:
+
+| File | What | May change |
+|---|---|---|
+| `identity.md` | Who SeatAll is | Frozen |
+| `rules.md` | The rules that protect people (never invent venues or bookings, Chicago only, ids not names, invite confirmation, declined fields, aggregate privacy, dietary only for food, a friend's statement is for this plan only). Each has a comment saying how it is enforced (code, partly code, or prompt only) | **Frozen** |
+| `tools.md` | What each tool does | Frozen (a wrong description makes the agent misuse a tool) |
+| `strategy/` | How to plan well: the steps, reacting to each table status, the booking flow, scheduling, buttons, RSVPs, preferences, tone | **Editable** |
+
+**A prompt optimizer (GEPA) may edit `strategy/` only, never `identity.md`, `rules.md` or `tools.md`.** Safety does not depend on the strategy: every guard that matters is enforced in code or written in `rules.md`. Comments (`<!-- … -->`) never reach the model. The parts that change per request (the time context and the plan block, and from S24b the outing type) are built in Python, not in the files. The files are plain Markdown, not templates. `tests/test_prompt_split.py` checks that the assembled prompt has exactly the lines it had before the split (headings aside) and that no comment leaks.
+

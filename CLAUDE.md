@@ -61,6 +61,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 
 ## Code map (data + memory + booking)
 
+- `apps/api/app/agents/prompts/` — the system prompt as files (S24a): `identity.md`, `rules.md`, `tools.md` frozen; `strategy/` editable (GEPA may change only this). Assembled by `app/agents/prompt.py`.
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
 - `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`.
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`

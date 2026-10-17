@@ -106,6 +106,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
 | **S21** | Group facilitation | S8, S15 | The agent reads and reports group consensus, votes and RSVPs only as the sender, warns before booking over pending people, nudges on plan events; every decision logged | Done (PR #9, merged) |
+| **S24** | Prompt split, outing-type routing, scenarios, Venue Scout, weather | S21–S23 | Frozen rules apart from editable strategy; Jev labels the outing type for one ReAct agent; checkable scenarios; only bookable venues shown; weather nudges | S24a done (branch `feature/s24a-prompt-split`) |
 | **S23** | Speak gate | S21, S22 | In group and plan chats SeatAll answers requests meant for it without the tag, and stays quiet for chat between friends | S23a done (branch `fix/shared-chat-summary-privacy`) |
 | **S22** | Conversation constraints and invites | S21 | What people ask for this outing survives roster changes; adding someone is confirmed, they are invited and both can open the shared plan chat | S22a–d done (PR #10, merged); S22e–f on branch `fix/resolve-person-names` |
 
@@ -325,6 +326,17 @@ Uses `conversations` + `messages` from S2 — no schema change.
 - [ ] Migrations run as a Cloud Run job before each deploy, after an automatic backup
 - [ ] Intent-parser eval (fixed date, ~40 cases) on demand / nightly
 - [ ] LangSmith tracing with `plan_id`, `conversation_id`; structured JSON logs; Cloud Monitoring alerts on 5xx and DB connection errors
+
+### S24 — Prompt split, outing-type routing, scenarios, Venue Scout, weather
+
+One ReAct agent stays in charge (no separate agents per outing type). Fixed code for facts, safety and set sequences; the agent for judgment; Jev for narrow labelled decisions.
+
+- [x] **S24a** Prompt split into `app/agents/prompts/`: `identity.md`, `rules.md`, `tools.md` (frozen) and `strategy/general.md` (editable; GEPA may change `strategy/` only). Plain Markdown; comments note how each rule is enforced and are stripped. Same lines as before (only headings and the order of sections changed); `tests/test_prompt_split.py`
+- [ ] **S24b** Outing-type routing by Jev only (8 labels: Dining, Nightlife, Entertainment, Activity, Experiences, Special Occasions, Casual Hangouts, At-Home Hangouts, plus mixed / unclear / not planning), grouped into 4 strategy sections; sticky per plan via the decision log; the agent asks or confirms; watching mode first, then live
+- [ ] **S24c** Checkable scenarios (YAML) and a routing label set; `make eval-validate`, `make eval-routing`
+- [ ] **S24d** `scout_venues`: availability-first deterministic search
+- [ ] **S24e** Weather check and a weather nudge (National Weather Service)
+- [ ] **S24f** (stretch) Travel-time fairness in ranking, off by default
 
 ### S23 — Speak gate
 
