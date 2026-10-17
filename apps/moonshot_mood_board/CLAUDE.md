@@ -16,11 +16,16 @@ Experiment inside SeatAll (read `README.md` here first): recommend venues by amb
 ## Layout
 
 ```
-notebooks/vibe_ontology_experiment.ipynb   the working experiment (ontology, scoring, vision board)
+notebooks/vibe_ontology_experiment.ipynb   the original experiment
 data/moodboard_images/                      30 curated images, 6 groups x 5
-src/                                        config, ontology, embeddings, scoring: empty, to be filled from the notebook
-cache/                                      git-ignored embeddings
+src/                                        config, ontology (35 dims), embeddings (Vertex), scoring (pure numpy), places (live photo fetch)
+eval/                                       eval set round 1 (see eval/README.md); score_venues.py writes git-ignored eval/results/
+tests/                                      unit tests for the scoring maths
+cache/                                      git-ignored: embeddings of our own text and mood images only
+.venv/                                      own venv (google-genai 2.x clashes with apps/api): python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
+
+Commands (from this folder): `.venv/bin/python -m pytest tests`, `.venv/bin/python -m eval.score_venues [--venues v01,v05] [--fetch-only]`. Scoring needs `gcloud auth application-default login` and `GCP_PROJECT_ID`, `GCP_LOCATION`, `GOOGLE_PLACES_API_KEY` in `apps/api/.env`.
 
 ## Where it meets SeatAll (read-only for now)
 
@@ -31,4 +36,4 @@ cache/                                      git-ignored embeddings
 
 ## Status
 
-Experiment only. Venue-side scoring, eval set, modules in `src/` and SeatAll integration are not built. Next: build the eval set (see README "Next steps").
+Eval set round 1 committed (20 venues x 3 boards, rated by teammates). Scoring code written: venue vector = average of 3 live-fetched Places photos; two scores per board x venue (`profile_match`, `direct_cosine`). Unit tests pass and the photo fetch is verified live, but the embedding run has **not** been run yet (needs Gemini credentials). Next: run it, then compare with the human scores.

@@ -67,6 +67,8 @@ credentials*.json
 apps/moonshot_mood_board/cache/
 apps/moonshot_mood_board/**/*.pkl
 apps/moonshot_mood_board/**/*.pickle
+# Moonshot model scores (local only, Place IDs and scores, deleted when the project ends)
+apps/moonshot_mood_board/eval/results/
 
 # SeatAll MCP local runtime
 mcp/data/
