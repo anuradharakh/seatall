@@ -1,0 +1,17 @@
+[
+  {
+    "board_id": "romantic",
+    "images": ["romantic_01.jpeg", "romantic_03.jpeg", "romantic_05.jpg"],
+    "text": "A quiet, candlelit place for two, with warm low light, intimate seating and good wine. Somewhere we can talk and it feels like an occasion."
+  },
+  {
+    "board_id": "nightlife",
+    "images": ["nightlife_01.jpeg", "nightlife_03.jpg", "nightlife_05.jpg"],
+    "text": "A packed, high-energy spot for a Friday night with friends: loud music, standing room, drinks and people everywhere."
+  },
+  {
+    "board_id": "casual",
+    "images": ["casual_01.jpeg", "casual_04.jpg", "casual_05.jpeg"],
+    "text": "An easygoing neighborhood spot to hang out with friends: comfortable seating, relaxed, no dress code, good for a long conversation over food and drinks."
+  }
+]

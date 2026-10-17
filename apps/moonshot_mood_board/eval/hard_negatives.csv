@@ -1,0 +1,5 @@
+pair_id,board_id,venue_a,venue_b,expected_winner,why_confusable
+p1,nightlife,v13,v05,v13,both dim; one loud and one quiet
+p2,romantic,v09,v06,v06,both dark; one casual dive and one romantic wine bar
+p3,romantic,v01,v03,v01,both upscale; one romantic and one loud scene
+p4,casual,v17,v12,,both bright and relaxed; cafe vs sports bar (raters decide)
