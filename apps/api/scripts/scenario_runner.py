@@ -71,6 +71,8 @@ class Context:
     users: dict[str, str]          # handle -> user id
     plan_id: str | None = None
     baseline_profiles: dict[str, dict] = field(default_factory=dict)
+    gate: "FakeGateJev | None" = None
+    gate_recorded: bool = False
 
 
 class FakeRoutingJev:
@@ -86,10 +88,23 @@ class FakeRoutingJev:
         return self.answers, "jev-recorded"
 
 
+class FakeGateJev:
+    """The speak gate's answer for the message being played (recorded in the scenario, never the live model)."""
+
+    def __init__(self):
+        self.p = 0.0
+
+    def noul(self, state, instructions):
+        return self.p, "jev-recorded"
+
+
 def apply_setup(s: eval_validate.Scenario, mp) -> Context:
     from app.agents import routing
+    from app.chat import gate
     from scripts.seed import sid
     handles = {m.sender for m in s.messages if isinstance(m, eval_validate.Message)}
+    if s.setup.plan:
+        handles |= {s.setup.plan.organizer} | set(s.setup.plan.participants)
     users = {h: str(sid("user", h)) for h in handles}
     chat_id = str(sid("group-chat", s.group)) if s.chat == "group" else f"eval-{s.id}-{uuid.uuid4().hex[:8]}"
     mp.setenv("SEATALL_ROUTING", s.setup.routing_mode)
@@ -99,8 +114,149 @@ def apply_setup(s: eval_validate.Scenario, mp) -> Context:
         fake = FakeRoutingJev(s.setup.jev.routing)
         mp.setattr(routing, "_jev", lambda: fake)
     ctx = Context(s, chat_id, users)
+    if s.chat == "group":
+        _clean_group_chat(chat_id)
+        ctx.gate = FakeGateJev()
+        mp.setenv("SEATALL_GATE", "jev")
+        mp.setattr(gate, "_jev", lambda: ctx.gate if ctx.gate_recorded else None)
+    if s.setup.plan:
+        ctx.plan_id = _make_plan(s, ctx, str(sid("group", s.group)) if s.group else None)
+    _install_fakes(s, mp)
     ctx.baseline_profiles = _profiles(_people_in(s, users))
     return ctx
+
+
+def _clean_group_chat(chat_id: str) -> None:
+    """A seed group chat as new: no messages, no open plans, no agent memory from an earlier scenario (test DB)."""
+    from sqlalchemy import delete, update
+    from app.agents import runner
+    from app.db.models import Conversation, Message, Plan
+    from app.db.session import session_scope
+    with session_scope() as s:
+        cid = uuid.UUID(chat_id)
+        s.execute(update(Conversation).where(Conversation.id == cid).values(last_message_id=None))
+        s.execute(delete(Message).where(Message.conversation_id == cid))
+        plans = list(s.scalars(select_plans(chat_id)))
+        for p in plans:
+            p.status = "cancelled"
+        threads = [chat_id] + [str(p.id) for p in plans]
+    for t in threads:
+        try:
+            runner.agent.checkpointer.delete_thread(t)
+        except Exception:
+            pass
+
+
+def select_plans(chat_id: str):
+    from sqlalchemy import select
+    from app.db.models import Plan
+    return select(Plan).where(Plan.thread_id == chat_id, Plan.status.not_in(("cancelled", "completed")))
+
+
+def _venue(name: str, rank: int, outdoor: bool = False) -> dict:
+    """A Places-shaped venue for a scenario (best first by rating), downtown Chicago."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return {"place_id": f"eval-{slug}", "name": name, "address": f"{100 + rank} W Randolph St, Chicago",
+            "rating": round(4.9 - 0.1 * rank, 1), "review_count": 500, "price_level": "PRICE_LEVEL_MODERATE",
+            "type": "restaurant", "lat": 41.8846 + 0.0001 * rank, "lng": -87.6300, "outdoor_seating": outdoor,
+            "vegetarian": True, "dine_in": True, "reservable": True}
+
+
+def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) -> str:
+    """The plan the chat starts with: people, time, options, RSVPs, votes and a booking, as the scenario says."""
+    from datetime import date, timedelta
+    from sqlalchemy import select
+    from app.db.models import Plan, PlanOption
+    from app.db.session import session_scope
+    from app.persistence import plans as plan_store
+    from app.persistence import rsvp as rsvp_store
+    from app.persistence import votes as vote_store
+    p = s.setup.plan
+    organizer = ctx.users[p.organizer]
+    people = [organizer] + [ctx.users[h] for h in p.participants if h != p.organizer]
+    plan_store.record_participants(ctx.chat_id, organizer, group_id if s.chat == "group" else None, people)
+    plan_id = plan_store.run_default_plan_id(ctx.chat_id, organizer)
+    outdoor = {v.name for v in s.setup.venues if v.outdoor_seating}
+    day = date.today() + timedelta(days=p.days_ahead)
+    with session_scope() as db:
+        plan = db.get(Plan, uuid.UUID(plan_id))
+        plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO)
+        plan.budget_tier = p.budget_tier or plan.budget_tier
+        plan.area_preference = p.area or plan.area_preference
+        if p.options:
+            plan_store.save_options(db, plan, [{**_venue(n, i, n in outdoor), "group_match_score": 90 - i, "match_reasons": []}
+                                               for i, n in enumerate(p.options)])
+        options = {o.name: str(o.id) for o in db.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id))}
+    for h, status in p.rsvps.items():
+        rsvp_store.set_rsvp(plan_id, ctx.users[h], status)
+    for h, option in p.votes.items():
+        vote_store.cast_vote(plan_id, ctx.users[h], options[option])
+    if p.booking:
+        _book(ctx, plan_id, organizer, options[p.booking.option], day, p.time, len(people))
+    with session_scope() as db:
+        plan = db.get(Plan, uuid.UUID(plan_id))
+        if p.status != "planning" and not p.booking:
+            plan.status = p.status
+    return plan_id
+
+
+def _book(ctx: Context, plan_id: str, organizer: str, option_id: str, day, time: str, party: int) -> None:
+    """A real reservation at the demo booking service, at the seating nearest the plan's time (seatings are every
+    90 minutes), so cancelling it later works end to end."""
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.services import booking_flow
+    check = booking_flow.check_table(ctx.chat_id, option_id, day.isoformat(), time, party, plan_id)
+    if check["status"] != "available":
+        def minutes(t):
+            h, m = t.split(":")
+            return int(h) * 60 + int(m)
+        time = min(check.get("alternatives") or [time], key=lambda t: abs(minutes(t) - minutes(time)))
+        with session_scope() as db:
+            db.get(Plan, uuid.UUID(plan_id)).start_at = datetime.fromisoformat(f"{day.isoformat()}T{time}").replace(tzinfo=CHICAGO)
+    out = booking_flow.book(ctx.chat_id, organizer, option_id, day.isoformat(), time, party, True, True,
+                            "+13125550142", "America/Chicago", plan_id)
+    if not out.get("booked"):
+        raise RuntimeError(f"setup could not book: {out.get('message') or out}")
+
+
+def _install_fakes(s: eval_validate.Scenario, mp) -> None:
+    """Everything else the setup pins: the venue search, the tables, the booking service, the weather."""
+    from app.agents import tools
+    from app.services import booking_flow, weather
+    from tests.db.conftest import free_port
+    st = s.setup
+    if st.search == "fails":
+        def failing(**kw):
+            raise RuntimeError("Google Places is unavailable")
+        mp.setattr(tools._places, "search_restaurants", failing)
+    elif st.search == "empty":
+        mp.setattr(tools._places, "search_restaurants", lambda **kw: [])
+    elif st.venues:
+        found = [_venue(v.name, i, v.outdoor_seating) for i, v in enumerate(st.venues)]
+        mp.setattr(tools._places, "search_restaurants", lambda **kw: [dict(v) for v in found])
+        tables = {v.name: v.table for v in st.venues}
+        real = booking_flow._open_slots
+
+        def open_slots(place, date, party_size):
+            kind = tables.get(place.get("name"))
+            if kind is None:
+                return real(place, date, party_size)
+            venue = {"venue_id": f"v-{place['place_id']}", "name": place["name"], "min_party_size": 1,
+                     "max_party_size": 2 if kind == "too_small" else 20, "timezone": "America/Chicago",
+                     "cancellation_policy": None}
+            if kind == "too_small" and party_size > 2:
+                return venue, None
+            times = [] if kind == "no_tables" else ["17:00", "18:30", "20:00", "21:30"]
+            return venue, [(t, {"slot_id": f"{place['place_id']}-{t}"}) for t in times]
+        mp.setattr(booking_flow, "_open_slots", open_slots)
+    if st.booking_service == "down":
+        mp.setenv("BOOKING_PROVIDER_URL", f"http://127.0.0.1:{free_port()}")      # nothing listens there
+    if st.weather:
+        w = st.weather
+        recorded = weather.Forecast(w.status, w.risk, (w.risk,) if w.risk != "none" else (), w.summary,
+                                    w.temp_f, w.temp_f, w.precip_chance, w.wind_mph, 2)
+        mp.setattr(weather, "forecast", lambda *a, **k: recorded)
 
 
 def _people_in(s, users) -> dict[str, str]:
@@ -143,16 +299,71 @@ def play_private(ctx: Context, index: int, msg: eval_validate.Message, calls: li
     return Step(index, msg.sender, msg.text, result.get("reply", ""), list(calls[before:]), ctx.plan_id)
 
 
-def play(s: eval_validate.Scenario, mp) -> tuple[Context, list[Step]]:
+def play_group(ctx: Context, index: int, msg: eval_validate.Message, calls: list) -> Step:
+    """The chat API's own logic (app/routers/chat.py), run in the foreground: a tagged message or an answer to
+    SeatAll's question runs the agent; anything else asks the speak gate (its recorded answer, or nothing)."""
+    from sqlalchemy import func, select
+    from app.chat import agent_runner, gate, service
+    from app.db.models import Message
+    from app.db.session import session_scope
+    from app.persistence import plans as plan_store
+    uid = ctx.users[msg.sender]
+    before = len(calls)
+    message, created, kind = service.post_message(uid, ctx.chat_id, msg.text)
+    ctx.gate_recorded = msg.gate is not None or bool(ctx.scenario.setup.jev and ctx.scenario.setup.jev.gate is not None)
+    ctx.gate.p = msg.gate if msg.gate is not None else ((ctx.scenario.setup.jev.gate if ctx.scenario.setup.jev else 0) or 0.0)
+    answers = (not message["mentions_agent"]
+               and agent_runner.answers_agent_question(ctx.chat_id, uid, message["id"], message["text"]))
+    if agent_runner.should_run(kind, message["mentions_agent"]) or answers:
+        agent_runner.run_for_message(ctx.chat_id, uid, message["text"], ctx.scenario.setup.user_timezone, message["id"])
+    else:
+        gate.gate_then_run(ctx.chat_id, uid, message["text"], ctx.scenario.setup.user_timezone, message["id"])
+    with session_scope() as s:
+        row = s.execute(select(Message.text, Message.plan_id).where(
+            Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"], Message.sender_type == "agent")
+            .order_by(Message.id.desc()).limit(1)).first()
+    reply, ended_on = (row[0], row[1]) if row else (None, None)
+    # The plan this run ended on is the one SeatAll saved its reply under; without a reply, the scenario's plan
+    # (or, before there is one, the plan the message made). Never the sender's default plan: it can be another.
+    ctx.plan_id = (str(ended_on) if ended_on else None) or ctx.plan_id or plan_store.run_default_plan_id(ctx.chat_id, uid)
+    return Step(index, msg.sender, msg.text, reply or "", list(calls[before:]), ctx.plan_id, spoke=reply is not None)
+
+
+def play_nudges(ctx: Context, index: int, step: eval_validate.TriggerStep) -> Step:
+    """The nudge system's pass for THIS plan only (never every plan: other plans would fire too), with the clock
+    set this many hours before the plan starts. The message is written by the real nudge writer (Gemini)."""
+    from datetime import timedelta
+    from app.agents import triggers
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.services import clock
+    with session_scope() as s:
+        start = s.get(Plan, uuid.UUID(ctx.plan_id)).start_at
+    now = start - timedelta(hours=step.hours_before_start)
+    with clock.frozen(now):
+        done = triggers._scan_plan(uuid.UUID(ctx.plan_id), now, triggers.settings(), None)
+    return Step(index, None, f"(nudge system, {step.hours_before_start} h before)", (done or {}).get("text", ""),
+                [], ctx.plan_id, spoke=done is not None)
+
+
+def play(s: eval_validate.Scenario, mp) -> tuple[Context, list[Step], list[Check]]:
+    """Play the messages one by one and check each expectation RIGHT AFTER its message: the database moves on with
+    every later message (a check "after message 1" must not see what message 3 did)."""
     ctx = apply_setup(s, mp)
     calls = record_tools(mp)
-    steps = []
+    steps, checks = [], []
     for i, m in enumerate(s.messages, 1):
-        if isinstance(m, eval_validate.Message) and s.chat == "private":
-            steps.append(play_private(ctx, i, m, calls))
+        if isinstance(m, eval_validate.TriggerStep):
+            step = play_nudges(ctx, i, m)
+        elif s.chat == "private":
+            step = play_private(ctx, i, m, calls)
         else:
-            raise NotImplementedError("group chats and nudge steps come in the runner's step 2")
-    return ctx, steps
+            step = play_group(ctx, i, m, calls)
+        steps.append(step)
+        for n, e in enumerate(s.expect, 1):
+            if (e.after or len(s.messages)) == i:
+                checks += check_expectation(n, e, step, steps, ctx)
+    return ctx, steps, sorted(checks, key=lambda c: c.expect)
 
 
 # ── Checking ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -198,6 +409,7 @@ def _plan_facts(plan_id: str | None) -> dict | None:
             "rsvp": {handles.get(p.user_id): p.response_status for p in people.values() if p.user_id},
             "votes": votes,
             "bookings": [b.status for b in bookings],
+            "booking_details": [f"{b.status}" + (f" ({b.cancelled_reason})" if b.cancelled_reason else "") for b in bookings],
         }
 
 
@@ -232,11 +444,23 @@ def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[S
     if e.agent_silent is not None:
         add(f"agent_silent: {e.agent_silent}", step.spoke is not e.agent_silent,
             "SeatAll replied" if e.agent_silent else "SeatAll stayed silent")
+    if e.nudges:
+        out += _check_nudges(n, e.nudges, step)
     if e.route:
         out += _check_route(n, e.route, step, ctx)
     if e.db:
         out += _check_db(n, e.db, step, ctx)
     return out
+
+
+def _check_nudges(n, wanted: dict[str, int], step: Step) -> list[Check]:
+    from sqlalchemy import func, select
+    from app.db.models import AgentTrigger
+    from app.db.session import session_scope
+    with session_scope() as s:
+        got = dict(s.execute(select(AgentTrigger.kind, func.count()).where(
+            AgentTrigger.plan_id == uuid.UUID(step.plan_id)).group_by(AgentTrigger.kind)).all()) if step.plan_id else {}
+    return [Check(n, step.index, f"nudges.{k}: {v}", got.get(k, 0) == v, f"{got.get(k, 0)} posted") for k, v in wanted.items()]
 
 
 def _check_route(n, r: eval_validate.Route, step: Step, ctx: Context) -> list[Check]:
@@ -302,7 +526,7 @@ def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Ch
             add(f"db.booking.count: {d.booking.count}", len(bookings) == d.booking.count, f"{len(bookings)} bookings")
         if d.booking.status:
             add(f"db.booking.status: {d.booking.status}", bool(bookings) and bookings[-1] == d.booking.status,
-                f"bookings: {bookings or 'none'}")
+                f"bookings: {(facts or {}).get('booking_details') or 'none'}")
     if d.profile_unchanged or d.profile:
         now = _profiles(_people_in(ctx.scenario, ctx.users))
         for h in d.profile_unchanged:
@@ -320,14 +544,9 @@ def run_scenario(path: Path, mp) -> Result:
     if errors:
         return Result(path.stem, [], [], error="invalid scenario: " + "; ".join(errors))
     try:
-        ctx, steps = play(s, mp)
-    except NotImplementedError as exc:
-        return Result(s.id, [], [], s.known_failure, error=f"not supported yet: {exc}")
-    checks = []
-    for n, e in enumerate(s.expect, 1):
-        at = e.after or len(s.messages)
-        step = next(st for st in steps if st.index == at)
-        checks += check_expectation(n, e, step, steps, ctx)
+        ctx, steps, checks = play(s, mp)
+    except Exception as exc:                      # a setup or runner problem, reported, never a crash of the run
+        return Result(s.id, [], [], s.known_failure, error=f"{type(exc).__name__}: {exc}")
     return Result(s.id, checks, steps, s.known_failure)
 
 
@@ -346,6 +565,8 @@ def report(results: list[Result]) -> str:
             if not c.passed:
                 step = next((st for st in r.steps if st.index == c.after), None)
                 lines.append(f"           x {c.name}  (after message {c.after}): {c.detail}")
+                if step is not None:
+                    lines.append(f"             tools: {[name for name, _ in step.tools] or 'none'}")
                 if step is not None and step.reply:
                     lines.append(f"             reply: {step.reply[:240]!r}")
     scen = [r for r in results if not r.error]

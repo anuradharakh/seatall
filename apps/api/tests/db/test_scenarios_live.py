@@ -42,10 +42,16 @@ CASES = [(p, r) for p in _chosen() for r in range(1, REPEATS + 1)]
 
 
 @pytest.fixture(scope="module")
-def live_agent(env):  # noqa: F811
-    """The real agent (Gemini) with its memory in the test database."""
+def live_agent(env, provider):  # noqa: F811
+    """The real agent (Gemini) with its memory in the test database, and the demo booking service."""
     from app.env import load_env
     load_env()
+    from app.data import directory
+    from scripts.seed import seed
+    from seed.data import DEMO_GROUPS, GROUPS
+    merged = {g["key"]: g for g in GROUPS} | {g["key"]: g for g in DEMO_GROUPS}    # as the validator sees them: the
+    seed({}, groups=list(merged.values()))                                          # demo version wins (Wine Thursday)
+    directory.refresh()
     from app.agents import orchestrator, runner
     env["mp"].setattr(runner, "agent", orchestrator.build_agent(orchestrator._build_llm(), env["saver"]))
     yield
