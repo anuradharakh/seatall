@@ -254,7 +254,7 @@ def test_the_tools_follow_the_restaurant_level():
     search = [t.name for t in tools_for({"restaurants": "search"})]
     assert "search_restaurants" in search and "rank_venues" in search and not set(TABLE_TOOLS) & set(search)
     none = [t.name for t in tools_for({"restaurants": "none"})]
-    assert len(none) == len(ALL_TOOLS) - 4 and not set(RESTAURANT_TOOLS) & set(none)
+    assert len(none) == len(ALL_TOOLS) - len(RESTAURANT_TOOLS) and not set(RESTAURANT_TOOLS) & set(none)
     assert {"resolve_participants", "check_availability", "cancel_booking", "cast_my_vote"} <= set(none)
     trimmed = prompt.static_prompt(restaurants="none")
     kept = [line for line in prompt._part("tools.md").splitlines() if not any(line.startswith(f"- {n}:") for n in RESTAURANT_TOOLS)]

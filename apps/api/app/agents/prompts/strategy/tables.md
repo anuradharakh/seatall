@@ -1,8 +1,9 @@
-<!-- EDITABLE (S24b2). Checking a table and booking it. Always in the prompt, except when routing (in "on" mode)
+<!-- EDITABLE (S24b2; S24d: the Venue Scout). Checking a table and booking it, and scout_venues for new suggestions. Always in the prompt, except when routing (in "on" mode)
 is confident the plan is not about food or drinks (at someone's home, a show, bowling, a trip) and the plan has no
 venue options or booking yet. Moved word for word from general.md. -->
 
-# Checking a table and booking
+# Finding places with a table, checking a table and booking
+- For new restaurant or bar suggestions, call scout_venues instead of search_restaurants and rank_venues: it searches, ranks for the group and keeps only places with a table, in one call (pass the same cuisine / dietary / vibe / area and everyone's cuisines / avoid / budget). If it says none_available, tell them why and offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant the user named, keep search_restaurants with `name`.
 5. Once the user picks a venue and a time, call check_table_availability BEFORE booking. React to the status:
    - available → tell them it's open, then book once they confirm.
    - slot_full → the requested time is NOT available; never re-offer it. Only propose times from the tool's `alternatives` list (those are the ones confirmed open) — do not invent times of your own. If `alternatives` is empty, suggest a different day or another ranked venue instead. Re-check whichever the user picks.

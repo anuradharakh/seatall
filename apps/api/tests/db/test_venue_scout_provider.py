@@ -41,3 +41,43 @@ def test_the_booking_service_down_is_reported_not_invented(seeded, monkeypatch):
     monkeypatch.setenv("BOOKING_PROVIDER_URL", f"http://127.0.0.1:{free_port()}")      # nothing listens there
     r = vs.scout(PLACES, WANTED, DAY, 4, "18:30")
     assert r.status == "availability_unknown" and {v["availability_status"] for v in r.venues} == {"unknown"}
+
+
+def test_the_tool_saves_only_the_kept_places_as_options_and_logs_the_scout(provider, monkeypatch):
+    from sqlalchemy import select
+    from app.agents import decisions, tools
+    from app.db.models import Plan, PlanOption
+    from app.db.session import session_scope
+    from app.persistence.plans import record_participants
+    from scripts.seed import sid
+    anu, beste = str(sid("user", "anu")), str(sid("user", "beste"))
+    chat = "scout-tool-chat"
+    record_participants(chat, anu, None, [anu, beste])
+    five = PLACES + [{"place_id": f"scout-{i}", "name": n, "address": f"{i} W Lake St, Chicago", "rating": r,
+                      "price_level": "PRICE_LEVEL_MODERATE"} for i, (n, r) in ((4, ("Scout Delta", 4.2)), (5, ("Scout Eps", 4.0)))]
+    monkeypatch.setattr(tools._places, "search_restaurants", lambda **kw: [dict(p) for p in five])
+    out = tools.scout_venues.func(date=DAY, time_of_day="6:30pm", party_size=2,
+                                  config={"configurable": {"user_id": anu, "thread_id": chat, "chat_id": chat}})
+    assert out["status"] == "ok" and out["count"] == 3 and out["time"] == "18:30" and out["checked"] == 5
+    assert all(v["option_id"] and v["availability_status"] == "open" for v in out["venues"])
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank)))
+        assert [o.name for o in options] == ["Scout Alpha", "Scout Beta", "Scout Gamma"]     # never the 4th or 5th
+        assert not any(k in (options[0].snapshot or {}) for k in ("availability", "availability_status"))
+        plan_id = str(plan.id)
+    (row,) = decisions.decisions(conversation_id=chat, point="scout")
+    assert row["route"] == "ok" and row["output"]["checked"] == 5 and row["output"]["shown"] == [o.name for o in options]
+    assert row["plan_id"] == plan_id and row["output"]["party_size"] == 2
+
+
+def test_the_runner_shows_the_scout_as_a_step_and_as_venue_cards():
+    from app.agents import runner
+    ok = {"status": "ok", "count": 2, "checked": 5, "venues": [{"name": "A"}, {"name": "B"}]}
+    assert runner._step_for_tool("scout_venues", ok) == "Checked tables at 5 places: 2 can seat you"
+    assert runner._places_from_tool("scout_venues", ok) == ok["venues"]
+    none = {"status": "none_available", "count": 0, "checked": 5, "venues": []}
+    assert runner._step_for_tool("scout_venues", none) == "Checked tables at 5 places: none free"
+    assert runner._places_from_tool("scout_venues", none) is None
+    down = {"status": "availability_unknown", "count": 3, "checked": 0, "venues": [{"name": "A"}]}
+    assert runner._step_for_tool("scout_venues", down) == "Couldn't reach the booking system to check tables"
