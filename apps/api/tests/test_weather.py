@@ -120,3 +120,27 @@ def test_the_service_down_is_unknown_never_a_guess(monkeypatch):
 
 def test_the_user_agent_identifies_seatall_not_a_person():
     assert "SeatAll" in weather.user_agent() and "@" not in weather.user_agent()
+
+
+# ── Is the plan exposed to the weather? ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("venue, activity, exposed, reason", [
+    ({"name": "Alla Vita", "outdoor_seating": True}, None, True, "outdoor seating"),
+    ({"name": "Cindy's Rooftop", "outdoor_seating": False}, None, True, "a rooftop"),
+    ({"name": "Alla Vita", "outdoor_seating": False}, "restaurant_meal", False, None),
+    (None, "park_beach_lakefront", True, "an outdoor outing (Park / Beach / Lakefront)"),
+    (None, "market_street_festival", True, "an outdoor outing (Market / Street Festival)"),
+    (None, "activity_venue", False, None),                                  # bowling is indoors
+    (None, None, False, None),
+])
+def test_exposure(venue, activity, exposed, reason):
+    got, reasons = weather.exposure(venue, activity)
+    assert got is exposed and (reason in reasons if reason else reasons == [])
+
+
+def test_places_now_asks_for_outdoor_seating():
+    from app.services.places_service import PlacesService
+    svc = PlacesService.__new__(PlacesService)
+    (out,) = svc.normalize([{"id": "x", "displayName": {"text": "Alla Vita"}, "outdoorSeating": True,
+                             "location": {"latitude": 41.88, "longitude": -87.65}}])
+    assert out["outdoor_seating"] is True and (out["lat"], out["lng"]) == (41.88, -87.65)

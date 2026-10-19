@@ -27,6 +27,7 @@ class PlacesService:
                 "places.servesVegetarianFood",
                 "places.dineIn",
                 "places.reservable",
+                "places.outdoorSeating",   # S24e: an outdoor table is exposed to the weather
             ]),
         }
 
@@ -59,6 +60,7 @@ class PlacesService:
                 "vegetarian": p.get("servesVegetarianFood"),
                 "dine_in": p.get("dineIn"),
                 "reservable": p.get("reservable"),
+                "outdoor_seating": p.get("outdoorSeating"),
                 "maps_url": p.get("googleMapsUri"),
                 "lat": p.get("location", {}).get("latitude"),
                 "lng": p.get("location", {}).get("longitude"),

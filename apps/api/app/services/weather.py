@@ -161,3 +161,22 @@ def forecast(start: datetime, lat: float | None = None, lng: float | None = None
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
+
+
+# ── Is the plan exposed to the weather? (pure) ───────────────────────────────────────────────────────────────
+
+def exposure(venue: dict | None, activity_key: str | None = None) -> tuple[bool, list[str]]:
+    """Whether the weather matters for this plan, and why: the venue has outdoor seating or is a rooftop, or the
+    outing itself is outdoors (routing's activity, even in shadow mode: a park, the beach, a market). An indoor
+    restaurant is not exposed, so SeatAll says nothing about the weather there unless someone asks."""
+    from app.registry import outings
+    reasons = []
+    v = venue or {}
+    if v.get("outdoor_seating"):
+        reasons.append("outdoor seating")
+    if "rooftop" in f"{v.get('name') or ''} {v.get('type') or ''}".lower():
+        reasons.append("a rooftop")
+    activity = outings.lookup(activity_key)
+    if activity is not None and str(activity.facts.get("indoor_outdoor", "")).lower().startswith("outdoor"):
+        reasons.append(f"an outdoor outing ({activity.name})")
+    return bool(reasons), reasons
