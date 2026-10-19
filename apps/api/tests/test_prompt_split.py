@@ -20,9 +20,18 @@ def _content_lines(text: str) -> Counter:
                    if line.strip() and not line.lstrip().startswith("# ") and line.strip() != "{time_context}")
 
 
+OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A preference someone states applies to THAT '
+                  'person only. Talk about the group\'s needs in aggregate ("one vegan, budget $$") — don\'t reveal one '
+                  'member\'s profile details to the others.')
+
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # privacy fix: needs in aggregate in every chat
+        '- Group chats: messages look like "[Name · user_id] text". A preference someone states applies to THAT person only.',
+        '- In EVERY chat, group or private: talk about people\'s needs in aggregate ("one vegan, one gluten-free, budget $$"). '
+        'Never say whose need it is ("Anu\'s gluten-free needs"), unless that person said it themselves in this chat — not '
+        'even to the organizer planning for friends.',
         # S24d: the Venue Scout
         "- scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the "
         "group and checks the top places at the booking service for the plan's date and party size, then returns the "
@@ -36,7 +45,10 @@ INTENDED = {
         "- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.",
         "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
-    "removed": [],
+    "removed": [
+        # privacy fix: the aggregate rule now covers every chat, not only group chats
+        OLD_GROUP_RULE,
+    ],
 }
 
 
