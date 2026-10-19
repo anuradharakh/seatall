@@ -13,7 +13,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt import create_react_agent
 
 from app.agents import plan_context
-from app.agents.context import current_ids, current_plan_ref, current_timezones
+from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state
 from app.agents.tools import ALL_TOOLS
 from app.agents.prompt import build_system_prompt
 from app.persistence.checkpoint import get_checkpointer
@@ -68,7 +68,8 @@ def _prompt(state, config: RunnableConfig = None):
     user_id, chat_id = current_ids(config)
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
     block = plan_context.build(chat_id, current_plan_ref(config), user_id)
-    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block))] + trim(clean_history(list(messages)))
+    routing = run_state(config).get("routing")          # live routing mode only (S24b); None otherwise
+    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing))] + trim(clean_history(list(messages)))
 
 
 def build_agent(llm, checkpointer):
