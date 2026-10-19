@@ -180,3 +180,17 @@ def exposure(venue: dict | None, activity_key: str | None = None) -> tuple[bool,
     if activity is not None and str(activity.facts.get("indoor_outdoor", "")).lower().startswith("outdoor"):
         reasons.append(f"an outdoor outing ({activity.name})")
     return bool(reasons), reasons
+
+
+def plan_venue(session, plan, option_id=None) -> dict | None:
+    """The venue to forecast for (an option's saved snapshot: name, type, lat, lng, outdoor_seating): the given
+    option, else the plan's chosen one, else its booked one; None for downtown."""
+    from sqlalchemy import select
+    from app.db.models import Booking, PlanOption
+    from app.persistence.messages import _uuid
+    oid = _uuid(option_id) if option_id else (plan.selected_option_id or session.scalar(
+        select(Booking.option_id).where(Booking.plan_id == plan.id, Booking.status == "confirmed")))
+    opt = session.get(PlanOption, oid) if oid else None
+    if opt is None or opt.plan_id != plan.id:
+        return None
+    return {**(opt.snapshot or {}), "name": opt.name}

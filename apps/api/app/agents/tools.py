@@ -590,21 +590,14 @@ def check_weather(
 
 
 def _weather_venue(chat_id: str, plan_ref: str | None, option_id: str | None) -> tuple[dict | None, str | None]:
-    """The venue to forecast for (an option's saved snapshot: name, type, lat, lng, outdoor_seating) and the plan:
-    the given option, else the plan's chosen one, else its booked one, else none (downtown)."""
-    from app.db.models import Booking, PlanOption
-    from app.persistence.messages import _uuid
+    """The plan's venue to forecast for (weather.plan_venue) and the plan's id."""
     from app.persistence.plans import current_plan
+    from app.services import weather
     with session_scope() as s:
         plan = current_plan(s, chat_id, plan_ref)
         if plan is None:
             return None, None
-        oid = _uuid(option_id) if option_id else (plan.selected_option_id or s.scalar(
-            select(Booking.option_id).where(Booking.plan_id == plan.id, Booking.status == "confirmed")))
-        opt = s.get(PlanOption, oid) if oid else None
-        if opt is None or opt.plan_id != plan.id:
-            return None, str(plan.id)
-        return {**(opt.snapshot or {}), "name": opt.name}, str(plan.id)
+        return weather.plan_venue(s, plan, option_id), str(plan.id)
 
 
 # ── 5. Check table availability (demo booking provider) ──────────────────────

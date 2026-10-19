@@ -65,7 +65,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 - `apps/api/app/registry/outings.yaml` + `outings.py` — the team's slim outing sheet (`docs/SeatAll_Outings_Slim.xlsx`, kept out of git; regenerate with `python3 scripts/build_outings.py`): 32 activities in 5 categories, each with where, how it's booked and the words Jev reads, plus 16 occasions in 7 rule groups. Estimates: hints only. Used by `app/agents/routing.py` (S24b: Jev answers What / Where / Occasion in one call, `SEATALL_ROUTING=shadow` by default).
 - `apps/api/app/agents/prompts/` — the system prompt as files (S24a): `identity.md`, `rules.md`, `tools.md` frozen; `strategy/` editable (GEPA may change only this; `restaurants.md` = finding places, `tables.md` = table check and booking; in routing `on` mode they and their tools are left out by level: `search` for a confident non-food outing, `none` at someone's home). Assembled by `app/agents/prompt.py`.
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
-- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`, `0007_weather_trigger`.
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
   uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
 - `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.

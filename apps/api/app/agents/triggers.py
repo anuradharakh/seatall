@@ -46,6 +46,7 @@ def settings() -> dict:
         "approaching_hours": _env_int("SEATALL_TRIGGER_APPROACHING_HOURS", 24),  # starts within -> nudge if unsettled
         "cooldown_minutes": _env_int("SEATALL_TRIGGER_COOLDOWN_MINUTES", 120),   # between two nudges in one plan
         "max_per_plan": _env_int("SEATALL_TRIGGER_MAX_PER_PLAN", 4),             # nudges a plan can ever get
+        "weather_hours": _env_int("SEATALL_TRIGGER_WEATHER_HOURS", 24),          # starts within -> check the forecast
     }
 
 
@@ -105,15 +106,49 @@ def start_approaching(f: dict, now: datetime, cfg: dict) -> Fire | None:
                 f"The plan starts {f['when']} and is still open: {', '.join(open_items)}.", "reminder", "everyone")
 
 
+RISK_WORDS = {"rain": "rain is likely", "wind": "it'll be windy", "cold": "it'll be cold", "heat": "it'll be very hot"}
+WEATHER_STATUSES = ("ready_to_book", "booked")       # a weather nudge is for a plan that's (nearly) settled
+
+
+def weather_risk(f: dict, now: datetime, cfg: dict) -> Fire | None:
+    """About a day before a settled plan that is exposed to the weather, when the forecast has a risk (S24e).
+    `f["weather"]` is the forecast (weather.Forecast.as_dict()), filled in only for plans in the window. The
+    fingerprint is the day and the risk, so the same risk fires once and a changed one (rain -> cold) once more."""
+    start, w = f["start_at"], f.get("weather") or {}
+    if (start is None or f["status"] not in WEATHER_STATUSES or not f.get("weather_exposed")
+            or not (now < start <= now + timedelta(hours=cfg["weather_hours"]))
+            or w.get("status") != "ok" or w.get("risk", "none") == "none"):
+        return None
+    facts = [w.get("summary") or "", f"{w['precip_chance']}% chance of rain" if w.get("precip_chance") else "",
+             f"{w['temp_f']}–{w['temp_high_f']}°F" if w.get("temp_f") is not None else "",
+             f"wind up to {w['wind_mph']} mph" if w.get("wind_mph") else ""]
+    why = _why_exposed((f.get("weather_reasons") or [""])[0])
+    return Fire("weather_risk", f"{start.date().isoformat()}:{w['risk']}",
+                f"the forecast for {f['when']} says {RISK_WORDS.get(w['risk'], w['risk'])} "
+                f"({'; '.join(x for x in facts if x)}){f', and {why}' if why else ''}.",
+                "reminder", "everyone")
+
+
+def _why_exposed(reason: str) -> str:
+    """weather.exposure's reason, as the group would say it."""
+    if reason == "outdoor seating":
+        return "the place has outdoor seating"
+    if reason == "a rooftop":
+        return "it's on a rooftop"
+    return "it's outdoors" if reason.startswith("an outdoor outing") else ""
+
+
 # In priority order: one nudge per plan per pass, the most useful first.
 RULES: list[Callable] = [start_approaching, vote_winner, vote_tie, all_responded, pending_too_long]
 
 
 def evaluate(f: dict, now: datetime, cfg: dict) -> list[Fire]:
-    """Every rule that holds for this plan right now (pure)."""
-    if f["status"] not in plan_store.OPEN or f["booking"] is not None:
-        return []
-    return [fire for rule in RULES if (fire := rule(f, now, cfg)) is not None]
+    """Every rule that holds for this plan right now (pure). The planning rules are for plans still being decided;
+    the weather rule also covers booked ones (that's when it matters most), and comes first."""
+    fires = [fire] if (fire := weather_risk(f, now, cfg)) is not None else []
+    if f["status"] in plan_store.OPEN and f["booking"] is None:
+        fires += [fire for rule in RULES if (fire := rule(f, now, cfg)) is not None]
+    return fires
 
 
 # ── Composing the message ─────────────────────────────────────────────────────
@@ -128,7 +163,9 @@ for the whole group.
 - Say what would move the plan forward and who decides: only the organizer books, reschedules or picks between
   tied options. Votes are advisory.
 - You cannot book, vote, RSVP or change anything, and you must not claim you did. Don't ask a question that only
-  you could answer later; people reply with @SeatAll or the buttons."""
+  you could answer later; people reply with @SeatAll or the buttons.
+- A weather nudge: use only the forecast in the event (never add weather of your own), say it once and plainly,
+  and offer to find an indoor backup if they mention @SeatAll."""
 
 FALLBACK = {
     "all_responded": "Everyone has answered. {organizer}, you can book whenever you're ready.",
@@ -136,6 +173,7 @@ FALLBACK = {
     "vote_winner": "Everyone has voted. {organizer}, the top pick is ready to book when you are.",
     "pending_too_long": "A few people haven't answered yet. Tap I'm in or Can't make it so {organizer} can plan.",
     "start_approaching": "This plan starts soon and isn't settled yet. Mention @SeatAll if you want help finishing it.",
+    "weather_risk": "Heads up: {event} Mention @SeatAll if you'd like an indoor backup.",
 }
 
 _agent = None
@@ -184,24 +222,43 @@ def compose(plan: dict, fire: Fire, writer: Callable | None = None) -> tuple[str
     except Exception:
         log.warning("trigger agent failed for %s on plan %s; using the fixed message", fire.kind, plan["plan_id"],
                     exc_info=True)
-        return FALLBACK[fire.kind].format(organizer=plan["organizer_name"] or "the organizer"), "fallback"
+        return FALLBACK[fire.kind].format(organizer=plan["organizer_name"] or "the organizer", event=fire.event), "fallback"
 
 
 # ── Scanning, claiming, posting ───────────────────────────────────────────────
 
-def _open_group_plans(s) -> list[Plan]:
-    """Plans still being decided that have a group to talk to (two or more people)."""
+def _open_group_plans(s, now: datetime | None = None, cfg: dict | None = None) -> list[Plan]:
+    """Plans still being decided that have a group to talk to (two or more people), and booked ones starting within
+    the weather window (S24e: only the weather rule applies to them)."""
     many = select(PlanParticipant.plan_id).group_by(PlanParticipant.plan_id).having(func.count() >= 2)
-    return list(s.scalars(select(Plan).where(Plan.status.in_(plan_store.OPEN), Plan.id.in_(many))))
+    now, cfg = now or clock.utc_now(), cfg or settings()
+    soon = (Plan.status == "booked") & (Plan.start_at > now) & (Plan.start_at <= now + timedelta(hours=cfg["weather_hours"]))
+    return list(s.scalars(select(Plan).where(Plan.status.in_(plan_store.OPEN) | soon, Plan.id.in_(many))))
 
 
-def _trigger_facts(s, plan: Plan) -> dict:
+def _trigger_facts(s, plan: Plan, now: datetime | None = None, cfg: dict | None = None) -> dict:
     f = plan_status.facts(s, plan)
     pending = s.execute(select(PlanParticipant.user_id, PlanParticipant.created_at).where(
         PlanParticipant.plan_id == plan.id, PlanParticipant.response_status == "pending",
         PlanParticipant.user_id.is_not(None))).all()
     names = {u.id: u.display_name for u in s.scalars(select(User).where(User.id.in_([u for u, _ in pending])))}
-    return {**f, "start_at": plan.start_at, "pending_since": {names.get(u, "Someone"): at for u, at in pending}}
+    out = {**f, "start_at": plan.start_at, "pending_since": {names.get(u, "Someone"): at for u, at in pending}}
+    return {**out, **_weather_facts(s, plan, now or clock.utc_now(), cfg or settings())}
+
+
+def _weather_facts(s, plan: Plan, now: datetime, cfg: dict) -> dict:
+    """The forecast, only for a settled plan in the weather window that is exposed (so NWS is asked rarely)."""
+    from app.agents import routing
+    from app.services import weather
+    start = plan.start_at
+    if plan.status not in WEATHER_STATUSES or start is None or not (now < start <= now + timedelta(hours=cfg["weather_hours"])):
+        return {}
+    venue = weather.plan_venue(s, plan)
+    exposed, reasons = weather.exposure(venue, routing._history(str(plan.id), plan.thread_id or "").activity)
+    if not exposed:
+        return {"weather_exposed": False}
+    f = weather.forecast(start, (venue or {}).get("lat"), (venue or {}).get("lng"))
+    return {"weather_exposed": True, "weather_reasons": reasons, "weather": f.as_dict()}
 
 
 def _held_back(s, plan_id, now: datetime, cfg: dict) -> str | None:
@@ -230,7 +287,7 @@ def scan(writer: Callable | None = None) -> list[dict]:
     """One pass over every open group plan. Returns what was posted (for the job's log and tests)."""
     now, cfg, posted = clock.utc_now(), settings(), []
     with session_scope() as s:
-        plan_ids = [p.id for p in _open_group_plans(s)]
+        plan_ids = [p.id for p in _open_group_plans(s, now, cfg)]
     for plan_id in plan_ids:
         try:
             done = _scan_plan(plan_id, now, cfg, writer)
@@ -245,7 +302,7 @@ def scan(writer: Callable | None = None) -> list[dict]:
 def _scan_plan(plan_id, now: datetime, cfg: dict, writer: Callable | None) -> dict | None:
     with session_scope() as s:
         plan = s.get(Plan, plan_id)
-        f = _trigger_facts(s, plan)
+        f = _trigger_facts(s, plan, now, cfg)
         already = _fired(s, plan.id)
         fresh = [fire for fire in evaluate(f, now, cfg) if (fire.kind, fire.fingerprint) not in already]
         if not fresh:

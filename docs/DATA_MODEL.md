@@ -400,11 +400,13 @@ Index `(plan_id, user_id, kind, status)`.
 
 Added in migration `0006` (S21e, 2026-10-12). A background job (`scripts/run_agent_triggers.py`, `make triggers`) watches open group plans with pure rules (`app/agents/triggers.py`) and, when one holds, posts one agent message in the plan's chat plus bell alerts (existing types: `plan_updated`, `ready_to_book`, `reminder`). The message is written by a ReAct agent whose only tool is the read-only `get_plan_status` and that has no memory (a fixed sentence if Gemini fails). It replies to nobody, so it opens no answer window.
 
+`weather_risk` (migration `0007`, S24e) is the one rule that also covers **booked** plans: about a day before a booked or ready-to-book plan that is exposed to the weather (outdoor seating, a rooftop, an outdoor outing), when the National Weather Service forecasts rain, wind, cold or heat. Its fingerprint is `date:risk`, so the same risk fires once and a changed one once more.
+
 | Column | Type | Required | Default | Constraints | Description |
 |---|---|---|---|---|---|
 | `id` | uuid | Yes | `gen_random_uuid()` | PK | |
 | `plan_id` | uuid | Yes | | FK → `plans` (cascade) | |
-| `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`) | The rule that fired |
+| `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`, `weather_risk`) | The rule that fired (`weather_risk` added in migration `0007`, S24e) |
 | `fingerprint` | text | Yes | | | The state it fired on (the winning option, the tied options, who is silent, the start time): the same state never fires twice |
 | `fired_at` | timestamptz | Yes | | | From `clock.utc_now()` (fast-forwardable for demos and tests); drives the cooldown |
 | `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted |
