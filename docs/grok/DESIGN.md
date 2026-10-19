@@ -25,7 +25,7 @@ SeatAll plans outings, so the table holds **fun things a group of friends would 
 |---|---|---|---|
 | Choose Chicago (tourism body) | Festivals, museums, tours, library and cultural-centre events, some marked Free | Public JSON feed (`/wp-json/tribe/events/v1/events`) and iCal (`/events/?ical=1`), no key | Works. **Terms of use forbid copying or publishing site content and allow personal use only; they do not name feeds.** Ask for permission before relying on it |
 | SeatGeek | Ticketed concerts, sports, theatre with time, price, link | Free API key (`client_id`) | **Not tried.** Read the API terms first; check Chicago coverage with a test call. Ticketmaster's Discovery API is the alternative (also unchecked) |
-| Grok API (xAI) | Announcements on X, pop-ups, local shows | `x_search` + `web_search` on `api.x.ai`, prepaid credit | Needs a funded key (Step 0.4). Manual tests below |
+| Grok API (xAI) | Announcements on X, pop-ups, local shows | `x_search` on `api.x.ai` (X posts only by default; `GROK_TOOLS=x,web` adds `web_search`), prepaid credit | Needs a funded key (Step 0.4). Manual tests below |
 | Do312 | Free-event listings | none | **Excluded from code**: returns 403 to automated requests and its terms are unknown. Used by hand as a benchmark only |
 
 Grok Bot (the consumer product) has no inbound API; nothing in SeatAll depends on it. Grok API usage is paid from prepaid credit; the free grok.com subscription does not cover it.
@@ -37,7 +37,7 @@ flowchart LR
     subgraph Sources
       CC[Choose Chicago feed]
       SG[SeatGeek API]
-      GK[Grok: x_search + web_search]
+      GK[Grok: x_search]
     end
     subgraph Events["events service :8100 (own schema 'events')"]
       ING[ingest job] --> NORM[normalize + dedupe]
@@ -78,7 +78,7 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 - `make ingest SOURCE=grok|seatgeek|choose_chicago`, run by hand (no scheduler). **One or two calls per provider**: by default this month (from today) and next month, one call each (`--months 2`). A call asks for up to 25 events. Re-running updates what is stored (merge, no duplicates); the daily spend cap and cooldown still apply.
 - **Choose Chicago:** at most once an hour, a polite delay (its robots.txt asks 20 s for crawlers), cache, keep Free from the cost field, collapse recurring daily exhibits into one series, decode HTML entities.
 - **SeatGeek:** Chicago, our window, time and price from the API, link out.
-- **Grok:** `x_search` limited to a curated list of up to 20 Chicago accounts (`allowed_x_handles`) plus `web_search` for the organizer or ticket page; whole-day `from_date`/`to_date`; strict JSON out. Keep an event only with an `https` URL that Grok also cited. Open each ticket link to fill time, price and neighbourhood.
+- **Grok:** `x_search` only by default (decided 2026-10-19: web search adds cost, mostly page text read into the context; `GROK_TOOLS=x,web` turns it on), limited to a curated list of up to 20 Chicago accounts (`allowed_x_handles`) when `GROK_HANDLES` is set; whole-day `from_date`/`to_date`; strict JSON out with the cited X post (`post_url`) and the ticket link the post contains (`link`). An event needs a post Grok actually cited. **Trust comes from the account list, not the model:** a post from a listed account is `official`, any other (or any run with no list) is `unconfirmed`, which retrieval hides by default until another source agrees. Time, price and neighbourhood are often missing in X-only results (SeatGeek and Choose Chicago fill them when they know the event).
 - **Merge:** `dedupe_key` is normalized title + venue + local date. A match updates the existing row. Field priority: SeatGeek/official for time and price, Choose Chicago for free, Grok for description. Past events drop out; rows not seen for 48 hours are flagged.
 
 ## 6. Retrieval (hybrid)

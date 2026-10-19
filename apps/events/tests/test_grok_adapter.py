@@ -39,6 +39,7 @@ def response(items=ITEMS, cited=(TICKET, VENUE, POST, "http://plain.example/x"),
 
 
 def adapter(reply=None, **kw):
+    kw.setdefault("tools", ("x", "web"))                # the older tests use both tools; X-only is tested below
     calls = []
 
     def post(url, body, headers, timeout):
@@ -190,3 +191,46 @@ def test_two_months_are_two_calls_and_the_cooldown_guards_only_the_start(db, mon
     with pytest.raises(ingest.GuardStop, match="cooldown"):           # a second batch right away is refused
         ingest.run_all(db, grok, [Window(date(2026, 11, 1), date(2026, 11, 30))])
     assert len(calls) == 2
+
+
+X_POST = "https://x.com/AragonBallroom/status/2103484841626935696"
+FAN_POST = "https://x.com/someFan/status/999"
+X_ONLY_ITEMS = [
+    {"title": "Trippie Redd", "category": "music", "start": "2026-11-05T19:30", "venue": "Aragon Ballroom", "price_text": None,
+     "post_url": X_POST, "link": TICKET},
+    {"title": "KATSEYE", "category": "music", "start": "2026-11-05", "venue": "United Center", "post_url": FAN_POST, "link": None},
+    {"title": "Made up", "start": "2026-11-06", "post_url": "https://x.com/ghost/status/1", "link": None},       # post not cited
+    {"title": "Not a post", "start": "2026-11-06", "post_url": "https://example.com/status/1", "link": None},
+    {"title": "Scam link", "start": "2026-11-07", "post_url": FAN_POST, "link": "http://phish.example/x"},
+]
+
+
+def test_x_only_is_the_default_and_sends_only_x_search():
+    grok = GrokAdapter(api_key="k", handles=["AragonBallroom"], post=lambda *a: {"output": []})
+    assert grok.tools == ("x",)
+    body = grok.build_request(WINDOW)
+    assert [t["type"] for t in body["tools"]] == ["x_search"] and "Use ONLY posts on X" in body["input"] and "post_url" in body["input"]
+    both = GrokAdapter(api_key="k", tools=("x", "web"), post=lambda *a: {}).build_request(WINDOW)
+    assert [t["type"] for t in both["tools"]] == ["web_search", "x_search"]
+    assert GrokAdapter(api_key="k", tools=("bogus",), post=lambda *a: {}).tools == ("x",)
+
+
+def test_x_only_trust_comes_from_the_account_list_not_from_the_model():
+    grok, _ = adapter(response(X_ONLY_ITEMS, cited=(X_POST, FAN_POST)), handles=["@AragonBallroom"], tools=("x",))
+    events = [e for e in (grok.normalize(i, WINDOW) for i in grok.fetch(WINDOW)) if e]
+    assert [e.title for e in events] == ["Trippie Redd", "KATSEYE", "Scam link"]          # uncited and non-X posts are dropped
+    trippie, katseye, scam = events
+    assert (trippie.confidence, katseye.confidence) == ("official", "unconfirmed")        # listed account vs a fan
+    assert trippie.url == TICKET and trippie.source_url == X_POST                         # the post's own ticket link is kept
+    assert katseye.url == FAN_POST and scam.url == FAN_POST                               # no link, or an http one: fall back to the post
+    assert trippie.raw["_poster"] == "aragonballroom"
+
+
+def test_x_only_without_an_account_list_everything_is_unconfirmed():
+    grok, _ = adapter(response(X_ONLY_ITEMS, cited=(X_POST, FAN_POST)), handles=[], tools=("x",))
+    assert {e.confidence for e in (grok.normalize(i, WINDOW) for i in grok.fetch(WINDOW)) if e} == {"unconfirmed"}
+
+
+def test_the_tools_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv("GROK_TOOLS", "x, web")
+    assert GrokAdapter(api_key="k", post=lambda *a: {}).tools == ("x", "web")

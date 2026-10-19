@@ -61,7 +61,7 @@ Every provider's events pass `app/scope.py` at ingest (see `DESIGN.md` section 1
 | | Grok (first) | SeatGeek | Choose Chicago |
 |---|---|---|---|
 | Needs | `XAI_API_KEY` (in Secret Manager, pulled to `apps/events/.env`); prepaid credit | `SEATGEEK_CLIENT_ID`; read the API terms first | Permission from Choose Chicago (email); no key |
-| Call | `POST api.x.ai/v1/responses` with `web_search` + `x_search` (`from_date`, `to_date`, optional `allowed_x_handles` up to 20); strict JSON array out | Events search for Chicago in the window, `client_id` parameter | `GET /wp-json/tribe/events/v1/events?start_date&end_date&per_page&page` |
+| Call | `POST api.x.ai/v1/responses` with `x_search` only by default (`from_date`, `to_date`, optional `allowed_x_handles` up to 20; `GROK_TOOLS=x,web` adds `web_search`); strict JSON array out | Events search for Chicago in the window, `client_id` parameter | `GET /wp-json/tribe/events/v1/events?start_date&end_date&per_page&page` |
 | Confidence | `official` if the URL is an organizer, venue or ticket page also in the citations; `unconfirmed` if only an X post; `corroborated` after a merge with another source | `official` | `official` |
 | Fields | title, category, start, venue, neighbourhood, price text, free flag, url, source (x/web) | title, datetime, venue and coordinates, price range, url | title, start/end, venue, cost text (Free), categories, url, image |
 | Drop rules | no `https` url; url not in citations; start outside the window; no title | cancelled/postponed; outside Chicago | past; hidden from listings; outside Chicago |

@@ -35,6 +35,14 @@ Return ONLY a JSON array (no prose), at most {limit} items, each:
 {{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|arts_culture|sports|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
   "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "url": "https://...", "source": "x|web", "confirmed": true|false}}"""
 
+PROMPT_X_ONLY = """Find public events in Chicago, Illinois, or in a suburb within about 30 miles of downtown Chicago (no other cities), from {start} to {end} (inclusive). Today is {today}.
+Use ONLY posts on X. Only fun things a group of friends would go to together: live music and concerts, comedy and theatre, food and drink events (pop-ups, tastings, chef collabs), festivals and celebrations (holiday markets, parades, light shows, street fests), arts and culture (exhibits, film festivals), sports game days and watch parties. Include free and paid.
+Skip: conferences, summits, symposia, networking, trade shows, classes, workshops, support groups, meetings, rallies, religious services, and kids-only programs.
+Rules: only events in that date range; "post_url" is the https link of the X post you took the event from (required); "link" is the ticket, registration or event page link that the post itself contains, or null; do not invent anything, use null when unknown; prefer posts from venues, promoters, artists and organizers over fans and resellers.
+Return ONLY a JSON array (no prose), at most {limit} items, each:
+{{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|arts_culture|sports|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
+  "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "post_url": "https://x.com/...", "link": "https://..."|null}}"""
+
 
 def _post(url: str, body: dict, headers: dict, timeout: int) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
@@ -50,12 +58,14 @@ class GrokAdapter:
     name = "grok"
 
     def __init__(self, api_key: str | None = None, model: str | None = None, handles: list[str] | None = None,
-                 limit: int = 25, timeout: int = 240, post=_post):
+                 limit: int = 25, timeout: int = 240, post=_post, tools: tuple[str, ...] | None = None):
         self._key = api_key                                    # None: read XAI_API_KEY from the environment or Secret Manager when needed
         self.model = model or os.getenv("XAI_MODEL", "grok-4.7")
         raw_handles = handles if handles is not None else [h for h in os.getenv("GROK_HANDLES", "").split(",")]
         self.handles = [h.strip().lstrip("@") for h in raw_handles if h.strip()][:MAX_HANDLES]
         self.limit, self.timeout, self._post = limit, timeout, post
+        chosen = tools if tools is not None else tuple(t.strip() for t in os.getenv("GROK_TOOLS", "x").split(","))
+        self.tools = tuple(t for t in chosen if t in ("x", "web")) or ("x",)       # x = X posts only (default), web, or both
         self.last_cost_usd: float | None = None
         self.last_usage: dict | None = None                    # what xAI reported (tokens, tool counts): printed by the ingest, no secrets in it
         self._cited: set[str] = set()
@@ -64,8 +74,10 @@ class GrokAdapter:
         x_search = {"type": "x_search", "from_date": window.start.isoformat(), "to_date": window.end.isoformat()}
         if self.handles:
             x_search["allowed_x_handles"] = self.handles
-        prompt = PROMPT.format(start=window.start, end=window.end, today=(today or date.today()).isoformat(), limit=self.limit)
-        return {"model": self.model, "input": prompt, "tools": [{"type": "web_search"}, x_search]}
+        template = PROMPT if "web" in self.tools else PROMPT_X_ONLY
+        prompt = template.format(start=window.start, end=window.end, today=(today or date.today()).isoformat(), limit=self.limit)
+        tools = ([{"type": "web_search"}] if "web" in self.tools else []) + [x_search]
+        return {"model": self.model, "input": prompt, "tools": tools}
 
     def fetch(self, window: Window) -> list[dict]:
         key = self._key
@@ -90,14 +102,33 @@ class GrokAdapter:
         return [{**item, "_cited": sorted(cited)} for item in items[: self.limit]]
 
     def normalize(self, item: dict, window: Window) -> Event | None:
+        cited = set(item.get("_cited") or [])
+        post_url = item.get("post_url")
+        if isinstance(post_url, str):                                # X-only answer: the cited X post is the evidence
+            return self._from_x_post(item, post_url, cited, window)
         url = item.get("url")
-        if not isinstance(url, str) or url not in set(item.get("_cited") or []):
+        if not isinstance(url, str) or url not in cited:
             return None                                              # not a link Grok actually cited
+        return self._build(item, url, source_url=url, official=urlsplit(url).netloc.lower() not in X_HOSTS and item.get("confirmed") is not False, window=window)
+
+    def _from_x_post(self, item: dict, post_url: str, cited: set[str], window: Window) -> Event | None:
+        parts = urlsplit(post_url)
+        segments = [p for p in parts.path.split("/") if p]
+        if post_url not in cited or parts.netloc.lower() not in X_HOSTS or len(segments) < 3 or segments[1] != "status":
+            return None                                              # must be a post Grok actually cited
+        handle = segments[0].lower()
+        link = item.get("link")
+        url = link if isinstance(link, str) and urlsplit(link).netloc.lower() not in X_HOSTS and link.startswith("https://") else post_url
+        official = handle in {h.lower() for h in self.handles}       # trust comes from our account list, not from the model
+        event = self._build(item, url, source_url=post_url, official=official, window=window, key=post_url)
+        if event is not None:
+            event.raw["_poster"] = handle
+        return event
+
+    def _build(self, item: dict, url: str, source_url: str, official: bool, window: Window, key: str | None = None) -> Event | None:
         start, all_day = parse_start(item.get("start"))
         if start is None or not window.contains(start.astimezone(CHICAGO).date()):
             return None
-        is_x = urlsplit(url).netloc.lower() in X_HOSTS
-        official = not is_x and item.get("confirmed") is not False
         title = item.get("title")
         try:
             return Event(
@@ -105,8 +136,8 @@ class GrokAdapter:
                 start_at=start, all_day=all_day, venue_name=item.get("venue"), neighborhood=item.get("neighborhood"),
                 price_text=item.get("price_text"), is_free=item.get("is_free") if isinstance(item.get("is_free"), bool) else None,
                 url=url, confidence="official" if official else "unconfirmed", source="grok",
-                source_id=hashlib.sha1(f"{url}|{str(title).lower()}|{start.date()}".encode()).hexdigest()[:16],
-                source_url=url, raw={k: v for k, v in item.items() if k != "_cited"} | {"_cited_count": len(item.get("_cited") or [])},
+                source_id=hashlib.sha1(f"{key or url}|{str(title).lower()}|{start.date()}".encode()).hexdigest()[:16],
+                source_url=source_url, raw={k: v for k, v in item.items() if k != "_cited"} | {"_cited_count": len(item.get("_cited") or [])},
             )
         except ValueError:
             return None
