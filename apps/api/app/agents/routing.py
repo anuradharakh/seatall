@@ -336,9 +336,26 @@ class History:
     changes: int = 0                 # category changes among the latest decisions
 
 
+def _before_the_plan(chat_id: str, plan_id: str) -> list[dict]:
+    """The labels saved in this chat just before the plan existed (the message that started it is usually one).
+    Only the plan-less ones right before the plan's own first label: an older plan's labels stop the search, so
+    last week's brunch never leaks into this week's plan."""
+    rows = decisions.decisions(conversation_id=chat_id, point="routing")
+    own = [r["id"] for r in rows if r.get("plan_id") == str(plan_id)]
+    start = min(own) if own else float("inf")
+    before = []
+    for r in reversed([r for r in rows if r["id"] < start]):
+        if r.get("plan_id"):
+            break
+        before.append(r)
+    return before[::-1]
+
+
 def _history(plan_id: str | None, chat_id: str) -> History:
-    rows = decisions.decisions(plan_id=plan_id, point="routing") if plan_id else \
-        decisions.decisions(conversation_id=chat_id, point="routing")
+    if plan_id:
+        rows = _before_the_plan(chat_id, plan_id) + decisions.decisions(plan_id=plan_id, point="routing")
+    else:
+        rows = decisions.decisions(conversation_id=chat_id, point="routing")
     activity = next((r["output"]["label"] for r in reversed(rows) if r["route"] in ("clear", "changed", "flip_flop")), None)
     where = next((r["output"].get("where") for r in reversed(rows) if r["output"].get("where") in ("out", "home")), None)
     occasion = next((r["output"].get("occasion") for r in reversed(rows) if r["output"].get("occasion")), None)
