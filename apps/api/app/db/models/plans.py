@@ -329,7 +329,7 @@ class PendingAction(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(TS)
 
 
-TRIGGER_KINDS = ["all_responded", "vote_tie", "vote_winner", "pending_too_long", "start_approaching"]
+TRIGGER_KINDS = ["all_responded", "vote_tie", "vote_winner", "pending_too_long", "start_approaching", "weather_risk"]
 
 
 class AgentTrigger(Base):

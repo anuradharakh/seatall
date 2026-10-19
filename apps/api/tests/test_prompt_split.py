@@ -32,6 +32,9 @@ INTENDED = {
         "dietary / vibe / area and everyone's cuisines / avoid / budget). If it says none_available, tell them why and "
         "offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant "
         "the user named, keep search_restaurants with `name`.",
+        # S24e: weather
+        "- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.",
+        "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
     "removed": [],
 }

@@ -102,6 +102,11 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         if checked:
             return f"Checked tables at {checked} places: {n} can seat you" if n else f"Checked tables at {checked} places: none free"
         return f"Found {n} venue{'' if n == 1 else 's'}" if n else None
+    if name == "check_weather":
+        if result.get("status") == "ok":
+            return f"Checked the forecast: {result['risk']} likely" if result.get("mention") else "Checked the forecast"
+        return {"too_far_ahead": "The forecast doesn't reach that far yet",
+                "unknown": "Couldn't reach the weather service"}.get(result.get("status"))
     if name == "check_table_availability":
         status = result.get("status")
         venue = result.get("venue_name") or "the venue"

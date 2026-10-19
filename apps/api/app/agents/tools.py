@@ -537,6 +537,69 @@ def _plan_when(chat_id: str, plan_ref: str | None) -> tuple[str | None, str | No
         return local.date().isoformat(), local.strftime("%H:%M"), party
 
 
+# ── 4c. Weather (S24e): the National Weather Service's facts, the agent only phrases them ───────────────────
+@tool
+def check_weather(
+    option_id: Optional[str] = None,
+    date: Optional[str] = None,
+    time_of_day: Optional[str] = None,
+    hours: int = 2,
+    config: RunnableConfig = None,
+) -> dict:
+    """The forecast for the plan's place and time, from the National Weather Service, and whether it matters.
+
+    `option_id` is a ranked venue (default: the plan's chosen or booked one, else downtown Chicago). `date`
+    (YYYY-MM-DD) and `time_of_day` default to the plan's; `hours` is how long the outing lasts. It returns the
+    `risk` (none | rain | wind | cold | heat), `summary`, temperatures, chance of rain and wind, and
+    `outdoor_exposed` with the reasons (outdoor seating, a rooftop, a park). `mention` is true only when there is
+    a risk AND the plan is exposed: otherwise don't bring the weather up unless someone asked. `status`
+    too_far_ahead (beyond about a week) or unknown (the service didn't answer): say so, never guess the weather.
+    """
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    from app.agents import decisions, routing
+    from app.services import weather
+    from app.services.time_text import to_clock
+    user_id, chat_id = current_ids(config)
+    plan_ref = current_plan_ref(config)
+    venue, plan_id = _weather_venue(chat_id, plan_ref, option_id)
+    plan_date, plan_time, _ = _plan_when(chat_id, plan_ref)
+    day, clock = date or plan_date, (to_clock(time_of_day) if time_of_day else plan_time)
+    if not day or not clock:
+        return {"status": "needs_time", "message": "I need the day and time of the outing to check the weather."}
+    tz = ZoneInfo("America/Chicago")
+    try:
+        start = _dt.fromisoformat(f"{day}T{clock}").replace(tzinfo=tz)
+    except ValueError:
+        return {"status": "needs_time", "message": "I need a date (YYYY-MM-DD) and a time to check the weather."}
+    activity = routing._history(plan_id, chat_id).activity if (plan_id or chat_id) else None
+    exposed, reasons = weather.exposure(venue, activity)
+    with decisions.timed() as t:
+        f = weather.forecast(start, (venue or {}).get("lat"), (venue or {}).get("lng"), max(1, min(int(hours or 2), 8)))
+    mention = f.status == "ok" and f.risk != "none" and exposed
+    decisions.log_decision(
+        "weather", plan_id=plan_id, conversation_id=chat_id, user_id=user_id,
+        input_summary=f"{(venue or {}).get('name') or 'downtown Chicago'} {day} {clock}", route=f.status,
+        latency_ms=t["ms"], output={**f.as_dict(), "outdoor_exposed": exposed, "reasons": reasons, "mention": mention})
+    hint = {"too_far_ahead": "The forecast doesn't reach that far (about a week): say so, don't guess.",
+            "unknown": "The weather service didn't answer: say you couldn't check, don't guess.",
+            "past": "That time has already passed."}.get(f.status)
+    return {**f.as_dict(), "when": f"{day} {clock} Chicago", "venue_name": (venue or {}).get("name") or "downtown Chicago",
+            "outdoor_exposed": exposed, "exposure_reasons": reasons, "mention": mention,
+            **({"message": hint} if hint else {})}
+
+
+def _weather_venue(chat_id: str, plan_ref: str | None, option_id: str | None) -> tuple[dict | None, str | None]:
+    """The plan's venue to forecast for (weather.plan_venue) and the plan's id."""
+    from app.persistence.plans import current_plan
+    from app.services import weather
+    with session_scope() as s:
+        plan = current_plan(s, chat_id, plan_ref)
+        if plan is None:
+            return None, None
+        return weather.plan_venue(s, plan, option_id), str(plan.id)
+
+
 # ── 5. Check table availability (demo booking provider) ──────────────────────
 @tool
 def check_table_availability(
@@ -1036,6 +1099,7 @@ ALL_TOOLS = [
     search_restaurants,
     rank_venues,
     scout_venues,
+    check_weather,
     check_table_availability,
     book_reservation,
     cancel_booking,

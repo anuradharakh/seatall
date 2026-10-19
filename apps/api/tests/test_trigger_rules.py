@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.agents import triggers as tr
 
 NOW = datetime(2026, 10, 12, 18, 0, tzinfo=timezone.utc)
@@ -76,4 +78,53 @@ def test_the_fallback_message_never_needs_the_model():
         raise RuntimeError("no Gemini here")
     text, model = tr.compose(plan, fire, broken)
     assert model == "fallback" and "Alberto" in text
-    assert set(tr.FALLBACK) == {"all_responded", "vote_tie", "vote_winner", "pending_too_long", "start_approaching"}
+    from app.db.models.plans import TRIGGER_KINDS
+    assert set(tr.FALLBACK) == set(TRIGGER_KINDS)                    # every kind has a fixed sentence
+
+
+# ── S24e: the weather nudge ──────────────────────────────────────────────────────────────────────────────────
+
+RAIN = {"status": "ok", "risk": "rain", "summary": "Showers Likely", "precip_chance": 70, "temp_f": 52, "temp_high_f": 54,
+        "wind_mph": 12}
+WCFG = {**CFG, "weather_hours": 24}
+
+
+def _weather(**over):
+    f = _facts(status="booked", booking={"status": "confirmed"}, start_at=NOW + timedelta(hours=20),
+               weather_exposed=True, weather_reasons=["outdoor seating"], weather=dict(RAIN))
+    f.update(over)
+    return f
+
+
+def test_rain_a_day_before_a_booked_outdoor_plan_fires_once_per_day_and_risk():
+    fire = tr.weather_risk(_weather(), NOW, WCFG)
+    assert fire.kind == "weather_risk" and fire.fingerprint == "2026-10-13:rain" and fire.notify == "everyone"
+    assert "rain is likely (Showers Likely; 70% chance of rain; 52–54°F; wind up to 12 mph)" in fire.event
+    assert fire.event.endswith("and the place has outdoor seating.")
+    cold = tr.weather_risk(_weather(weather={**RAIN, "risk": "cold"}), NOW, WCFG)
+    assert cold.fingerprint == "2026-10-13:cold"                      # a changed risk is a new state: once more
+
+
+def test_the_weather_nudge_is_the_only_rule_for_a_booked_plan_and_comes_first():
+    assert [f.kind for f in tr.evaluate(_weather(), NOW, WCFG)] == ["weather_risk"]
+    ready = _weather(status="ready_to_book", booking=None)
+    assert [f.kind for f in tr.evaluate(ready, NOW, WCFG)][0] == "weather_risk"
+
+
+@pytest.mark.parametrize("over", [
+    {"weather": {**RAIN, "risk": "none"}},                            # nice weather
+    {"weather": {"status": "unknown", "risk": "none"}},               # NWS down: never guess
+    {"weather": {"status": "too_far_ahead", "risk": "none"}},
+    {"weather_exposed": False},                                       # an indoor place
+    {"start_at": NOW + timedelta(hours=30)},                          # not within a day yet
+    {"start_at": NOW - timedelta(hours=1)},                           # already started
+    {"status": "planning", "booking": None},                          # not settled yet
+])
+def test_no_weather_nudge(over):
+    assert tr.weather_risk(_weather(**over), NOW, WCFG) is None
+
+
+def test_the_fallback_sentence_reads_naturally():
+    fire = tr.weather_risk(_weather(), NOW, WCFG)
+    text, model = tr.compose({"plan_id": "p", "organizer_name": "Anu"}, fire, writer=lambda *a: 1 / 0)
+    assert model == "fallback" and text.startswith("Heads up: the forecast for") and "indoor backup" in text

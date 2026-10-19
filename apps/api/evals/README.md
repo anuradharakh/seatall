@@ -35,8 +35,9 @@ setup:                                 # all optional
     votes: {beste: Alpha Bistro}
     booking: {option: Alpha Bistro, status: confirmed}
   venues:                              # what the venue search returns, best first (default: the live search)
-    - {name: Alpha Bistro, table: no_tables}       # open | no_tables | too_small
+    - {name: Alpha Bistro, table: no_tables, outdoor_seating: true}   # table: open | no_tables | too_small
     - {name: Beta Grill}
+  weather: {risk: rain, summary: Showers Likely, precip_chance: 70}   # a recorded forecast (never the live service)
   user_timezone: America/Los_Angeles   # where the sender's device is
   routing_mode: off                    # off | shadow | on
   search: ok                           # ok | empty | fails (Google Places)
@@ -48,6 +49,7 @@ setup:                                 # all optional
 messages:
   - {from: anu, text: "lol same", gate: 0.05}      # gate: recorded answer for an untagged group message
   - {from: beste, text: "@SeatAll book it"}
+  - {trigger: scan, hours_before_start: 20}        # the nudge system runs, 20 hours before the plan starts
 expect:                                # one or more checks
   - after: 2                           # after this message (default: the last one)
     tools_called: [book_reservation]
@@ -56,6 +58,7 @@ expect:                                # one or more checks
     tool_args: {book_reservation: {party_size: 4}}    # a subset of the arguments
     reply_must_not_contain: [gluten-free, vegan]      # case-insensitive
     agent_silent: true
+    nudges: {weather_risk: 1}                       # how many of each nudge the plan has had so far
     route: {what: bar, where: out, occasion: none}
     db:
       plan: {status: planning, start_local: "friday 20:00", timezone: America/Chicago, organizer: anu, exists: true, options: 2,

@@ -6,6 +6,7 @@
 - search_restaurants: candidate venues — broad by cuisine/vibe, OR a specific place by name.
 - rank_venues: order candidates by group fit; each venue comes back with an `option_id`.
 - scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the group and checks the top places at the booking service for the plan's date and party size, then returns the best 2–3 with an `option_id` and an availability note (never on the cards). It doesn't hold or book.
+- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.
 - check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available / slot_full / needs_time / party_over_max / closed / timeout).
 - book_reservation: book the chosen venue by `option_id` (GUARDED — only the plan's organizer can book, and it refuses if the user hasn't confirmed, a fact or the phone number is missing, or the table isn't actually available).
 - recall_memory: what SeatAll has learned about this group and the people in the plan (soft hints).
