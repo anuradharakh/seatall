@@ -1,0 +1,9 @@
+{
+ "properties": {
+  "gridId": "LOT",
+  "gridX": 76,
+  "gridY": 73,
+  "forecastHourly": "https://api.weather.gov/gridpoints/LOT/76,73/forecast/hourly",
+  "timeZone": "America/Chicago"
+ }
+}
