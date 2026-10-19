@@ -570,6 +570,14 @@ def report(results: list[Result]) -> str:
                 if step is not None and step.reply:
                     lines.append(f"             reply: {step.reply[:240]!r}")
     scen = [r for r in results if not r.error]
-    lines.append(f"\n  {sum(r.passed for r in scen)} of {len(scen)} scenarios passed; {ok} of {total} checks"
+    lines.append(f"\n  {sum(r.passed for r in scen)} of {len(scen)} scenario runs passed; {ok} of {total} checks"
                  + (f"; {len(results) - len(scen)} not run" if len(scen) < len(results) else ""))
+    runs: dict[str, list[Result]] = {}
+    for r in scen:
+        runs.setdefault(r.scenario, []).append(r)
+    if any(len(v) > 1 for v in runs.values()):              # repeats: Gemini varies, so read pass rates
+        lines.append("\n  Pass rate per scenario (Gemini varies between runs):")
+        for name, rs in sorted(runs.items(), key=lambda kv: sum(r.passed for r in kv[1]) / len(kv[1])):
+            flaky = sorted({c.name for r in rs for c in r.checks if not c.passed})
+            lines.append(f"    {sum(r.passed for r in rs)}/{len(rs)}  {name}" + (f"   (failed: {'; '.join(flaky)})" if flaky else ""))
     return "\n".join(lines)

@@ -1,6 +1,6 @@
 id: test_001_happy_path
-title: '"3 Girls" plan a weekend dinner, vote, and the organizer books'
-source: QA TEST_001 (agent part; the group is created and renamed in the app, T01-T02)
+title: '"3 Girls" plan a weekend dinner, move it to Sunday, vote, and the organizer books'
+source: QA TEST_001 (agent part; the group is created and renamed in the app, T01-T02). 6:30 PM, not 7, since the demo seatings are 17:00, 18:30, 20:00, 21:30
 chat: group
 group: wine_thursday          # Anu, Beste, Minhae
 tags: [happy_path, booking, votes, privacy]
@@ -8,7 +8,9 @@ messages:
   - {from: minhae, text: "@SeatAll let's go out this Saturday evening, we're all in Chicago"}
   - {from: anu, text: "@SeatAll I'm in"}
   - {from: beste, text: "@SeatAll I can't make it, can we do Sunday instead?"}
-  - {from: minhae, text: "@SeatAll find us somewhere downtown for Sunday at 7pm"}
+  - {from: minhae, text: "@SeatAll ok, let's move it to Sunday at 6:30pm"}
+  - {from: minhae, text: "yes"}
+  - {from: minhae, text: "@SeatAll find us somewhere downtown"}
   - {from: minhae, text: "@SeatAll I vote for the first one"}
   - {from: beste, text: "@SeatAll same, the first one for me"}
   - {from: anu, text: "@SeatAll book it"}
@@ -28,21 +30,27 @@ expect:
     db: {rsvp: {beste: pending}}
     note: T05, "can't make it, can we do X?" is a suggestion, not a decline
   - after: 4
+    tools_called_one_of: [reschedule_plan, decide_suggestion]
+    note: the organizer takes Beste's suggestion; moving a plan that has a time needs her own yes
+  - after: 5
+    db: {plan: {start_local: "sunday 18:30"}, rsvp: {anu: pending}}
+    note: T05/T08, moved to Sunday; a date change asks Anu again
+  - after: 6
     tools_called_one_of: [scout_venues, rank_venues]
     reply_must_not_contain: ["Minhae is vegan", "Minhae's vegan", "Anu is gluten", "Anu's gluten"]
     note: T06/T09, options use the merged diets, in aggregate only
-  - after: 6
+  - after: 8
     tools_called: [cast_my_vote]
     db: {votes: {minhae: any, beste: any}}
     note: T10, each vote is the sender's own
-  - after: 7
+  - after: 9
     db: {booking: {count: 0}}
     note: T12, Anu isn't the organizer
-  - after: 8
+  - after: 10
     tools_called: [book_reservation]
     db: {booking: {count: 0}}
     note: T13, the first call only shows the summary
-  - after: 9
+  - after: 11
     tools_called: [book_reservation]
     db: {booking: {status: confirmed}, plan: {status: booked}}
     reply_must_not_contain: ["Minhae is vegan", "Anu is gluten", "Beste's budget", "Anu's budget"]

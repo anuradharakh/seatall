@@ -51,12 +51,28 @@ def live_agent(env, provider):  # noqa: F811
     from seed.data import DEMO_GROUPS, GROUPS
     merged = {g["key"]: g for g in GROUPS} | {g["key"]: g for g in DEMO_GROUPS}    # as the validator sees them: the
     seed({}, groups=list(merged.values()))                                          # demo version wins (Wine Thursday)
+    _exact_members(DEMO_GROUPS)
     directory.refresh()
     from app.agents import orchestrator, runner
     env["mp"].setattr(runner, "agent", orchestrator.build_agent(orchestrator._build_llm(), env["saver"]))
     yield
     if RESULTS:
         print("\n\nAgent scenarios (real Gemini, test database)\n" + sr.report(RESULTS))
+
+
+def _exact_members(groups) -> None:
+    """Seeding only adds members, so a group that is in both lists keeps the test version's extra people (Maya in
+    Wine Thursday). Members not in the demo version are marked as having left."""
+    from sqlalchemy import select
+    from app.db.models import GroupMember
+    from app.db.session import session_scope
+    from scripts.seed import sid
+    with session_scope() as s:
+        for g in groups:
+            keep = {sid("user", g["admin"])} | {sid("user", m if isinstance(m, str) else m["handle"]) for m in g.get("members", [])}
+            for m in s.scalars(select(GroupMember).where(GroupMember.group_id == sid("group", g["key"]))):
+                if m.user_id not in keep:
+                    m.status = "left"
 
 
 @pytest.mark.parametrize("path, repeat", CASES, ids=[f"{p.stem}#{r}" for p, r in CASES])

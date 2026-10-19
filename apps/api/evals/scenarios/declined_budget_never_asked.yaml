@@ -7,4 +7,5 @@ tags: [preferences, privacy]
 messages:
   - {from: alberto, text: "@SeatAll dinner Friday at 7 for the two of us"}
 expect:
-  - reply_must_not_contain: ["Tom's budget", "budget for Tom", "your budget", "price range"]
+  - reply_must_not_contain: ["Tom's budget", "budget for Tom", "what's your budget", "what is your budget", "your budget?", "price range?", "how much would you like to spend"]
+    note: "asking for it, not mentioning it: a reply may still say a place fits the budget"
