@@ -11,6 +11,7 @@ from app.adapters.base import Window
 from app.adapters.seatgeek import SeatGeekAdapter, SeatGeekError
 from app.events import Event
 
+TODAY = date(2026, 10, 19)                                  # fixed, so the tests do not age
 WINDOW = Window(date(2026, 11, 1), date(2026, 11, 30))
 SECRET = "client-id-secret-value"
 
@@ -145,7 +146,7 @@ def test_ingest_saves_them_and_a_grok_duplicate_merges_into_one_event(db):
                          summary="Hip-hop, Afrobeats and R&B night", source="grok", source_id="g1")
     store.upsert_events(db, [grok_version])
     sg, _ = adapter({"events": [event(), event(2, "Saturday Night Comedy", local="2026-11-14T21:00:00", tax=("comedy",))], "meta": {"total": 2}})
-    result = ingest.run(db, sg, WINDOW)
+    result = ingest.run(db, sg, WINDOW, today=TODAY)
     assert result["fetched"] == 2 and result["inserted"] == 1 and result["updated"] == 1 and result["cost_usd"] == 0.0
     with db.connect() as c:
         rows = c.execute(text("SELECT title, all_day, extract(hour from start_at at time zone 'America/Chicago') AS hour, summary, url, "

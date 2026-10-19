@@ -11,6 +11,7 @@ from app import ingest, store
 from app.adapters.base import Window
 from app.adapters.grok import GrokAdapter, GrokError, estimate_cost, parse_items, parse_start, text_and_citations
 
+TODAY = date(2026, 10, 19)                                  # fixed, so the tests do not age
 WINDOW = Window(date(2026, 11, 1), date(2026, 11, 30))
 TICKET = "https://www.ticketmaster.com/event/040065300E1914A0"
 VENUE = "https://hob.example/dubbie"
@@ -146,14 +147,14 @@ def db(events_db):
 
 def test_ingest_saves_events_and_records_the_run(db, monkeypatch):
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
-    result = ingest.run(db, adapter()[0], WINDOW)
+    result = ingest.run(db, adapter()[0], WINDOW, today=TODAY)
     assert result["fetched"] == 7 and result["inserted"] == 3 and result["dropped"] == 4 and result["cost_usd"] == 0.247
     assert result["usage"]["input_tokens"] == 10_000                                   # the real usage is shown, to check the cost estimate
     with db.connect() as c:
         assert c.execute(text("SELECT count(*) FROM events.events")).scalar() == 3
         run = c.execute(text("SELECT fetched, inserted, estimated_cost_usd, error FROM events.ingest_runs")).one()
     assert (run[0], run[1], float(run[2]), run[3]) == (7, 3, 0.247, None)
-    assert ingest.run(db, adapter()[0], WINDOW)["inserted"] == 0                      # running again adds nothing
+    assert ingest.run(db, adapter()[0], WINDOW, today=TODAY)["inserted"] == 0                      # running again adds nothing
 
 
 def test_a_failed_call_is_recorded_without_the_key(db, monkeypatch):
@@ -169,14 +170,14 @@ def test_daily_spend_cap_and_cooldown_stop_a_run_before_any_call(db, monkeypatch
     grok, calls = adapter()
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
     monkeypatch.setenv("GROK_SPEND_CAP_USD", "0.20")
-    ingest.run(db, grok, WINDOW)                                                      # costs 0.247, over the cap
+    ingest.run(db, grok, WINDOW, today=TODAY)                                                      # costs 0.247, over the cap
     with pytest.raises(ingest.GuardStop, match="spend cap"):
-        ingest.run(db, grok, WINDOW)
+        ingest.run(db, grok, WINDOW, today=TODAY)
     assert len(calls) == 1
     monkeypatch.setenv("GROK_SPEND_CAP_USD", "50")
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "3600")
     with pytest.raises(ingest.GuardStop, match="cooldown"):
-        ingest.run(db, grok, WINDOW)
+        ingest.run(db, grok, WINDOW, today=TODAY)
     assert len(calls) == 1
 
 

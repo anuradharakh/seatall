@@ -16,7 +16,7 @@ from sqlalchemy import Engine, text
 from app import store
 from app.adapters.base import Window
 from app.db import get_engine
-from app.scope import reason_to_drop
+from app.scope import earliest_day, reason_to_drop, too_soon
 
 
 class GuardStop(Exception):
@@ -40,7 +40,7 @@ def check_guards(engine: Engine, source: str, now: datetime | None = None, coold
 
 
 def month_windows(today: date, months: int = 2) -> list[Window]:
-    """This month (from today) and the following ones: one provider call each, so two calls cover two months."""
+    """This month (from `today`) and the following ones: one provider call each, so two calls cover two months."""
     windows, first = [], today
     for _ in range(months):
         next_first = (first.replace(day=1) + timedelta(days=32)).replace(day=1)
@@ -49,19 +49,22 @@ def month_windows(today: date, months: int = 2) -> list[Window]:
     return windows
 
 
-def run(engine: Engine, adapter, window: Window, now: datetime | None = None, cooldown_applies: bool = True) -> dict:
+def run(engine: Engine, adapter, window: Window, now: datetime | None = None, cooldown_applies: bool = True, today: date | None = None) -> dict:
     check_guards(engine, adapter.name, now, cooldown_applies)
     run_id = store.start_run(engine, adapter.name, window.start, window.end)
     fetched, counts = 0, {}
     try:
         items = adapter.fetch(window)
         fetched = len(items)
-        normalized = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
+        earliest = earliest_day(now, today)
+        parsed = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
+        normalized = [e for e in parsed if not too_soon(e, earliest)]         # only tomorrow onwards: nothing past, nothing today
         events = [e for e in normalized if reason_to_drop(e) is None]        # fun-for-friends scope, same for every provider
         counts = store.upsert_events(engine, events)
-        counts["dropped"] = fetched - len(normalized)
+        counts["dropped"] = fetched - len(parsed)
+        counts["too_soon"] = len(parsed) - len(normalized)
         counts["out_of_scope"] = len(normalized) - len(events)
-        store.mark_past(engine)
+        counts["deleted_expired"] = store.delete_expired(engine, earliest)    # events stored earlier that are now over
     except Exception as exc:
         store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd, error=f"{type(exc).__name__}: {exc}")
         raise
@@ -72,10 +75,10 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None, co
     return result
 
 
-def run_all(engine: Engine, adapter, windows: list[Window], now: datetime | None = None) -> list[dict]:
+def run_all(engine: Engine, adapter, windows: list[Window], now: datetime | None = None, today: date | None = None) -> list[dict]:
     """One run per window. The cooldown guards the start of the batch, not the calls inside it; the spend cap
     is checked before every call."""
-    return [run(engine, adapter, w, now, cooldown_applies=(i == 0)) for i, w in enumerate(windows)]
+    return [run(engine, adapter, w, now, cooldown_applies=(i == 0), today=today) for i, w in enumerate(windows)]
 
 
 def save_raw(adapter) -> None:
@@ -109,7 +112,7 @@ def main() -> None:
     if args.start and args.end:
         windows = [Window(date.fromisoformat(args.start), date.fromisoformat(args.end))]
     else:
-        windows = month_windows(date.today(), args.months)
+        windows = month_windows(earliest_day(), args.months)       # from tomorrow
     try:
         for window, result in zip(windows, run_all(get_engine(), adapter, windows)):
             print(window.start, "to", window.end, result)

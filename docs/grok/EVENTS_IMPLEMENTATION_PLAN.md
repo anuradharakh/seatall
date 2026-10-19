@@ -54,7 +54,7 @@ class Adapter(Protocol):
 
 ## 2b. Scope: fun for friends
 
-Every provider's events pass `app/scope.py` at ingest (see `DESIGN.md` section 1b): music, comedy and theatre, food and drink, festivals and celebrations, arts and culture, sports are kept; professional events, classes, civic and religious events, kids-only programs and `other` are dropped; `EVENTS_SCOPE` = `friends` (default) | `friends_family` | `all`. Geography: events with coordinates more than `EVENTS_RADIUS_MILES` (default 30) from the Loop are dropped in every mode.
+Every provider's events pass `app/scope.py` at ingest (see `DESIGN.md` section 1b): music, comedy and theatre, food and drink, festivals and celebrations, arts and culture, sports are kept; professional events, classes, civic and religious events, kids-only programs and `other` are dropped; `EVENTS_SCOPE` = `friends` (default) | `friends_family` | `all`. Geography: events with coordinates more than `EVENTS_RADIUS_MILES` (default 30) from the Loop are dropped in every mode. Dates: only tomorrow onwards (Chicago); events over before then are dropped at ingest and stored ones that have passed are deleted at the next ingest.
 
 ## 3. Providers
 

@@ -86,15 +86,21 @@ def test_confidence_never_goes_down(db):
     assert rows(db)[0]["confidence"] == "official"
 
 
-def test_ended_events_become_past_and_come_back_if_seen_again_in_the_future(db):
-    old = make(source_id="old", title="Old show", start_at=datetime.now(timezone.utc) - timedelta(days=2))
-    soon = make(source_id="new", title="New show", start_at=datetime.now(timezone.utc) + timedelta(days=2))
-    store.upsert_events(db, [old, soon])
-    assert store.mark_past(db) == 1
-    assert {r["title"]: r["status"] for r in rows(db)} == {"Old show": "past", "New show": "active"}
-    moved = make(source_id="old", title="Old show", start_at=datetime.now(timezone.utc) + timedelta(days=5))
-    store.upsert_events(db, [moved])
-    assert {r["title"]: r["status"] for r in rows(db)}["Old show"] == "active"
+def test_expired_events_are_deleted_with_their_sources_but_running_and_future_ones_stay(db):
+    from datetime import date
+    now = datetime.now(timezone.utc)
+    store.upsert_events(db, [
+        make(source_id="old", title="Last week", start_at=now - timedelta(days=7)),
+        make(source_id="today", title="Tonight", start_at=now.replace(hour=23, minute=59)),
+        make(source_id="running", title="Long market", start_at=now - timedelta(days=20), end_at=now + timedelta(days=20)),
+        make(source_id="soon", title="Next week", start_at=now + timedelta(days=7)),
+    ])
+    tomorrow = (now.astimezone(timezone(timedelta(hours=-6))) + timedelta(days=1)).date()
+    deleted = store.delete_expired(db, tomorrow)
+    assert deleted >= 1 and {r["title"] for r in rows(db)} >= {"Long market", "Next week"}
+    assert "Last week" not in {r["title"] for r in rows(db)}
+    assert len(rows(db, "SELECT 1 FROM events.event_sources")) == len(rows(db))             # no orphaned sources
+    assert store.delete_expired(db, date(2000, 1, 1)) == 0
 
 
 def test_a_batch_is_all_or_nothing(db):

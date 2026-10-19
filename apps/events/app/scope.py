@@ -11,6 +11,8 @@ model that ignores the prompt still cannot put a symposium in the table.
 import math
 import os
 import re
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from app.events import Event
 
@@ -33,6 +35,21 @@ def miles_from_loop(lat: float, lng: float) -> float:
     p1, p2 = math.radians(LOOP[0]), math.radians(lat)
     a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lng - LOOP[1]) / 2) ** 2
     return 3958.8 * 2 * math.asin(math.sqrt(a))
+
+
+CHICAGO = ZoneInfo("America/Chicago")
+
+
+def earliest_day(now: datetime | None = None, today: date | None = None) -> date:
+    """The first day we keep events for: tomorrow in Chicago (EVENTS_MIN_DAYS_AHEAD, default 1; 0 would keep today).
+    `today` fixes the date (tests); otherwise it is the current date in Chicago."""
+    today = today or (now or datetime.now(timezone.utc)).astimezone(CHICAGO).date()
+    return today + timedelta(days=int(os.getenv("EVENTS_MIN_DAYS_AHEAD", "1")))
+
+
+def too_soon(event: Event, earliest: date) -> bool:
+    """True when the event is over before `earliest` (today or earlier). A multi-day event still running is kept."""
+    return (event.end_at or event.start_at).astimezone(CHICAGO).date() < earliest
 
 
 def scope() -> str:

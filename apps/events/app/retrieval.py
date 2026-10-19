@@ -33,6 +33,7 @@ class Query:
     min_confidence: str = "corroborated"      # official and corroborated by default; "unconfirmed" shows everything
     limit: int = 6
     timezone: str = "America/Chicago"
+    not_before: date | None = None            # the caller's earliest day (tomorrow): the window never starts before it
 
 
 def _km(lat1, lng1, lat2, lng2) -> float:
@@ -43,7 +44,8 @@ def _km(lat1, lng1, lat2, lng2) -> float:
 
 def _bounds(q: Query) -> tuple[datetime, datetime]:
     tz = ZoneInfo(q.timezone)
-    return (datetime.combine(q.start, time.min, tzinfo=tz), datetime.combine(q.end + timedelta(days=1), time.min, tzinfo=tz))
+    start = max(q.start, q.not_before) if q.not_before else q.start
+    return (datetime.combine(start, time.min, tzinfo=tz), datetime.combine(max(q.end, start) + timedelta(days=1), time.min, tzinfo=tz))
 
 
 def candidates(engine: Engine, q: Query) -> list[dict]:

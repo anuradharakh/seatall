@@ -111,12 +111,13 @@ def upsert_events(engine: Engine, events: list[Event]) -> dict:
     return counts
 
 
-def mark_past(engine: Engine) -> int:
-    """Events that have ended (or started, when there is no end) become `past`. Returns how many."""
+def delete_expired(engine: Engine, earliest: date) -> int:
+    """Delete events that are over before `earliest` (Chicago date: today and earlier when `earliest` is tomorrow);
+    their sources go with them. A multi-day event still running stays. Returns how many were deleted."""
     with engine.begin() as conn:
         return conn.execute(text(
-            "UPDATE events.events SET status = 'past', updated_at = now() "
-            "WHERE status = 'active' AND COALESCE(end_at, start_at) < now()")).rowcount
+            "DELETE FROM events.events WHERE (COALESCE(end_at, start_at) AT TIME ZONE 'America/Chicago')::date < :earliest"),
+            {"earliest": earliest}).rowcount
 
 
 def start_run(engine: Engine, source: str, window_start: date | None, window_end: date | None) -> str:
