@@ -157,4 +157,6 @@ class Event(BaseModel):
 
     @property
     def key(self) -> str:
+        if self.series_key:                                          # a collapsed run keeps one row however its first day moves
+            return f"series:{self.series_key}"
         return dedupe_key(self.title, self.venue_name, self.start_at, self.timezone)

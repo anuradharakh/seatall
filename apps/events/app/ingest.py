@@ -57,11 +57,13 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None, co
         items = adapter.fetch(window)
         fetched = len(items)
         earliest = earliest_day(now, today)
-        parsed = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
+        mapped = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
+        parsed = adapter.finalize(mapped) if hasattr(adapter, "finalize") else mapped     # e.g. collapse a daily-repeating exhibit into one running event
         normalized = [e for e in parsed if not too_soon(e, earliest)]         # only tomorrow onwards: nothing past, nothing today
         events = [e for e in normalized if reason_to_drop(e) is None]        # fun-for-friends scope, same for every provider
         counts = store.upsert_events(engine, events)
-        counts["dropped"] = fetched - len(parsed)
+        counts["dropped"] = fetched - len(mapped)
+        counts["collapsed"] = len(mapped) - len(parsed)
         counts["too_soon"] = len(parsed) - len(normalized)
         counts["out_of_scope"] = len(normalized) - len(events)
         counts["deleted_expired"] = store.delete_expired(engine, earliest)    # events stored earlier that are now over
@@ -94,7 +96,7 @@ def save_raw(adapter) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source", required=True, choices=["grok", "seatgeek"])
+    parser.add_argument("--source", required=True, choices=["grok", "seatgeek", "choose_chicago"])
     parser.add_argument("--months", type=int, default=2, help="this month and the next (one call each); ignored with --from/--to")
     parser.add_argument("--from", dest="start", default=None)
     parser.add_argument("--to", dest="end", default=None)
@@ -106,6 +108,9 @@ def main() -> None:
     if args.source == "seatgeek":
         from app.adapters.seatgeek import SeatGeekAdapter
         adapter = SeatGeekAdapter(limit=args.limit)
+    elif args.source == "choose_chicago":
+        from app.adapters.choose_chicago import ChooseChicagoAdapter
+        adapter = ChooseChicagoAdapter(per_page=args.limit)
     else:
         from app.adapters import grok
         adapter = grok.replay(args.replay, handles=handles, limit=args.limit) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit)

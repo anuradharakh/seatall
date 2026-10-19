@@ -105,7 +105,7 @@ Rules for every step: tests pass first; `git status` and a diff summary are show
 | 4 Grok adapter | done and live-tested on 2026-10-19 (small run: 3 events saved; open run $1.13, see SPIKE.md 0.4c-d); a real batch needs the curated account list |
 | 5 Retrieval | done (local commit; 10 golden queries, recall@6 = 100%) |
 | 6 SeatGeek | done and live-tested on 2026-10-19 (46 events in the table, one call per kind); **storage terms still to be read** |
-| 7 Choose Chicago | not started |
+| 7 Choose Chicago | done and live-tested on 2026-10-19 (129 events in the table, 20 s between requests); **permission still to be requested** |
 | 8 Embeddings | not started |
 | 9 A2A events agent | not started |
 | 10 SeatAll side | not started |
