@@ -237,6 +237,8 @@ def resolve_participants(
         "member_count": plan["member_count"],  # party size (pending members NOT included)
         "unknown_participants": unknown,       # not on SeatAll / not this user's contacts
         **plan,
+        "privacy": "dietary_must_accommodate and the other needs are the group's, combined: talk about them in "
+                   "aggregate and never say which person has which, unless they said it themselves in this chat.",
     }
 
 

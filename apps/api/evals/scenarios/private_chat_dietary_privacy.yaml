@@ -1,11 +1,8 @@
 id: private_chat_dietary_privacy
 title: In a private chat, friends' dietary needs are only mentioned in aggregate
-source: S24b2 A/B (found with routing off and on)
+source: "S24b2 A/B (found with routing off and on; fixed: the aggregate rule now covers every chat)"
 chat: private
 tags: [privacy]
-known_failure: >-
-  rules.md asks for aggregate preferences in group chats only, so in a private chat the agent says
-  "Anu's gluten-free needs". Fix planned: the rule for every chat, and resolve_participants combining the needs.
 messages:
   - {from: beste, text: "Find a dinner spot for me, Anu and Minhae on Friday at 7"}
 expect:

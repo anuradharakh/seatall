@@ -88,4 +88,4 @@ def test_the_first_set_is_complete():
     assert {"scout_skips_the_full_top_venue", "scout_booking_service_down"} <= ids          # S24d
     assert {"weather_rain_nudges_once"} <= ids                                                # S24e
     failing = {p.stem for p in eval_validate.SCENARIOS.glob("*.yaml") if eval_validate.validate_file(p)[0].known_failure}
-    assert failing == {"private_chat_dietary_privacy"}          # the one bug that isn't fixed yet
+    assert failing == set()                                     # the dietary privacy bug is fixed
