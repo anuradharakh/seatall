@@ -5,6 +5,7 @@ Skipped unless asked, so `make test` never calls Gemini:
     make eval-scenarios                              # every scenario once
     make eval-scenarios ONLY=pacific_friday_at_8     # some (ids or tags, comma-separated)
     make eval-scenarios REPEATS=3                    # each 3 times: Gemini varies, so read pass rates
+    make eval-scenarios ROUTING=on                   # every scenario with routing on (off / shadow / on), to compare
 
 Needs local Postgres up, `gcloud auth application-default login`, and the demo booking service venv. Each
 scenario's setup pins everything but Gemini (scripts/scenario_runner.py). A table of results is printed at the end.

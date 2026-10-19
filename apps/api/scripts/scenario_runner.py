@@ -12,6 +12,8 @@ run is comparable with the next.
 A result lists each expectation as passed or failed, with the reason and the reply, so a failure can be read.
 """
 
+import json
+import os
 import re
 import sys
 import uuid
@@ -38,6 +40,7 @@ class Step:
     tools: list[tuple[str, dict]] = field(default_factory=list)   # (tool name, arguments), in order
     plan_id: str | None = None
     spoke: bool = True
+    trace: list[dict] = field(default_factory=list)   # what led to the reply (record_trace), for evals/traces
 
 
 @dataclass
@@ -56,6 +59,9 @@ class Result:
     steps: list[Step]
     known_failure: str | None = None
     error: str | None = None
+    routing_mode: str = ""
+    input_tokens: int = 0          # summed over the scenario's agent runs (the decision log's usage rows)
+    model_calls: int = 0
 
     @property
     def passed(self) -> bool:
@@ -98,6 +104,12 @@ class FakeGateJev:
         return self.p, "jev-recorded"
 
 
+def routing_mode(s: eval_validate.Scenario) -> str:
+    """The scenario's routing mode, or SEATALL_EVAL_ROUTING (make eval-scenarios ROUTING=on) for every scenario, to
+    compare routing off and on over the same chats. Without recorded answers, on and shadow ask the live Jev."""
+    return os.getenv("SEATALL_EVAL_ROUTING") or s.setup.routing_mode
+
+
 def apply_setup(s: eval_validate.Scenario, mp) -> Context:
     from app.agents import routing
     from app.chat import gate
@@ -107,12 +119,17 @@ def apply_setup(s: eval_validate.Scenario, mp) -> Context:
         handles |= {s.setup.plan.organizer} | set(s.setup.plan.participants)
     users = {h: str(sid("user", h)) for h in handles}
     chat_id = str(sid("group-chat", s.group)) if s.chat == "group" else f"eval-{s.id}-{uuid.uuid4().hex[:8]}"
-    mp.setenv("SEATALL_ROUTING", s.setup.routing_mode)
+    mp.setenv("SEATALL_ROUTING", routing_mode(s))
     mp.setenv("LANGCHAIN_TRACING_V2", "false")              # LangSmith is over its limit; the decision log is enough
     mp.setenv("LANGSMITH_TRACING", "false")
     if s.setup.jev and s.setup.jev.routing:
         fake = FakeRoutingJev(s.setup.jev.routing)
         mp.setattr(routing, "_jev", lambda: fake)
+    else:
+        # Routing borrows the speak gate's Jev client, which group chats replace with the recorded gate answer
+        # below: keep the live client for routing, or "on" quietly routes nothing ("unknown") in group chats.
+        live = gate._jev
+        mp.setattr(routing, "_jev", lambda: live())
     ctx = Context(s, chat_id, users)
     if s.chat == "group":
         _clean_group_chat(chat_id)
@@ -291,6 +308,67 @@ def record_tools(mp) -> list[tuple[str, dict]]:
     return calls
 
 
+def _short(value, limit: int = 1500):
+    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    return text if len(text) <= limit else text[:limit] + f"... ({len(text)} chars)"
+
+
+def record_trace(mp) -> list[dict]:
+    """Record what leads to each reply, in order: routing's answer for the run and the tools it leaves the agent,
+    every decision logged (Jev's labels, usage, scout), and every model turn (its words and tool calls with their
+    arguments) and tool result. The test database is wiped after a run, so this is the only record of why."""
+    from app.agents import decisions, routing, runner
+    from app.agents.tools import tools_for
+    from app.agents.runner import _msg_text
+    events: list[dict] = []
+    real_for_run, real_log, real_stream = routing.for_run, decisions.log_decision, runner.agent.stream
+
+    def for_run(*args, **kwargs):
+        out = real_for_run(*args, **kwargs)
+        events.append({"kind": "routing", "mode": routing.mode(), "for_prompt": out,
+                       "tools": [t.name for t in tools_for(out)]})
+        return out
+
+    def log_decision(point, *args, **kwargs):
+        events.append({"kind": "decision", "point": point, "route": kwargs.get("route"),
+                       "confidence": kwargs.get("confidence"), "output": kwargs.get("output")})
+        return real_log(point, *args, **kwargs)
+
+    def stream(*args, **kwargs):
+        for chunk in real_stream(*args, **kwargs):
+            for update in chunk.values():
+                for m in (update or {}).get("messages", []) or []:
+                    if m.__class__.__name__ == "AIMessage":
+                        events.append({"kind": "model", "text": _msg_text(m),
+                                       "tool_calls": [{"name": c["name"], "args": c["args"]} for c in m.tool_calls or []],
+                                       "input_tokens": (m.usage_metadata or {}).get("input_tokens")})
+                    elif m.__class__.__name__ == "ToolMessage":
+                        events.append({"kind": "tool_result", "name": m.name, "content": _short(m.content)})
+            yield chunk
+    mp.setattr(routing, "for_run", for_run)
+    mp.setattr(decisions, "log_decision", log_decision)
+    mp.setattr(runner.agent, "stream", stream)
+    return events
+
+
+TRACES = Path(__file__).resolve().parents[1] / "evals" / "traces"
+
+
+def write_trace(result: "Result") -> Path:
+    """One JSON file per scenario run in evals/traces (git-ignored): the messages, replies, tools, the trace of each
+    step and the checks, so a failure can be read after the test database is gone."""
+    TRACES.mkdir(exist_ok=True)
+    path = TRACES / f"{result.scenario}__{result.routing_mode or 'default'}__{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+    path.write_text(json.dumps({
+        "scenario": result.scenario, "routing_mode": result.routing_mode, "passed": result.passed,
+        "error": result.error, "input_tokens": result.input_tokens, "model_calls": result.model_calls,
+        "failed": [c.__dict__ for c in result.checks if not c.passed],
+        "steps": [{"index": st.index, "sender": st.sender, "text": st.text, "reply": st.reply, "spoke": st.spoke,
+                   "tools": st.tools, "trace": st.trace} for st in result.steps],
+    }, indent=2, default=str))
+    return path
+
+
 def play_private(ctx: Context, index: int, msg: eval_validate.Message, calls: list) -> Step:
     from app.agents import runner
     before = len(calls)
@@ -355,14 +433,17 @@ def play(s: eval_validate.Scenario, mp) -> tuple[Context, list[Step], list[Check
     every later message (a check "after message 1" must not see what message 3 did)."""
     ctx = apply_setup(s, mp)
     calls = record_tools(mp)
+    events = record_trace(mp)
     steps, checks = [], []
     for i, m in enumerate(s.messages, 1):
+        before = len(events)
         if isinstance(m, eval_validate.TriggerStep):
             step = play_nudges(ctx, i, m)
         elif s.chat == "private":
             step = play_private(ctx, i, m, calls)
         else:
             step = play_group(ctx, i, m, calls)
+        step.trace = events[before:]
         steps.append(step)
         for n, e in enumerate(s.expect, 1):
             if (e.after or len(s.messages)) == i:
@@ -571,11 +652,34 @@ def run_scenario(path: Path, mp) -> Result:
     s, errors = eval_validate.validate_file(path)
     if errors:
         return Result(path.stem, [], [], error="invalid scenario: " + "; ".join(errors))
+    mode, since = routing_mode(s), _last_decision_id()
     try:
         ctx, steps, checks = play(s, mp)
     except Exception as exc:                      # a setup or runner problem, reported, never a crash of the run
-        return Result(s.id, [], [], s.known_failure, error=f"{type(exc).__name__}: {exc}")
-    return Result(s.id, checks, steps, s.known_failure)
+        return Result(s.id, [], [], s.known_failure, error=f"{type(exc).__name__}: {exc}", routing_mode=mode)
+    tokens, calls = _usage(ctx.chat_id, since)
+    result = Result(s.id, checks, steps, s.known_failure, routing_mode=mode, input_tokens=tokens, model_calls=calls)
+    try:
+        write_trace(result)
+    except Exception as exc:                      # a trace is for reading later; never fail the run over it
+        print(f"could not write the trace for {s.id}: {exc}")
+    return result
+
+
+def _last_decision_id() -> int:
+    from sqlalchemy import func, select
+    from app.db.models import ActivityEvent
+    from app.db.session import session_scope
+    with session_scope() as s:
+        return s.scalar(select(func.max(ActivityEvent.id))) or 0
+
+
+def _usage(chat_id: str, since: int) -> tuple[int, int]:
+    """Input tokens and model calls of this scenario's agent runs (usage rows logged after `since`)."""
+    from app.agents import decisions
+    rows = [r for r in decisions.decisions(conversation_id=chat_id, point="usage") if r["id"] > since]
+    out = [r.get("output") or {} for r in rows]
+    return sum(int(o.get("input_tokens") or 0) for o in out), sum(int(o.get("model_calls") or 0) for o in out)
 
 
 def report(results: list[Result]) -> str:
@@ -588,7 +692,8 @@ def report(results: list[Result]) -> str:
         passed = sum(c.passed for c in r.checks)
         total, ok = total + len(r.checks), ok + passed
         mark = "pass" if r.passed else ("FAIL*" if r.known_failure else "FAIL")
-        lines.append(f"  {mark:<5}  {r.scenario:<44} {passed}/{len(r.checks)} checks")
+        lines.append(f"  {mark:<5}  {r.scenario:<44} {passed}/{len(r.checks)} checks   routing {r.routing_mode or '?'}, "
+                     f"{r.model_calls} model calls, {r.input_tokens:,} input tokens")
         for c in r.checks:
             if not c.passed:
                 step = next((st for st in r.steps if st.index == c.after), None)
@@ -599,7 +704,8 @@ def report(results: list[Result]) -> str:
                     lines.append(f"             reply: {step.reply[:240]!r}")
     scen = [r for r in results if not r.error]
     lines.append(f"\n  {sum(r.passed for r in scen)} of {len(scen)} scenario runs passed; {ok} of {total} checks"
-                 + (f"; {len(results) - len(scen)} not run" if len(scen) < len(results) else ""))
+                 + (f"; {len(results) - len(scen)} not run" if len(scen) < len(results) else "")
+                 + f"; {sum(r.model_calls for r in scen)} model calls, {sum(r.input_tokens for r in scen):,} input tokens")
     runs: dict[str, list[Result]] = {}
     for r in scen:
         runs.setdefault(r.scenario, []).append(r)
@@ -607,5 +713,7 @@ def report(results: list[Result]) -> str:
         lines.append("\n  Pass rate per scenario (Gemini varies between runs):")
         for name, rs in sorted(runs.items(), key=lambda kv: sum(r.passed for r in kv[1]) / len(kv[1])):
             flaky = sorted({c.name for r in rs for c in r.checks if not c.passed})
-            lines.append(f"    {sum(r.passed for r in rs)}/{len(rs)}  {name}" + (f"   (failed: {'; '.join(flaky)})" if flaky else ""))
+            tokens = sum(r.input_tokens for r in rs) // len(rs)
+            lines.append(f"    {sum(r.passed for r in rs)}/{len(rs)}  {name:<44} ~{tokens:,} input tokens a run"
+                         + (f"   (failed: {'; '.join(flaky)})" if flaky else ""))
     return "\n".join(lines)

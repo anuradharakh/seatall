@@ -120,8 +120,8 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 
 # ── Run the app ──────────────────────────────────────────────────────────────
 
-eval-scenarios: ## Play the agent scenarios through real Gemini on the test DB (ONLY=ids/tags REPEATS=n)
-	@cd $(API_DIR) && SEATALL_EVAL_LIVE=1 SEATALL_EVAL_ONLY=$(ONLY) SEATALL_EVAL_REPEATS=$(REPEATS) $(VPY) -m pytest tests/db/test_scenarios_live.py -s -q -p no:warnings $(ARGS)
+eval-scenarios: ## Play the agent scenarios through real Gemini on the test DB (ONLY=ids/tags REPEATS=n ROUTING=off/shadow/on)
+	@cd $(API_DIR) && SEATALL_EVAL_LIVE=1 SEATALL_EVAL_ONLY=$(ONLY) SEATALL_EVAL_REPEATS=$(REPEATS) SEATALL_EVAL_ROUTING=$(ROUTING) $(VPY) -m pytest tests/db/test_scenarios_live.py -s -q -p no:warnings $(ARGS)
 
 eval-validate: ## Check every agent scenario in evals/scenarios (no Gemini, no Jev, no database)
 	@cd $(API_DIR) && $(VPY) scripts/eval_validate.py
