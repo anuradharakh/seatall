@@ -1,0 +1,75 @@
+"""One place for the occasion: live routing saves a confident occasion on the plan, and the plan block shows it
+every turn, so a long chat (trimmed to its latest messages) never loses that it's a birthday. Found by the
+scenario runner: the agent saw routing's "Occasion: Birthday" line, the plan's own field was empty, and it
+stopped to ask "shall I set the occasion?". Scripted model and a fake Jev; no LLM.
+
+Run with local Postgres up:  make test-db
+"""
+
+import pytest
+from langchain_core.messages import AIMessage
+from sqlalchemy import select
+
+from app.agents import orchestrator, plan_context, routing, runner
+from app.db.models import Plan
+from app.db.session import session_scope
+from app.persistence import plan_edits
+from scripts.seed import sid
+from tests.db.test_plan_memory import ScriptedModel, call, env  # noqa: F401
+from tests.db.test_routing import FakeJev
+
+BESTE, ANU = str(sid("user", "beste")), str(sid("user", "anu"))
+
+
+@pytest.fixture
+def jev(env, monkeypatch):
+    fake = FakeJev()
+    monkeypatch.setattr(routing, "_jev", lambda: fake)
+    return fake
+
+
+def run(env, chat, message, mode, monkeypatch):
+    monkeypatch.setenv("SEATALL_ROUTING", mode)
+    script = [call("resolve_participants", person_names=["Anu"]), AIMessage(content="Happy birthday plans!")]
+    env["mp"].setattr(runner, "agent", orchestrator.build_agent(ScriptedModel(script=script, seen=[]), env["saver"]))
+    for _ in runner.run_agent_stream(BESTE, chat, message, "America/Chicago", persist=False):
+        pass
+    with session_scope() as s:
+        return s.scalar(select(Plan).where(Plan.thread_id == chat))
+
+
+def test_live_routing_saves_the_occasion_on_the_plan_it_created(env, jev, monkeypatch):
+    plan = run(env, "occ-1", "it's my birthday, dinner with Anu?", "on", monkeypatch)
+    assert plan.occasion == "Birthday"                         # saved once the run had made the plan
+
+
+def test_shadow_mode_never_writes_it(env, jev, monkeypatch):
+    plan = run(env, "occ-2", "it's my birthday, dinner with Anu?", "shadow", monkeypatch)
+    assert plan.occasion is None                                # shadow changes nothing the agent sees
+
+
+def test_an_occasion_already_on_the_plan_is_kept(env, jev, monkeypatch):
+    first = run(env, "occ-3", "dinner with Anu?", "on", monkeypatch)
+    with session_scope() as s:
+        s.get(Plan, first.id).occasion = "Anniversary"
+    assert plan_edits.occasion_if_empty(str(first.id), "Birthday") is False
+    plan = run(env, "occ-3", "actually it's my birthday", "on", monkeypatch)
+    assert plan.occasion == "Anniversary"
+
+
+def test_the_plan_block_shows_the_occasion_every_turn(env, jev, monkeypatch):
+    plan = run(env, "occ-4", "it's my birthday, dinner with Anu?", "on", monkeypatch)
+    block = plan_context.build("occ-4", str(plan.id), BESTE)
+    assert "- Occasion: Birthday (saved on the plan" in block
+
+
+def test_update_plan_details_saves_a_first_occasion_without_asking(env, jev, monkeypatch):
+    from app.agents import tools
+    plan = run(env, "occ-5", "dinner with Anu?", "off", monkeypatch)
+    cfg = {"configurable": {"user_id": BESTE, "thread_id": "occ-5", "chat_id": "occ-5"}}
+    first = tools.update_plan_details.func(occasion="Birthday", config=cfg)
+    assert first["done"] is True and "needs_confirmation" not in first
+    change = tools.update_plan_details.func(occasion="Anniversary", config=cfg)      # changing one still asks
+    assert change.get("needs_confirmation") is True
+    with session_scope() as s:
+        assert s.get(Plan, plan.id).occasion == "Birthday"

@@ -5,6 +5,7 @@
 # reliable part). user_id / group_id are injected from the run config, never
 # provided by the model.
 
+import re
 from typing import Optional
 
 from langchain_core.tools import tool
@@ -355,7 +356,52 @@ def search_restaurants(
     query = _restaurant_query(name, cuisine, vibe, dietary, area)
     results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
     _remember_searched(config, results)
-    return {"query": query, "city": "Chicago", "count": len(results), "venues": results}
+    user_id, chat_id = current_ids(config)
+    saved = _adopt_plan_facts(config, chat_id, user_id, area=None if name else area)
+    return {"query": query, "city": "Chicago", "count": len(results), "venues": results,
+            **({"saved_on_plan": saved} if saved else {})}
+
+
+_SAID_A_TIME = re.compile(r"\b(\d{1,2}(:\d{2})?\s*(am|pm)|\d{1,2}:\d{2}|at\s+\d{1,2}|noon|midnight|breakfast|brunch|lunch|"
+                         r"dinner|supper|morning|afternoon|evening|tonight|night)\b", re.I)
+
+
+def said_a_time(run: dict) -> bool:
+    """Whether the person's own message in this run names a time ("8pm", "at 8", "7:30", "lunch", "evening"). A plan's
+    time is only ever saved from their words, never from a time the model picked (found by the scenario runner:
+    "let's do something Friday at my place" got a 7 PM nobody said)."""
+    text = run.get("user_message") or ""
+    return bool(_SAID_A_TIME.search(text) or re.fullmatch(r"\s*\d{1,2}(:\d{2})?\s*\.?\s*", text))   # "8" answering "what time?"
+
+
+def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = None, date: str | None = None,
+                      time_of_day: str | None = None) -> dict:
+    """One request, one tool: "find us somewhere downtown Friday at 8" is a search, and it also tells the plan its
+    area and time. The search saves them when the plan doesn't have them yet, with the same rules as
+    set_plan_area (anyone in the plan) and set_plan_time (the organizer, a future time). Never overwrites: a plan
+    that already has an area or a time keeps it. Returns what it saved, for the agent to mention."""
+    from app.db.models import Plan
+    from app.persistence.messages import _uuid
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {}
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        has_area, has_time = bool(plan and plan.area_preference), bool(plan and plan.start_at)
+    saved = {}
+    if area and area.strip() and not has_area:
+        try:
+            plan_edits.set_area(plan_id, user_id, area)
+            saved["area"] = area.strip()
+        except PlanActionError:
+            pass
+    if date and time_of_day and not has_time and said_a_time(run_state(config)) and _not_organizer(plan_id, user_id) is None:
+        _, venue_tz = current_timezones(config)
+        try:
+            saved["time"] = plan_edits.set_first_time(plan_id, user_id, _when(date, time_of_day, venue_tz, plan_id))["when"]
+        except PlanActionError:
+            pass
+    return saved
 
 
 def _restaurant_query(name=None, cuisine=None, vibe=None, dietary=None, area=None) -> str:
@@ -462,8 +508,10 @@ def scout_venues(
     party_size: Optional[int] = None,
     config: RunnableConfig = None,
 ) -> dict:
-    """New restaurant or bar suggestions that can actually seat the group: searches Google Places, ranks the
-    places for the group and checks the top ones at the booking service, then returns the best 2–3.
+    """New restaurant or bar suggestions, checked for a table: searches Google Places, ranks the places for the
+    group and checks the top ones at the booking service, then returns the best 2–3. Read `status` and each
+    venue's `availability`: a table is only there when they say so ("unknown" means it could not be checked).
+    With `area`, a `date` and a `time_of_day`, it also saves them on a plan that has none yet (`saved_on_plan`).
 
     Pass what you'd pass search_restaurants (`cuisine` only if someone named one, every `dietary` need, `vibe`,
     `area`) and rank_venues (everyone's `cuisines`, `avoid`, `budget_tier`). `date` (YYYY-MM-DD), `time_of_day`
@@ -496,6 +544,8 @@ def scout_venues(
                   "budget_target": {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier)}
         found = venue_scout.scout(results, wanted, day, party, want)
         venues = _as_options(config, chat_id, user_id, found.venues)
+        saved = _adopt_plan_facts(config, chat_id, user_id, area=area, date=day if date else None,
+                                  time_of_day=want if time_of_day else None)
     decisions.log_decision(
         "scout", plan_id=_plan_id_or_none(config, chat_id), conversation_id=chat_id, user_id=user_id,
         input_summary=query, route=found.status, latency_ms=t["ms"],
@@ -507,7 +557,8 @@ def scout_venues(
             "not_checked": "No date or party size yet, so tables were not checked: ask before anyone books.",
             "no_results": "The search found nothing: try a broader search or another area."}.get(found.status)
     return {"status": found.status, "date": day, "time": want, "party_size": party, "count": len(venues),
-            "venues": venues, "dropped": found.dropped, "checked": found.checked, **({"message": hint} if hint else {})}
+            "venues": venues, "dropped": found.dropped, "checked": found.checked, **({"message": hint} if hint else {}),
+            **({"saved_on_plan": saved} if saved else {})}
 
 
 AVAILABILITY_KEYS = ("availability", "availability_status", "max_party", "cancellation_policy")
@@ -628,8 +679,10 @@ def check_table_availability(
     `cancellation_policy` (if any) is a late-cancellation fee to mention before booking.
     This only checks; it does not hold a table.
     """
-    _, chat_id = current_ids(config)
-    return booking_flow.check_table(chat_id, option_id, date, time_of_day, party_size, current_plan_ref(config))
+    user_id, chat_id = current_ids(config)
+    out = booking_flow.check_table(chat_id, option_id, date, time_of_day, party_size, current_plan_ref(config))
+    saved = _adopt_plan_facts(config, chat_id, user_id, date=date, time_of_day=time_of_day) if date and time_of_day else {}
+    return {**out, **({"saved_on_plan": saved} if saved else {})}
 
 
 # ── 6. Book (GUARDED) ────────────────────────────────────────────────────────
@@ -874,7 +927,8 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
 @tool
 def set_plan_area(area: str, config: RunnableConfig = None) -> dict:
     """Record the area the group wants ("downtown", "West Loop", "near campus") when someone
-    answers "where?". Anyone in the plan can answer. It sets the plan's area and tells the group.
+    answers "where?". Anyone in the plan can answer. It saves the plan's area (the group sees a short note); it
+    does not search. If they asked for places, search next (a search with area= also saves the area).
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -912,6 +966,9 @@ def update_plan_details(title: Optional[str] = None, party_size: Optional[int] =
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
     changes = {k: v for k, v in {"title": title, "party_size": party_size, "budget_tier": budget_tier, "occasion": occasion}.items() if v is not None}
+    if set(changes) == {"occasion"} and plan_edits.occasion_if_empty(plan_id, occasion):
+        # a plan with no occasion yet just gets it (nothing agreed is changed): no confirmation, carry on planning
+        return {"done": True, "changed": ["occasion"], "message": f"Saved the occasion ({occasion}). Carry on with the plan."}
     if not confirmed:
         return {"done": False, "needs_confirmation": True, "changes": changes, "message": "Read this back to the organizer and ask them to confirm."}
     return _guarded(lambda: plan_edits.update_details(plan_id, user_id, changes))
@@ -1000,6 +1057,9 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
     refused = _not_organizer(plan_id, user_id)
     if refused:
         return {**refused, "message": "Only the organizer sets the plan's time; record it as a suggestion (suggest_change)."}
+    if not said_a_time(run_state(config)):
+        return {"done": False, "message": "They didn't say a time in this message: don't pick one. Check calendars "
+                                          "(check_availability) or ask what time suits them."}
     try:
         when = _when(date, time_of_day, venue_tz, plan_id)
     except PlanActionError as exc:

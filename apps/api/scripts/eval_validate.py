@@ -144,6 +144,7 @@ class Expect(Strict):
     reply_must_not_contain: list[str] = []    # case-insensitive
     agent_silent: bool | None = None
     nudges: dict[str, int] = {}               # nudge kind -> how many were posted in the plan so far
+    claims_backed: bool | None = None         # what the reply says it did (RSVP, "I'll look for...") a tool did
     route: Route | None = None
     db: DbExpect | None = None
     note: str = ""
@@ -292,7 +293,7 @@ def check(s: Scenario) -> list[str]:
             if kind not in TRIGGER_KINDS:
                 errors.append(f"{where}.nudges: unknown nudge kind {kind!r}")
         if not (e.tools_called or e.tools_called_one_of or e.tools_not_called or e.tool_args or e.reply_must_not_contain
-                or e.nudges
+                or e.nudges or e.claims_backed is not None
                 or e.agent_silent is not None or e.route or e.db):
             errors.append(f"{where}: checks nothing")
     return errors

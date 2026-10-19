@@ -216,15 +216,17 @@ def plan_lines(f: RoutingFacts) -> list[str]:
         lines.append("Outing: mixed (more than one place or activity). Plan each part; book only what your tools can.")
     elif f.status == "unclear":
         lines.append("Outing: unclear. You already asked once: carry on with general planning, don't ask again."
-                     if f.asked_before else "Outing: unclear. Carry on as usual (who's coming, the time); if you need "
-                                            "it, ask once, briefly, what they'd like to do.")
+                     if f.asked_before else "Outing: unclear. Carry on as usual (who's coming, then check_availability "
+                                            "before asking about a time); if you need it, ask once, briefly, what "
+                                            "they'd like to do.")
     if f.status != "not_planning":
         if f.where == "home":
             lines.append("Where: at someone's home. No venue search: coordinate who's coming, the host's address and who brings what.")
         elif f.where == "not_said" and cur is not None and cur.where == "Either":
             lines.append("Where: not said (out, or at someone's home). Ask if it matters for the next step.")
     if f.occasion is not None:
-        lines.append(f"Occasion: {f.occasion.name} ({f.occasion.rule_name}). {f.occasion.does}")
+        lines.append(f"Occasion: {f.occasion.name} ({f.occasion.rule_name}), saved on the plan for you: don't set it "
+                     f"with update_plan_details, carry on with the plan. {f.occasion.does}")
     return lines
 
 
@@ -469,4 +471,6 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
         return None
     f = route(chat_id, plan_id, user_id, message)
     line, secs = plan_line(f), sections(f)
-    return {"line": line, "sections": secs, "restaurants": f.restaurants} if (line or secs or f.restaurants != FULL) else None
+    out = {"line": line, "sections": secs, "restaurants": f.restaurants,
+           **({"occasion": f.occasion.name} if f.occasion is not None else {})}
+    return out if (line or secs or f.restaurants != FULL or f.occasion is not None) else None

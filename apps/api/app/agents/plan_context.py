@@ -90,6 +90,8 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                 f"- You are talking with {names.get(me, 'someone')}, {who}\n"
                 f"- When: {_when(plan)}; area: {plan.area_preference or 'not set'}; party size: {plan.party_size or 'not set'}\n"
                 f"- Budget: {budget_line}\n"
+                + (f"- Occasion: {plan.occasion} (saved on the plan; no need to set it again)\n" if plan.occasion else "") +
+                
                 f"- People: {people}\n"
                 f"- Options (use these exact option_ids with the booking tools):\n{option_lines}\n"
                 f"- Votes: {plan_status.pick_line(pick)}\n"

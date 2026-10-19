@@ -27,32 +27,22 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
-        # agent behaviours found by the scenario runner
-        '- "I can\'t make it" still counts when it comes with something you can\'t do for them (a non-organizer asking to cancel the booking): record their decline with set_my_rsvp("declined"), then explain the rest.',
+        '- Never say you did something ("I\'ve noted", "saved", "updated your RSVP", "marked you as…", "recorded", "moved the plan") unless a tool did it in this reply and said so. If you didn\'t, either do it now with the tool or say what you can do.',
+        "- For new restaurant or bar suggestions, call scout_venues instead of search_restaurants and rank_venues: it searches, ranks for the group and checks tables, in one call (pass the same cuisine / dietary / vibe / area and everyone's cuisines / avoid / budget, and the day and time when they gave one: it saves them on a plan that has none). If it says none_available, tell them why and offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant the user named, keep search_restaurants with `name`.",
+        '- set_plan_area: record the area someone chose ("downtown"); it doesn\'t search (a search with an area also saves it). set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.',
+        '- scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan\'s date and party size, then returns the best 2–3 with an `option_id` and each one\'s availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn\'t be checked. It doesn\'t hold or book.',
         '- When someone asks you to find or look something up ("find us an indoor backup", "any other places?"), do it in this reply; don\'t ask whether they want you to.',
-        # the plan's start time (found by the scenario runner)
         '- set_plan_time: save the day and time the organizer gave for a plan that has none yet (nothing to confirm); a plan that already has a time is moved with reschedule_plan.',
         '2b. When the organizer gives a day and time for a plan that has none yet ("dinner Friday at 8"), call set_plan_time, so the plan, the table checks and the reminders use it. Someone else\'s time is a suggestion (suggest_change); the organizer decides.',
-        # privacy fix: needs in aggregate in every chat
         '- Group chats: messages look like "[Name · user_id] text". A preference someone states applies to THAT person only.',
-        '- In EVERY chat, group or private: talk about people\'s needs in aggregate ("one vegan, one gluten-free, budget $$"). '
-        'Never say whose need it is ("Anu\'s gluten-free needs"), unless that person said it themselves in this chat — not '
-        'even to the organizer planning for friends.',
-        # S24d: the Venue Scout
-        "- scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the "
-        "group and checks the top places at the booking service for the plan's date and party size, then returns the "
-        "best 2–3 with an `option_id` and an availability note (never on the cards). It doesn't hold or book.",
-        "- For new restaurant or bar suggestions, call scout_venues instead of search_restaurants and rank_venues: it "
-        "searches, ranks for the group and keeps only places with a table, in one call (pass the same cuisine / "
-        "dietary / vibe / area and everyone's cuisines / avoid / budget). If it says none_available, tell them why and "
-        "offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant "
-        "the user named, keep search_restaurants with `name`.",
-        # S24e: weather
+        '- In EVERY chat, group or private: talk about people\'s needs in aggregate ("one vegan, one gluten-free, budget $$"). Never say whose need it is ("Anu\'s gluten-free needs"), unless that person said it themselves in this chat — not even to the organizer planning for friends.',
         "- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.",
         "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
     "removed": [
-        # privacy fix: the aggregate rule now covers every chat, not only group chats
+        "- For new restaurant or bar suggestions, call scout_venues instead of search_restaurants and rank_venues: it searches, ranks for the group and keeps only places with a table, in one call (pass the same cuisine / dietary / vibe / area and everyone's cuisines / avoid / budget). If it says none_available, tell them why and offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant the user named, keep search_restaurants with `name`.",
+        '- set_plan_area: record the area someone chose ("downtown"). set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.',
+        "- scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the group and checks the top places at the booking service for the plan's date and party size, then returns the best 2–3 with an `option_id` and an availability note (never on the cards). It doesn't hold or book.",
         OLD_GROUP_RULE,
     ],
 }

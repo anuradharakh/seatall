@@ -101,6 +101,22 @@ def set_first_time(plan_id: str, user_id: str, start_at) -> dict:
         return {"start_at": start.isoformat(), "when": when_text(start, plan.timezone), "version": plan.version}
 
 
+def occasion_if_empty(plan_id: str, occasion: str) -> bool:
+    """Save the occasion routing is sure of ("Birthday") on a plan that has none: the one place it lives, shown
+    in the plan block every turn. Never overwrites (the organizer changes it with update_plan_details)."""
+    occasion = (occasion or "").strip()[:TEXT_FIELDS["occasion"]]
+    pid = _uuid(plan_id)
+    if not occasion or pid is None:
+        return False
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.id == pid).with_for_update())
+        if plan is None or plan.occasion or plan.status not in OPEN:
+            return False
+        plan.occasion = occasion
+        plan.version += 1
+        return True
+
+
 def hand_off(plan_id: str, user_id: str, new_organizer_id: str, expected_version: int | None = None) -> dict:
     """Give the plan to an accepted participant. They become the one organizer (and the only one who can book)."""
     uid, new = _uuid(user_id), _uuid(new_organizer_id)

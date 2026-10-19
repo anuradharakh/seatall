@@ -19,8 +19,9 @@ ANU, BESTE = str(sid("user", "anu")), str(sid("user", "beste"))
 FRIDAY = date.today() + timedelta(days=(4 - date.today().weekday()) % 7 + 7)       # a Friday next week or later
 
 
-def cfg(chat, user=ANU, tz="America/Chicago"):
-    return {"configurable": {"user_id": user, "thread_id": chat, "chat_id": chat, "user_timezone": tz}}
+def cfg(chat, user=ANU, tz="America/Chicago", said="dinner Friday at 8pm"):
+    return {"configurable": {"user_id": user, "thread_id": chat, "chat_id": chat, "user_timezone": tz,
+                             "run": {"user_message": said}}}
 
 
 def plan_of(chat):
@@ -73,3 +74,13 @@ def test_someone_elses_time_is_a_suggestion_and_the_past_is_refused(seeded):
     past = tools.set_plan_time.func(time_of_day="20:00", date=(date.today() - timedelta(days=2)).isoformat(), config=cfg(chat))
     assert past["done"] is False and "past" in past["message"]
     assert plan_of(chat)[0] is None
+
+
+def test_a_time_nobody_said_is_never_saved(seeded):
+    # scenario runner: "let's do something Friday at my place" got a 7 PM the model picked
+    chat = "first-time-5"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    out = tools.set_plan_time.func(time_of_day="19:00", date=FRIDAY.isoformat(),
+                                   config=cfg(chat, said="let's do something Friday at my place"))
+    assert out["done"] is False and "didn't say a time" in out["message"] and plan_of(chat)[0] is None
+    assert tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat, said="8"))["done"] is True

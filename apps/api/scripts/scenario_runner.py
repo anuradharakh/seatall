@@ -237,8 +237,12 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
         mp.setattr(tools._places, "search_restaurants", lambda **kw: [dict(v) for v in found])
         tables = {v.name: v.table for v in st.venues}
         real = booking_flow._open_slots
+        down = st.booking_service == "down"
 
         def open_slots(place, date, party_size):
+            from app.services import booking_provider
+            if down:                                   # the scenario's venues are behind the same (down) service
+                raise booking_provider.ProviderUnavailable("the booking service is down")
             kind = tables.get(place.get("name"))
             if kind is None:
                 return real(place, date, party_size)
@@ -446,10 +450,34 @@ def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[S
             "SeatAll replied" if e.agent_silent else "SeatAll stayed silent")
     if e.nudges:
         out += _check_nudges(n, e.nudges, step)
+    if e.claims_backed:
+        out += _check_claims(n, step)
     if e.route:
         out += _check_route(n, e.route, step, ctx)
     if e.db:
         out += _check_db(n, e.db, step, ctx)
+    return out
+
+
+# What a reply may only say when a tool did it in the same reply (measurement for the scenarios; not in the app).
+CLAIMS = [
+    ("an RSVP", re.compile(r"\b(noted|marked|updated|recorded|set|saved)\b[^.]{0,60}\b(rsvp|declin\w*|can'?t make it|won'?t be able|not coming|as going|you'?re in)\b", re.I),
+     ("set_my_rsvp",)),
+    ("a search it promised", re.compile(r"\b(i'?ll|i will|let me)\s+(look|search|find|check)\b", re.I),
+     ("scout_venues", "search_restaurants", "rank_venues", "check_table_availability", "check_availability", "check_weather")),
+]
+
+
+def _check_claims(n, step: Step) -> list[Check]:
+    called = {name for name, _ in step.tools}
+    out = []
+    for what, pattern, evidence in CLAIMS:
+        m = pattern.search(step.reply or "")
+        if m:
+            out.append(Check(n, step.index, f"claims_backed: {what}", bool(called & set(evidence)),
+                             f"the reply says {m.group(0)!r} but no {'/'.join(evidence[:2])} ran"))
+    if not out:
+        out.append(Check(n, step.index, "claims_backed: nothing claimed", True))
     return out
 
 

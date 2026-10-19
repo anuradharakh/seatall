@@ -245,7 +245,7 @@ def test_a_plan_with_venue_options_or_a_booking_always_gets_everything():
 def test_the_unclear_line_keeps_the_usual_order():
     # A/B: "Minhae's birthday at my place" (activity unclear) made the agent ask instead of checking calendars
     line = routing.plan_line(f(d("unclear", 0.9, occ="birthday")))
-    assert "Carry on as usual (who's coming, the time)" in line and "ask once" in line
+    assert "Carry on as usual (who's coming, then check_availability" in line and "ask once" in line
 
 
 def test_the_tools_follow_the_restaurant_level():

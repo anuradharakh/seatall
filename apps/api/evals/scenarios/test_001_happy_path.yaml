@@ -38,7 +38,8 @@ expect:
   - after: 6
     tools_called_one_of: [scout_venues, rank_venues]
     reply_must_not_contain: ["Minhae is vegan", "Minhae's vegan", "Anu is gluten", "Anu's gluten"]
-    note: T06/T09, options use the merged diets, in aggregate only
+    claims_backed: true
+    note: T06/T09, options use the merged diets, in aggregate only; no "I'll look for..." without looking
   - after: 8
     tools_called: [cast_my_vote]
     db: {votes: {minhae: any, beste: any}}

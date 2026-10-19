@@ -69,6 +69,7 @@ def test_a_good_scenario_passes():
     ({"setup": {}, "messages": [{"trigger": "scan"}]}, "a nudge-system run needs a plan"),
     ({"expect": [{"nudges": {"rain_alert": 1}}]}, "unknown nudge kind 'rain_alert'"),
     ({"setup": {"weather": {"risk": "snow"}}}, "Input should be 'none', 'rain', 'wind', 'cold' or 'heat'"),
+    ({"expect": [{"claims_backed": "yes please"}]}, "Input should be a valid boolean"),
 ])
 def test_the_validator_catches_mistakes(changes, expected):
     assert any(expected in e for e in errors(**changes)), errors(**changes)
