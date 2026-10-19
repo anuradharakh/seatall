@@ -50,5 +50,12 @@ Done by hand in the Grok app and with read-only requests, to learn what each sou
 - **Data quality (X only):** the three events have a date but **no time** (all-day) and only one has a price; trust comes from the account list (both accounts were in it, so `official`). Times and prices need another source (SeatGeek, Choose Chicago) or a page lookup (the Gemini check).
 - **Cost:** closed to 2 accounts about $0.24 for 3 events; open to all of X about $1.13 for 11 events. A curated list is much cheaper but finds only what those accounts post.
 
+## 0.5 SeatGeek live check (2026-10-19)
+- **Key:** the first value stored as the client id was the 64-character secret (403 "Invalid client credentials"); with the real client id (36 characters) the API answers 200. Limit 100 requests a minute (`x-ratelimit-limit-minute`). Auth is the `client_id` query parameter; a Bearer header is refused ("Client is required").
+- **Volume:** 885 Chicago-area events (within 30 miles of the Loop, via `lat`/`lon`/`range`) in November alone: 251 concerts, 81 comedy, 545 theatre, 89 sports (counts per `taxonomies.name`, overlapping).
+- **First attempt (one call, most popular first):** 28 events saved, 18 of them sports (Bulls, Blackhawks, Bears games), so the adapter now makes one call per kind (concert, music_festival, comedy, theater, sports; `--limit` is per kind, default 15). Free to call.
+- **Data quality:** exact local start times and venue coordinates on every event, ticket link, performer image; no prices (the `stats` block came back empty), so price stays blank; unannounced times arrive with a placeholder time (e.g. 03:30), which is dropped and the event is kept as all-day. A few labels are loose (a symphony and a kids' show land in `comedy_theatre` because SeatGeek files them under theatre).
+- **Terms:** SeatGeek's API terms (storing data) have not been read; until they are, the table is local development only.
+
 ## Verdict
 Steps 0.1–0.3 pass, so building the Scout as an A2A service is feasible. The only open question is Grok itself (0.4). Until we have the key, the Scout can be built and tested with a faked Grok response. The manual checks (0.4b) changed the design: see [`DESIGN.md`](./DESIGN.md).

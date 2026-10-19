@@ -91,7 +91,7 @@ def save_raw(adapter) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source", required=True, choices=["grok"])
+    parser.add_argument("--source", required=True, choices=["grok", "seatgeek"])
     parser.add_argument("--months", type=int, default=2, help="this month and the next (one call each); ignored with --from/--to")
     parser.add_argument("--from", dest="start", default=None)
     parser.add_argument("--to", dest="end", default=None)
@@ -99,9 +99,13 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=25, help="events asked for per call")
     parser.add_argument("--replay", default="", help="re-ingest a saved response file instead of calling xAI (no cost)")
     args = parser.parse_args()
-    from app.adapters import grok
     handles = args.handles.split(",") if args.handles else None
-    adapter = grok.replay(args.replay, handles=handles, limit=args.limit) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit)
+    if args.source == "seatgeek":
+        from app.adapters.seatgeek import SeatGeekAdapter
+        adapter = SeatGeekAdapter(limit=args.limit)
+    else:
+        from app.adapters import grok
+        adapter = grok.replay(args.replay, handles=handles, limit=args.limit) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit)
     if args.start and args.end:
         windows = [Window(date.fromisoformat(args.start), date.fromisoformat(args.end))]
     else:
