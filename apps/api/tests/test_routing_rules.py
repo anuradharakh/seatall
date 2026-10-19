@@ -196,3 +196,41 @@ def test_the_prompt_is_unchanged_without_routing_and_gains_the_sections_with_it(
                                       {"sections": ["food_drinks", "celebrations"], "line": "Outing: Bar.\n- Occasion: Birthday."})
     assert "# Food and drinks" in live and "# Occasions" in live and "# Hangouts" not in live
     assert live.index("# The outing") < live.index("# This plan") and "\n- Occasion: Birthday." in live
+
+
+# ── S24b2: the restaurant flow is left out only for a confident non-food plan ──────────────────────────────────
+
+FLOW = "call check_table_availability BEFORE booking"
+
+
+def test_the_restaurant_flow_has_its_own_file_and_is_in_todays_prompt():
+    today = prompt.build_system_prompt("America/Chicago", "America/Chicago")
+    assert FLOW in today and '"Why this pick? (Bar La Rue)"' in today
+    without = prompt.static_prompt(restaurants=False)
+    assert FLOW not in without and '"Cheaper option (budget is now $$)"' not in without
+    assert "call resolve_participants before anything else" in without     # the shared steps stay
+    assert prompt._part("rules.md") in without                              # the rules are never trimmed
+    assert len(without.split()) < len(prompt.static_prompt().split()) - 650      # ~690 words fewer
+
+
+@pytest.mark.parametrize("decision, previous, where, keep", [
+    (d("restaurant_meal", 0.9), None, None, True),                     # food: keep
+    (d("bar_crawl", 0.9), None, None, True),                           # still Food & Drinks: searches bars
+    (d("bar", 0.9, where="home"), None, None, False),                  # drinks at someone's home
+    (d("games_board_card_video", 0.9, where="home"), None, None, False),
+    (d("show_theater_comedy_drag_opera", 0.9), None, None, False),
+    (d("activity_venue", 0.9), None, None, False),                     # bowling
+    (d("trip_day_trip_weekend_away_camping", 0.9), None, None, False),
+    (d("not_planning", 0.9), "activity_venue", None, False),           # kept: still bowling
+    (d("mixed", 0.9), None, None, True),                               # dinner then a show: keep
+    (d("unclear", 0.9), None, None, True),
+    (d("not_planning", 0.9), None, None, True),                        # chatter, no type yet
+    (d("activity_venue", 0.9), "restaurant_meal", None, True),         # changed: the plan is in flux
+    (RouteDecision("unknown", None), "activity_venue", None, True),    # Jev down
+])
+def test_only_a_confident_non_food_plan_drops_the_restaurant_flow(decision, previous, where, keep):
+    assert routing.needs_restaurants(f(decision, previous, where=where), has_venues=False) is keep
+
+
+def test_a_plan_with_venue_options_or_a_booking_always_keeps_it():
+    assert routing.needs_restaurants(f(d("games_board_card_video", 0.9, where="home")), has_venues=True) is True

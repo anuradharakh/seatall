@@ -35,7 +35,7 @@ import logging
 import os
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.agents import decisions
 from app.registry import outings
@@ -120,6 +120,7 @@ class RoutingFacts:
     where: str = "not_said"          # out | home | not_said, for the plan so far
     occasion: outings.Occasion | None = None
     occasion_dropped: str | None = None   # a couple's occasion Jev saw but the headcount rules out
+    restaurants: bool = True         # the agent needs the restaurant flow this turn (set by route(), S24b2)
 
 
 # ── Pure: from Jev's answers and the plan's history to facts, and from facts to the agent's lines ─────────────
@@ -242,6 +243,18 @@ def sections(f: RoutingFacts) -> list[str]:
     if f.occasion is not None:
         out.append("celebrations")
     return list(dict.fromkeys(out))
+
+
+def needs_restaurants(f: RoutingFacts, has_venues: bool) -> bool:
+    """Whether the agent needs the restaurant flow (strategy/restaurants.md) this turn (S24b2). Left out only when
+    routing is confident the plan is not about going out for food or drinks: a clear or kept activity that is at
+    someone's home, or that is outside Food & Drinks (a show, bowling, a park, a trip). Everything in Food & Drinks
+    keeps it (a bar crawl or karaoke still searches venues). Kept whenever the plan already has venue options or a
+    booking, and for anything unsure: mixed, unclear, changed, flip-flopping, chatter with no type yet, or Jev
+    unavailable."""
+    if has_venues or f.status not in ("clear", "kept") or f.current is None:
+        return True
+    return f.where != "home" and f.current.category == "Food & Drinks"
 
 
 # ── Jev ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -400,6 +413,19 @@ def _people(chat_id: str, plan_id: str | None, user_id: str) -> int | None:
     return None
 
 
+def _has_venues(plan_id: str | None) -> bool:
+    """The plan already has venue options or a booking (then the restaurant flow always stays)."""
+    if not plan_id:
+        return False
+    from sqlalchemy import exists, select
+    from app.db.models import Booking, PlanOption
+    from app.db.session import session_scope
+    pid = uuid.UUID(str(plan_id))
+    with session_scope() as s:
+        return bool(s.scalar(select(exists().where(PlanOption.plan_id == pid)))
+                    or s.scalar(select(exists().where(Booking.plan_id == pid))))
+
+
 def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend=None) -> RoutingFacts:
     """Ask Jev, work out the facts, log the decision. Never raises."""
     try:
@@ -407,6 +433,7 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
         prev = outings.lookup(h.activity)
         decision = classify(message, _recent(chat_id, user_id), prev.name if prev else None, backend)
         f = facts(decision, h.activity, h.asked, h.changes, h.where, h.occasion, _people(chat_id, plan_id, user_id))
+        f = replace(f, restaurants=needs_restaurants(f, _has_venues(plan_id)))
         decisions.log_decision(
             "routing", plan_id=plan_id, conversation_id=chat_id, user_id=user_id, input_summary=message,
             output={"label": f.current.key if f.current else decision.label, "jev_top": decision.label,
@@ -416,7 +443,8 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
                     "where": f.where, "jev_where": decision.where, "where_probability": decision.where_probability,
                     "occasion": f.occasion.key if f.occasion else None, "jev_occasion": decision.occasion,
                     "occasion_probability": decision.occasion_probability, "occasion_dropped": f.occasion_dropped,
-                    "sections": sections(f), "previous": h.activity, "mode": mode()},
+                    "sections": sections(f), "restaurants": f.restaurants,
+                    "previous": h.activity, "mode": mode()},
             confidence=decision.probability, route=f.status, latency_ms=decision.latency_ms, model=decision.model)
         return f
     except Exception:
@@ -426,7 +454,7 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
 
 def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:
     """What an agent run needs from routing. Shadow: label in the background and return None (no delay, no
-    prompt change). On: label now and return {"line", "sections"} for the prompt. Off: nothing."""
+    prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt. Off: nothing."""
     m = mode()
     if m == "off":
         return None
@@ -435,4 +463,4 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
         return None
     f = route(chat_id, plan_id, user_id, message)
     line, secs = plan_line(f), sections(f)
-    return {"line": line, "sections": secs} if (line or secs) else None
+    return {"line": line, "sections": secs, "restaurants": f.restaurants} if (line or secs or not f.restaurants) else None

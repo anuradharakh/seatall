@@ -24,10 +24,12 @@ def _part(name: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def static_prompt(sections: list[str] | None = None) -> str:
-    """Rules, tools, then strategy: general.md, plus the outing's sections (strategy/<section>.md) in live routing
-    mode (S24b). Without sections it is exactly the prompt of S24a."""
-    names = ["rules.md", "tools.md", "strategy/general.md"]
+def static_prompt(sections: list[str] | None = None, restaurants: bool = True) -> str:
+    """Rules, tools, then strategy: general.md, the restaurant flow (restaurants.md), plus the outing's sections
+    (strategy/<section>.md) in live routing mode (S24b). `restaurants=False` leaves the restaurant flow out: only
+    live routing asks for that, when it is confident the plan is not about food or drinks (S24b2). With the
+    defaults it is exactly the prompt of S24a."""
+    names = ["rules.md", "tools.md", "strategy/general.md"] + (["strategy/restaurants.md"] if restaurants else [])
     names += [f"strategy/{s}.md" for s in (sections or []) if (PROMPTS / "strategy" / f"{s}.md").is_file()]
     return "\n\n".join(_part(n) for n in names)
 
@@ -86,9 +88,10 @@ def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", rou
     """The system prompt for one turn, with that turn's clocks resolved and the plan's real state.
 
     `routing` (live routing mode only, app/agents/routing.py) adds the outing's strategy sections and its lines
-    (what, where, occasion) before the plan block. Without it the prompt is unchanged."""
+    (what, where, occasion) before the plan block, and may leave the restaurant flow out ("restaurants": False).
+    Without it the prompt is unchanged."""
     routing = routing or {}
-    prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(routing.get("sections"))])
+    prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(routing.get("sections"), routing.get("restaurants", True))])
     if routing.get("line"):
         prompt += "\n\n# The outing\n- " + routing["line"]
     return prompt + ("\n\n" + plan_context if plan_context else "")
