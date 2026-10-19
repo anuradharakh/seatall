@@ -101,13 +101,55 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 - Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per live Grok ask (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens); ingest runs are small and by hand. Step 0.4 gives the real number.
 - Nothing is deployed; the xAI key and SeatGeek key live in `apps/scout/.env` (git-ignored).
 
-## 10. How we know it works
+## 10. Deployment on GCP (target; not built, needs approval)
+
+```mermaid
+flowchart LR
+    U["Browsers"] -->|HTTPS| API
+    subgraph gcp["Google Cloud"]
+        API["Cloud Run: seatall-api (public)"]
+        BK["Cloud Run: seatall-booking (private)"]
+        SC["Cloud Run: seatall-scout (private)"]
+        JOB["Cloud Run Job: scout-ingest"]
+        SQL[("Cloud SQL Postgres 16 + pgvector<br/>schemas: public, langgraph, booking, events")]
+        SM["Secret Manager"]
+        VX["Vertex AI (embeddings)"]
+        SCH["Cloud Scheduler"]
+    end
+    API -->|ID token| BK
+    API -->|"ID token (A2A)"| SC
+    SC --> SQL
+    JOB --> SQL
+    SCH -->|nightly| JOB
+    SC --> VX
+    JOB --> VX
+    JOB --> SM
+    SC --> SM
+    JOB --> CC["Choose Chicago feed"]
+    JOB --> SG["SeatGeek API"]
+    JOB --> GK["Grok API (xAI)"]
+```
+
+| Piece | Service |
+|---|---|
+| Scout | Cloud Run `seatall-scout`, private (IAM only), like `seatall-booking`. The API calls it with a Google ID token, which replaces the local service key. A normal request and response, so CPU always allocated is not needed |
+| Ingest | Cloud Run Job `scout-ingest` (the same code as `make ingest`), run nightly by Cloud Scheduler and by hand for the demo |
+| Database | The same Cloud SQL instance and database, a new schema `events` with its own role (like `booking_app`) and its own Alembic migrations; pgvector enabled (the design needs it) |
+| Embeddings | Vertex AI `text-embedding-005` through the service account, no key |
+| Keys | SeatGeek and xAI keys in Secret Manager, mounted as environment variables; never in code or git. If Gemini's Google Search grounding replaces Grok, there is no external key |
+| SeatAll side | `scout_client` takes the Scout's URL and uses an ID token instead of a key. Local development stays on Docker with `make scout` and `make ingest`, same migrations |
+
+Approvals needed (all fall under the existing S3 / S11 / S13 steps, none done): Cloud SQL with pgvector, two Cloud Run resources and the Scheduler job, Secret Manager entries, a service account and IAM bindings so only the API can call the Scout, and the one-off `events` migration. Cost: the Scout and the job scale to zero; the shared Cloud SQL instance is the main cost and is needed by the app anyway; Grok adds per-ask cost, the Choose Chicago and SeatGeek feeds are free to call.
+
+Open: whether the nightly ingest runs before the demo or only by hand; whether the keys go live before the demo; whether the Scout needs a minimum instance to avoid a cold start on the first question. Nothing is deployed or changed in GCP without explicit approval.
+
+## 11. How we know it works
 
 - **Golden queries:** about 20 questions with the events we expect ("free on Saturday near the Loop", "live jazz this weekend"); measure how often the right events land in the top 6.
 - **Tests:** adapters against recorded responses (no network); dedupe and merge unit tests; retrieval on `seatall_test` with no LLM; A2A through the SDK's in-process client including the clarifying question.
 - **Freshness:** past events are never returned; stale rows are flagged.
 
-## 11. Decisions and open questions
+## 12. Decisions and open questions
 
 Decided: store and retrieve (Postgres + pgvector) with live Grok as fallback; retrieval as a separate module wrapped by the Scout service; Do312 stays out of the code; focus categories and a curated X handle list (up to 20).
 
