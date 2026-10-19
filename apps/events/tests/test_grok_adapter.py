@@ -115,7 +115,7 @@ def test_cost_estimate_uses_tokens_posts_and_searches():
     assert estimate_cost({}) == 0
     grok, _ = adapter()
     grok.fetch(WINDOW)
-    assert grok.last_cost_usd == 0.247
+    assert grok.last_cost_usd == 0.247 and grok.last_usage["server_side_tool_usage_details"]["x_posts_fetched"] == 40
 
 
 def test_failures_have_clean_messages_without_the_key():
@@ -142,6 +142,7 @@ def test_ingest_saves_events_and_records_the_run(db, monkeypatch):
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
     result = ingest.run(db, adapter()[0], WINDOW)
     assert result["fetched"] == 7 and result["inserted"] == 3 and result["dropped"] == 4 and result["cost_usd"] == 0.247
+    assert result["usage"]["input_tokens"] == 10_000                                   # the real usage is shown, to check the cost estimate
     with db.connect() as c:
         assert c.execute(text("SELECT count(*) FROM events.events")).scalar() == 3
         run = c.execute(text("SELECT fetched, inserted, estimated_cost_usd, error FROM events.ingest_runs")).one()

@@ -57,6 +57,7 @@ class GrokAdapter:
         self.handles = [h.strip().lstrip("@") for h in raw_handles if h.strip()][:MAX_HANDLES]
         self.limit, self.timeout, self._post = limit, timeout, post
         self.last_cost_usd: float | None = None
+        self.last_usage: dict | None = None                    # what xAI reported (tokens, tool counts): printed by the ingest, no secrets in it
         self._cited: set[str] = set()
 
     def build_request(self, window: Window, today: date | None = None) -> dict:
@@ -83,7 +84,8 @@ class GrokAdapter:
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise GrokError(f"xAI request failed: {type(exc).__name__}") from None
         text, cited = text_and_citations(response)
-        self.last_cost_usd = estimate_cost(response.get("usage") or {})
+        self.last_usage = response.get("usage") or {}
+        self.last_cost_usd = estimate_cost(self.last_usage)
         items = parse_items(text)
         return [{**item, "_cited": sorted(cited)} for item in items[: self.limit]]
 
