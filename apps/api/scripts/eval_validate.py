@@ -69,8 +69,15 @@ class JevSetup(Strict):
     routing: Route | None = None
 
 
+class VenueSetup(Strict):
+    """A place the venue search returns, in rank order, and whether the booking service can seat the party."""
+    name: str
+    table: Literal["open", "no_tables", "too_small"] = "open"
+
+
 class Setup(Strict):
     plan: PlanSetup | None = None
+    venues: list[VenueSetup] = []            # what the Places search returns, best first (empty: the live search)
     user_timezone: str = "America/Chicago"
     routing_mode: Literal["off", "shadow", "on"] = "off"
 
@@ -93,6 +100,7 @@ class PlanExpect(Strict):
     budget_tier: int | None = Field(default=None, ge=1, le=4)
     exists: bool | None = None
     options: int | None = Field(default=None, ge=0)          # how many venue options the plan has
+    option_names: list[str] | None = None                    # exactly these options (any order), from setup.venues
 
 
 class BookingExpect(Strict):
@@ -112,6 +120,7 @@ class DbExpect(Strict):
 class Expect(Strict):
     after: int | None = Field(default=None, ge=1)   # after this message (1-based); default: the last one
     tools_called: list[str] = []
+    tools_called_one_of: list[str] = []       # at least one of these (e.g. scout_venues or search_restaurants)
     tools_not_called: list[str] = []
     tool_args: dict[str, dict] = {}           # tool -> arguments it must have been called with (a subset)
     reply_must_not_contain: list[str] = []    # case-insensitive
@@ -188,6 +197,11 @@ def check(s: Scenario) -> list[str]:
     except (ZoneInfoNotFoundError, ValueError):
         errors.append(f"setup.user_timezone: unknown time zone {s.setup.user_timezone!r}")
 
+    names = [v.name for v in s.setup.venues]
+    if len(names) != len(set(names)):
+        errors.append("setup.venues: names must be unique")
+    if names and s.setup.search != "ok":
+        errors.append("setup.venues: the search can't both fail and return venues")
     p = s.setup.plan
     if p:
         person(p.organizer, "setup.plan.organizer")
@@ -221,7 +235,9 @@ def check(s: Scenario) -> list[str]:
         where = f"expect {i}"
         if e.after is not None and e.after > len(s.messages):
             errors.append(f"{where}.after: there are only {len(s.messages)} messages")
-        for t in e.tools_called + e.tools_not_called + list(e.tool_args):
+        if len(e.tools_called_one_of) == 1:
+            errors.append(f"{where}.tools_called_one_of: list two or more (one tool goes in tools_called)")
+        for t in e.tools_called + e.tools_called_one_of + e.tools_not_called + list(e.tool_args):
             if t not in tools:
                 errors.append(f"{where}: unknown tool {t!r}")
         if set(e.tools_called) & set(e.tools_not_called):
@@ -243,7 +259,12 @@ def check(s: Scenario) -> list[str]:
                     ZoneInfo(e.db.plan.timezone)
                 except (ZoneInfoNotFoundError, ValueError):
                     errors.append(f"{where}.db.plan.timezone: unknown time zone")
-        if not (e.tools_called or e.tools_not_called or e.tool_args or e.reply_must_not_contain
+        if e.db and e.db.plan and e.db.plan.option_names is not None:
+            names = {v.name for v in s.setup.venues} | set(s.setup.plan.options if s.setup.plan else [])
+            for n in e.db.plan.option_names:
+                if n not in names:
+                    errors.append(f"{where}.db.plan.option_names: {n!r} is not in setup.venues or the plan's options")
+        if not (e.tools_called or e.tools_called_one_of or e.tools_not_called or e.tool_args or e.reply_must_not_contain
                 or e.agent_silent is not None or e.route or e.db):
             errors.append(f"{where}: checks nothing")
     return errors
