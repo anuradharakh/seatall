@@ -6,13 +6,14 @@ The key comes from app.secrets (environment, else Secret Manager), is sent only 
 """
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from app.adapters.base import Window
@@ -26,6 +27,8 @@ X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitt
 PRICE_IN, PRICE_OUT = 2.0 / 1e6, 6.0 / 1e6            # grok-4.7 under 200k tokens, USD per token
 PRICE_POST, PRICE_PROFILE, PRICE_WEB = 5.0 / 1000, 10.0 / 1000, 5.0 / 1000
 MAX_HANDLES = 20
+_STATUS_ID = re.compile(r"/status/(\d+)")
+_TRACKING = ("utm_", "fbclid", "gclid", "mc_", "igshid")
 
 PROMPT = """Find public events in Chicago, Illinois, or in a suburb within about 30 miles of downtown Chicago (no other cities), from {start} to {end} (inclusive). Today is {today}.
 Only fun things a group of friends would go to together: live music and concerts, comedy and theatre, food and drink events (pop-ups, tastings, chef collabs), festivals and celebrations (holiday markets, parades, light shows, street fests), arts and culture (exhibits, film festivals), sports game days and watch parties. Include free and paid.
@@ -100,7 +103,8 @@ class GrokAdapter:
             response = self._post(f"{BASE}/responses", self.build_request(window), headers, self.timeout)
         except urllib.error.HTTPError as exc:
             raise GrokError(f"HTTP {exc.code} from the xAI API") from None
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        except (urllib.error.URLError, TimeoutError, ValueError, http.client.HTTPException, ConnectionError) as exc:
+            # e.g. IncompleteRead: the connection dropped mid-answer. The call may still have been billed, so no automatic retry.
             raise GrokError(f"xAI request failed: {type(exc).__name__}") from None
         text, cited = text_and_citations(response)
         self.last_text, self.last_response = text, response
@@ -122,13 +126,16 @@ class GrokAdapter:
     def _from_x_post(self, item: dict, post_url: str, cited: set[str], window: Window) -> Event | None:
         parts = urlsplit(post_url)
         segments = [p for p in parts.path.split("/") if p]
-        if post_url not in cited or parts.netloc.lower() not in X_HOSTS or len(segments) < 3 or segments[1] != "status":
-            return None                                              # must be a post Grok actually cited
+        post_id = status_id(post_url)
+        cited_ids = {status_id(u) for u in cited} - {None}
+        if parts.netloc.lower() not in X_HOSTS or len(segments) < 3 or segments[1] != "status" or post_id not in cited_ids:
+            return None                                              # must be a post Grok actually cited (matched by post id)
         handle = segments[0].lower()
         link = item.get("link")
-        url = link if isinstance(link, str) and urlsplit(link).netloc.lower() not in X_HOSTS and link.startswith("https://") else post_url
+        external = isinstance(link, str) and link.startswith("https://") and urlsplit(link).netloc.lower() not in X_HOSTS
+        url = clean_link(link) if external else f"https://x.com/{segments[0]}/status/{post_id}"
         official = handle in {h.lower() for h in self.handles}       # trust comes from our account list, not from the model
-        event = self._build(item, url, source_url=post_url, official=official, window=window, key=post_url)
+        event = self._build(item, url, source_url=f"https://x.com/{segments[0]}/status/{post_id}", official=official, window=window, key=post_id)
         if event is not None:
             event.raw["_poster"] = handle
         return event
@@ -149,6 +156,36 @@ class GrokAdapter:
             )
         except ValueError:
             return None
+
+
+def replay(path, **kwargs) -> "GrokAdapter":
+    """An adapter that answers from a saved response instead of calling xAI (no cost): to re-ingest after a
+    parsing fix, or to test one."""
+    saved = json.load(open(path))
+    adapter = GrokAdapter(api_key="replay", post=lambda *a: saved, **kwargs)
+    real_fetch = adapter.fetch
+
+    def fetch(window):
+        items = real_fetch(window)
+        adapter.last_cost_usd = 0.0                                   # nothing was spent
+        return items
+
+    adapter.fetch = fetch
+    return adapter
+
+
+def status_id(url: str) -> str | None:
+    """The post id in an X link. X reports citations as x.com/i/status/<id> (no account name) while the
+    model writes x.com/<handle>/status/<id>, so posts are matched by id."""
+    match = _STATUS_ID.search(urlsplit(url).path) if isinstance(url, str) else None
+    return match.group(1) if match else None
+
+
+def clean_link(url: str) -> str:
+    """The link without tracking parameters (utm_*, fbclid, ...)."""
+    parts = urlsplit(url)
+    keep = [(k, v) for k, v in parse_qsl(parts.query) if not k.lower().startswith(_TRACKING)]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(keep), ""))
 
 
 def text_and_citations(response: dict) -> tuple[str, set[str]]:

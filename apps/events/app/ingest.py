@@ -97,9 +97,11 @@ def main() -> None:
     parser.add_argument("--to", dest="end", default=None)
     parser.add_argument("--handles", default="", help="comma separated X handles (max 20)")
     parser.add_argument("--limit", type=int, default=25, help="events asked for per call")
+    parser.add_argument("--replay", default="", help="re-ingest a saved response file instead of calling xAI (no cost)")
     args = parser.parse_args()
-    from app.adapters.grok import GrokAdapter
-    adapter = GrokAdapter(handles=args.handles.split(",") if args.handles else None, limit=args.limit)
+    from app.adapters import grok
+    handles = args.handles.split(",") if args.handles else None
+    adapter = grok.replay(args.replay, handles=handles, limit=args.limit) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit)
     if args.start and args.end:
         windows = [Window(date.fromisoformat(args.start), date.fromisoformat(args.end))]
     else:

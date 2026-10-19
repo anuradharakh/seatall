@@ -128,6 +128,9 @@ def test_failures_have_clean_messages_without_the_key():
     assert "429" in str(err.value) and "xai-test-secret" not in str(err.value)
     with pytest.raises(GrokError):
         adapter(TimeoutError())[0].fetch(WINDOW)
+    import http.client
+    with pytest.raises(GrokError, match="IncompleteRead"):                    # the connection dropped mid-answer
+        adapter(http.client.IncompleteRead(b"partial", 100))[0].fetch(WINDOW)
     with pytest.raises(GrokError, match="not set"):
         GrokAdapter(api_key="", post=lambda *a: {}).fetch(WINDOW)
 
@@ -250,3 +253,26 @@ def test_an_empty_result_keeps_the_answer_text_for_diagnosis(db, monkeypatch):
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
     result = ingest.run(db, adapter(response([], fence=False))[0], WINDOW)
     assert result["fetched"] == 0 and result["answer_head"] == "[]"
+
+
+def test_x_reports_citations_without_the_account_so_posts_are_matched_by_id():
+    from app.adapters.grok import clean_link, status_id
+    assert status_id("https://x.com/i/status/2110489194246357262") == status_id("https://x.com/HOBChicago/status/2110489194246357262") == "2110489194246357262"
+    assert status_id("https://x.com/HOBChicago") is None and status_id(None) is None
+    item = {"title": "Dubbie & Friends", "category": "music", "start": "2026-11-13", "venue": "House of Blues", "price_text": "$15 GA",
+            "post_url": "https://x.com/HOBChicago/status/2110489194246357262", "link": "https://auravisprod.org/shows/dubbie-and-friends"}
+    grok, _ = adapter(response([item, {**item, "title": "Other", "post_url": "https://x.com/HOBChicago/status/777"}],
+                               cited=("https://x.com/i/status/2110489194246357262",)), handles=["HOBChicago"], tools=("x",))
+    events = [e for e in (grok.normalize(i, WINDOW) for i in grok.fetch(WINDOW)) if e]
+    assert [e.title for e in events] == ["Dubbie & Friends"]                              # the id 777 was never cited
+    assert events[0].confidence == "official" and events[0].source_url == "https://x.com/HOBChicago/status/2110489194246357262"
+    assert clean_link("https://www.ticketmaster.com/event/04?utm_source=FB&utm_term=x&id=7&fbclid=abc") == "https://www.ticketmaster.com/event/04?id=7"
+
+
+def test_replay_ingests_a_saved_response_without_calling_xai_and_costs_nothing(db, monkeypatch, tmp_path):
+    from app.adapters.grok import replay
+    saved = tmp_path / "saved.json"
+    saved.write_text(json.dumps(response(X_ONLY_ITEMS[:1], cited=(X_POST,))))
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
+    result = ingest.run(db, replay(saved, handles=["AragonBallroom"], tools=("x",)), WINDOW)
+    assert result["inserted"] == 1 and result["cost_usd"] == 0.0
