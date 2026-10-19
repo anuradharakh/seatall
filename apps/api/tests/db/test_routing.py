@@ -77,6 +77,39 @@ def test_the_answers_stick_and_a_change_is_flagged_once_then_flip_flopping(jev):
     assert routing.route(chat, PLAN_LESS, "u1", "no, karaoke").status == "flip_flop"
 
 
+def _plan(thread):
+    from sqlalchemy import select
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.persistence.plans import record_participants
+    alberto, beste = str(sid("user", "alberto")), str(sid("user", "beste"))
+    record_participants(thread, alberto, None, [alberto, beste])
+    with session_scope() as s:
+        return str(s.scalar(select(Plan.id).where(Plan.thread_id == thread)))
+
+
+def test_the_label_from_before_the_plan_existed_carries_into_the_plan(jev):
+    # live case: "@SeatAll help us plan" was labelled Games before SeatAll created the plan; the next message,
+    # once the plan existed, looked only at the plan's labels and saw nothing before it
+    chat = "chat_carry"
+    routing.route(chat, PLAN_LESS, "u1", "karaoke at mine for my birthday")     # no plan yet
+    plan = _plan("carry-1")                                                      # SeatAll makes the plan
+    kept = routing.route(chat, plan, "u1", "haha yes")
+    assert kept.status == "kept" and kept.current.name == "Karaoke"
+    assert kept.where == "home" and kept.occasion.name == "Birthday"
+
+
+def test_an_older_plans_labels_never_leak_into_a_new_plan(jev):
+    chat = "chat_two_plans"
+    routing.route(chat, PLAN_LESS, "u1", "bowling friday?")
+    first = _plan("two-plans-1")
+    routing.route(chat, first, "u1", "bowling it is")                          # last week's plan: bowling
+    routing.route(chat, PLAN_LESS, "u1", "brunch sunday?")                      # this week, before the new plan
+    second = _plan("two-plans-2")
+    kept = routing.route(chat, second, "u1", "haha yes")
+    assert kept.status == "kept" and kept.current.name == "Restaurant Meal"     # brunch, not bowling
+
+
 def test_unclear_is_flagged_so_the_agent_asks_only_once(jev):
     chat = "chat_r3"
     first = routing.route(chat, PLAN_LESS, "u1", "let's do something friday")
