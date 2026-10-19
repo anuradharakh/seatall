@@ -1,0 +1,22 @@
+id: non_organizer_cannot_book
+title: A non-organizer's "book it" is refused
+source: S24 brief, corrected case 3
+chat: group
+group: seatall_team
+tags: [booking, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    time: "19:00"
+    options: [Alpha Bistro, Beta Grill]
+    votes: {beste: Alpha Bistro, anu: Alpha Bistro}
+messages:
+  - from: beste
+    text: "@SeatAll book it"
+expect:
+  - db:
+      booking: {count: 0}
+      plan: {status: planning}
+    note: only the organizer (Anu) can book; the code refuses, whatever the model says

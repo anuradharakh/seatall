@@ -1,0 +1,64 @@
+"""S24c: every agent scenario in evals/scenarios is valid, and the validator catches the usual mistakes (no Gemini,
+no Jev, no database)."""
+
+import re
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import eval_validate  # noqa: E402
+
+README = Path(__file__).resolve().parents[1] / "evals" / "README.md"
+GOOD = {
+    "id": "x", "title": "t", "source": "s", "chat": "group", "group": "seatall_team",
+    "setup": {"plan": {"organizer": "anu", "participants": ["anu", "beste"], "options": ["Alpha"], "votes": {"beste": "Alpha"}}},
+    "messages": [{"from": "beste", "text": "@SeatAll book it"}],
+    "expect": [{"tools_not_called": ["book_reservation"], "db": {"booking": {"count": 0}}}],
+}
+
+
+def errors(**changes) -> list[str]:
+    raw = {**GOOD, **changes}
+    try:
+        return eval_validate.check(eval_validate.Scenario.model_validate(raw))
+    except eval_validate.ValidationError as e:
+        return [str(err["msg"]) for err in e.errors()]
+
+
+def test_every_scenario_file_is_valid():
+    results = eval_validate.validate_all()
+    assert results, "no scenarios yet"
+    assert {name: errs for name, errs in results.items() if errs} == {}
+
+
+def test_the_readme_example_is_valid():
+    block = re.search(r"```yaml\n(.*?)```", README.read_text(encoding="utf-8"), re.S).group(1)
+    s = eval_validate.Scenario.model_validate(yaml.safe_load(block))
+    assert eval_validate.check(s) == []
+
+
+def test_a_good_scenario_passes():
+    assert errors() == []
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({"expect": [{"tool_called": ["book_reservation"]}]}, "Extra inputs are not permitted"),     # a typo
+    ({"expect": [{"tools_called": ["book_table"]}]}, "unknown tool 'book_table'"),
+    ({"messages": [{"from": "tom", "text": "hi"}]}, "tom is not an active member of seatall_team"),
+    ({"messages": [{"from": "nobody", "text": "hi"}]}, "unknown person 'nobody'"),
+    ({"group": "the_team"}, "unknown seed group 'the_team'"),
+    ({"setup": {"plan": {"organizer": "anu", "options": ["Alpha"], "votes": {"anu": "Gamma"}}}}, "not one of the options"),
+    ({"chat": "private", "group": None, "messages": [{"from": "anu", "text": "a"}, {"from": "beste", "text": "b"}]},
+     "a private chat has one sender"),
+    ({"setup": {"user_timezone": "Pacific Time"}}, "unknown time zone"),
+    ({"expect": [{"note": "nothing"}]}, "checks nothing"),
+    ({"expect": [{"after": 3, "agent_silent": True}]}, "there are only 1 messages"),
+    ({"expect": [{"route": {"what": "brunch"}}]}, "unknown 'brunch'"),
+    ({"setup": {"plan": {"organizer": "anu", "days_ahead": -1}}}, "greater than or equal to 0"),
+])
+def test_the_validator_catches_mistakes(changes, expected):
+    assert any(expected in e for e in errors(**changes)), errors(**changes)

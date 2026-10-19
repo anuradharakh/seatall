@@ -14,7 +14,7 @@ BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking api triggers booking booking-venv web psql status eval-routing
+        test-db test test-booking api triggers booking booking-venv web psql status eval-routing eval-validate
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -119,6 +119,9 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 	@cd $(BOOKING_DIR) && $(BPY) -m pytest -q
 
 # ── Run the app ──────────────────────────────────────────────────────────────
+
+eval-validate: ## Check every agent scenario in evals/scenarios (no Gemini, no Jev, no database)
+	@cd $(API_DIR) && $(VPY) scripts/eval_validate.py
 
 eval-routing: ## Measure outing routing on evals/routing_cases.jsonl with real Jev (ARGS="--repeats 1 --only home")
 	@cd $(API_DIR) && $(VPY) scripts/eval_routing.py $(ARGS)

@@ -52,6 +52,7 @@ make seed         # idempotent seed: 12 personas + 4 demo groups (Wine Thursday,
 make reset-demo   # delete local plans/chats/groups + agent short-term memory, reload the 4 demo groups (keeps people, preferences, calendars)
 make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests + make test-booking
 make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
+make eval-validate  # check the agent scenarios in apps/api/evals/scenarios (no Gemini)   make eval-routing  # the routing label set through real Jev
 make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
 ```
 
