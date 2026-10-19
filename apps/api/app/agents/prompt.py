@@ -24,12 +24,24 @@ def _part(name: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def static_prompt(sections: list[str] | None = None) -> str:
-    """Rules, tools, then strategy: general.md, plus the outing's sections (strategy/<section>.md) in live routing
-    mode (S24b). Without sections it is exactly the prompt of S24a."""
+def static_prompt(sections: list[str] | None = None, restaurants: str = "full") -> str:
+    """Rules, tools, then strategy: general.md, the restaurant flow (restaurants.md: finding places; tables.md:
+    checking a table and booking), plus the outing's sections (strategy/<section>.md) in live routing mode (S24b).
+    `restaurants` is live routing's restaurant level (S24b2): "search" leaves tables.md out, "none" both, and
+    tools.md then drops the lines of the tools that are not bound. With the defaults it is exactly the prompt of
+    S24a."""
+    from app.agents.tools import left_out
     names = ["rules.md", "tools.md", "strategy/general.md"]
+    names += {"none": [], "search": ["strategy/restaurants.md"]}.get(restaurants, ["strategy/restaurants.md", "strategy/tables.md"])
     names += [f"strategy/{s}.md" for s in (sections or []) if (PROMPTS / "strategy" / f"{s}.md").is_file()]
-    return "\n\n".join(_part(n) for n in names)
+    unbound = left_out({"restaurants": restaurants})
+    return "\n\n".join(_tools_without(unbound) if n == "tools.md" and unbound else _part(n) for n in names)
+
+
+def _tools_without(names: tuple[str, ...]) -> str:
+    """tools.md without the lines of tools that are not bound (S24b2); every other line unchanged."""
+    return "\n".join(line for line in _part("tools.md").splitlines()
+                     if not any(line.startswith(f"- {name}:") for name in names))
 
 
 def _time_context(user_tz: str, venue_tz: str) -> str:
@@ -86,9 +98,10 @@ def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", rou
     """The system prompt for one turn, with that turn's clocks resolved and the plan's real state.
 
     `routing` (live routing mode only, app/agents/routing.py) adds the outing's strategy sections and its lines
-    (what, where, occasion) before the plan block. Without it the prompt is unchanged."""
+    (what, where, occasion) before the plan block, and may leave (part of) the restaurant flow out ("restaurants": "search" or "none").
+    Without it the prompt is unchanged."""
     routing = routing or {}
-    prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(routing.get("sections"))])
+    prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(routing.get("sections"), routing.get("restaurants", "full"))])
     if routing.get("line"):
         prompt += "\n\n# The outing\n- " + routing["line"]
     return prompt + ("\n\n" + plan_context if plan_context else "")

@@ -35,7 +35,7 @@ import logging
 import os
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.agents import decisions
 from app.registry import outings
@@ -120,6 +120,7 @@ class RoutingFacts:
     where: str = "not_said"          # out | home | not_said, for the plan so far
     occasion: outings.Occasion | None = None
     occasion_dropped: str | None = None   # a couple's occasion Jev saw but the headcount rules out
+    restaurants: str = "full"        # how much of the restaurant flow and tools this turn needs (route(), S24b2)
 
 
 # ── Pure: from Jev's answers and the plan's history to facts, and from facts to the agent's lines ─────────────
@@ -215,7 +216,8 @@ def plan_lines(f: RoutingFacts) -> list[str]:
         lines.append("Outing: mixed (more than one place or activity). Plan each part; book only what your tools can.")
     elif f.status == "unclear":
         lines.append("Outing: unclear. You already asked once: carry on with general planning, don't ask again."
-                     if f.asked_before else "Outing: unclear. If you need it, ask once, briefly, what they'd like to do.")
+                     if f.asked_before else "Outing: unclear. Carry on as usual (who's coming, the time); if you need "
+                                            "it, ask once, briefly, what they'd like to do.")
     if f.status != "not_planning":
         if f.where == "home":
             lines.append("Where: at someone's home. No venue search: coordinate who's coming, the host's address and who brings what.")
@@ -242,6 +244,23 @@ def sections(f: RoutingFacts) -> list[str]:
     if f.occasion is not None:
         out.append("celebrations")
     return list(dict.fromkeys(out))
+
+
+FULL, SEARCH, NONE = "full", "search", "none"     # how much of the restaurant flow and tools a turn needs (S24b2)
+
+
+def restaurant_level(f: RoutingFacts, has_venues: bool) -> str:
+    """How much of the restaurant flow (strategy/restaurants.md, tables.md) and its tools the agent needs this turn.
+      full    everything: Food & Drinks, anything unsure (mixed, unclear, changed, flip-flopping, chatter with no type
+              yet, Jev unavailable), and any plan that already has venue options or a booking
+      search  find and rank places (Google Places finds bowling alleys, museums, parks too), but no table check and
+              no booking: a confident outing out of the house that is not food or drinks (a show, bowling, a trip)
+      none    no restaurant flow or tools: a confident plan at someone's home"""
+    if has_venues or f.status not in ("clear", "kept") or f.current is None:
+        return FULL
+    if f.where == "home":
+        return NONE
+    return FULL if f.current.category == "Food & Drinks" else SEARCH
 
 
 # ── Jev ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -400,6 +419,19 @@ def _people(chat_id: str, plan_id: str | None, user_id: str) -> int | None:
     return None
 
 
+def _has_venues(plan_id: str | None) -> bool:
+    """The plan already has venue options or a booking (then the restaurant flow always stays)."""
+    if not plan_id:
+        return False
+    from sqlalchemy import exists, select
+    from app.db.models import Booking, PlanOption
+    from app.db.session import session_scope
+    pid = uuid.UUID(str(plan_id))
+    with session_scope() as s:
+        return bool(s.scalar(select(exists().where(PlanOption.plan_id == pid)))
+                    or s.scalar(select(exists().where(Booking.plan_id == pid))))
+
+
 def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend=None) -> RoutingFacts:
     """Ask Jev, work out the facts, log the decision. Never raises."""
     try:
@@ -407,6 +439,7 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
         prev = outings.lookup(h.activity)
         decision = classify(message, _recent(chat_id, user_id), prev.name if prev else None, backend)
         f = facts(decision, h.activity, h.asked, h.changes, h.where, h.occasion, _people(chat_id, plan_id, user_id))
+        f = replace(f, restaurants=restaurant_level(f, _has_venues(plan_id)))
         decisions.log_decision(
             "routing", plan_id=plan_id, conversation_id=chat_id, user_id=user_id, input_summary=message,
             output={"label": f.current.key if f.current else decision.label, "jev_top": decision.label,
@@ -416,7 +449,8 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
                     "where": f.where, "jev_where": decision.where, "where_probability": decision.where_probability,
                     "occasion": f.occasion.key if f.occasion else None, "jev_occasion": decision.occasion,
                     "occasion_probability": decision.occasion_probability, "occasion_dropped": f.occasion_dropped,
-                    "sections": sections(f), "previous": h.activity, "mode": mode()},
+                    "sections": sections(f), "restaurants": f.restaurants,
+                    "previous": h.activity, "mode": mode()},
             confidence=decision.probability, route=f.status, latency_ms=decision.latency_ms, model=decision.model)
         return f
     except Exception:
@@ -426,7 +460,7 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
 
 def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:
     """What an agent run needs from routing. Shadow: label in the background and return None (no delay, no
-    prompt change). On: label now and return {"line", "sections"} for the prompt. Off: nothing."""
+    prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt. Off: nothing."""
     m = mode()
     if m == "off":
         return None
@@ -435,4 +469,4 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
         return None
     f = route(chat_id, plan_id, user_id, message)
     line, secs = plan_line(f), sections(f)
-    return {"line": line, "sections": secs} if (line or secs) else None
+    return {"line": line, "sections": secs, "restaurants": f.restaurants} if (line or secs or f.restaurants != FULL) else None

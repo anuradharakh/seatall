@@ -133,6 +133,19 @@ def test_live_mode_gives_the_prompt_lines_and_sections(jev, monkeypatch):
     assert out["sections"] == ["hangouts"]
     assert out["line"].startswith("Outing: Everyone Brings / Cooks (Potluck / BBQ / Cook Together) (At Home, 0.90).")
     assert "Where: at someone's home" in out["line"]
+    assert out["restaurants"] == "none"                                       # S24b2: no restaurant flow at home
+    (row,) = decisions.decisions(conversation_id="chat_r4", point="routing")
+    assert row["output"]["restaurants"] == "none"
+
+
+def test_a_plan_that_already_has_venues_keeps_the_restaurant_flow(jev, monkeypatch):
+    from app.agents.tools import rank_venues
+    monkeypatch.setenv("SEATALL_ROUTING", "on")
+    plan = _plan("venues-1")
+    venues = [{"place_id": f"rv-{i}", "name": n, "address": f"{i} Main St", "rating": 4.5} for i, n in enumerate(["Alpha", "Beta"], 1)]
+    rank_venues.func(venues=venues, config={"configurable": {"user_id": str(sid("user", "alberto")), "thread_id": "venues-1"}})
+    out = routing.for_run("chat_r9", plan, "u1", "potluck at mine saturday")
+    assert out["sections"] == ["hangouts"] and out["restaurants"] == "full"
 
 
 def test_shadow_mode_labels_in_the_background_and_gives_the_prompt_nothing(jev, monkeypatch):
