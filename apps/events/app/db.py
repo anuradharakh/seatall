@@ -10,7 +10,7 @@ from app.config import get_url
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    """Small pool: the Scout shares one small Cloud SQL instance with SeatAll and the booking service.
+    """Small pool: the events service shares one small Cloud SQL instance with SeatAll and the booking service.
 
     Sessions run in UTC so timestamps come back as UTC whatever the server's setting.
     """

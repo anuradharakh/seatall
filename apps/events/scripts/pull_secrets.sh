@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write apps/scout/.env from Google Secret Manager without printing any value.
+# Write apps/events/.env from Google Secret Manager without printing any value.
 # Needs: `gcloud auth login` and a project (gcloud config set project YOUR_PROJECT_ID), and access to the secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,4 +15,4 @@ trap 'rm -f "$tmp"' EXIT
 } > "$tmp"
 mv "$tmp" .env
 trap - EXIT
-echo "Wrote apps/scout/.env ($(wc -l < .env | tr -d ' ') lines, values not shown). It is git-ignored."
+echo "Wrote apps/events/.env ($(wc -l < .env | tr -d ' ') lines, values not shown). It is git-ignored."

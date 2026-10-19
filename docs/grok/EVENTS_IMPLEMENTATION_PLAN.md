@@ -1,8 +1,8 @@
-# Events Scout: implementation plan (providers + database)
+# Events agent: implementation plan (providers + database)
 
 **Status:** plan written 2026-10-19; executed step by step, one local commit per step (nothing pushed). Design and reasons: [`DESIGN.md`](./DESIGN.md). Checklist across the whole feature: [`STEPS.md`](./STEPS.md). Tick a step here when its commit lands.
 
-Order: **Grok first**, then retrieval, then the other two providers, then embeddings and the A2A Scout. Every step ends with tests passing (no network, no keys) and a commit; steps that need a key or a permission say so and stop there.
+Order: **Grok first**, then retrieval, then the other two providers, then embeddings and the A2A events agent. Every step ends with tests passing (no network, no keys) and a commit; steps that need a key or a permission say so and stop there.
 
 ## 1. Database schema (schema `events`, role `events_app`)
 
@@ -60,7 +60,7 @@ Every provider's events pass `app/scope.py` at ingest (see `DESIGN.md` section 1
 
 | | Grok (first) | SeatGeek | Choose Chicago |
 |---|---|---|---|
-| Needs | `XAI_API_KEY` (in Secret Manager, pulled to `apps/scout/.env`); prepaid credit | `SEATGEEK_CLIENT_ID`; read the API terms first | Permission from Choose Chicago (email); no key |
+| Needs | `XAI_API_KEY` (in Secret Manager, pulled to `apps/events/.env`); prepaid credit | `SEATGEEK_CLIENT_ID`; read the API terms first | Permission from Choose Chicago (email); no key |
 | Call | `POST api.x.ai/v1/responses` with `web_search` + `x_search` (`from_date`, `to_date`, optional `allowed_x_handles` up to 20); strict JSON array out | Events search for Chicago in the window, `client_id` parameter | `GET /wp-json/tribe/events/v1/events?start_date&end_date&per_page&page` |
 | Confidence | `official` if the URL is an organizer, venue or ticket page also in the citations; `unconfirmed` if only an X post; `corroborated` after a merge with another source | `official` | `official` |
 | Fields | title, category, start, venue, neighbourhood, price text, free flag, url, source (x/web) | title, datetime, venue and coordinates, price range, url | title, start/end, venue, cost text (Free), categories, url, image |
@@ -75,7 +75,7 @@ Provider failure handling (all three): timeouts of 30 s (Grok 240 s), one retry 
 
 | # | Step | Needs | Gate (done when) |
 |---|---|---|---|
-| 1 | **Scout skeleton**: `apps/scout` (own venv, requirements, `app/config.py`, `app/db.py`), `scripts/setup_database.py` (role + schema, `search_path`), Makefile targets (`scout-venv`, `test-scout`, `migrate` also sets up events, `ingest`), `.gitignore` check | db-up | `make test-scout` runs; role and schema created on `seatall` and `seatall_test` |
+| 1 | **Events skeleton**: `apps/events` (own venv, requirements, `app/config.py`, `app/db.py`), `scripts/setup_database.py` (role + schema, `search_path`), Makefile targets (`scout-venv`, `test-scout`, `migrate` also sets up events, `ingest`), `.gitignore` check | db-up | `make test-scout` runs; role and schema created on `seatall` and `seatall_test` |
 | 2 | **Migration 0001**: the three tables, constraints and indexes above, reversible | db-up | upgrade and downgrade work on `seatall_test`; schema tests prove every constraint (bad category, non-https url, lat without lng, end before start, duplicate source id) |
 | 3 | **Event model, normalize helpers, merge and upsert**: entity decoding, markup stripping, caps, category mapping, `dedupe_key`, field priority, series, confidence rules, `ingest_runs`, `store.upsert_events` | db-up | unit tests for normalize and dedupe; DB tests: re-running the same batch is idempotent, two sources merge into one event with two `event_sources` |
 | 4 | **Grok adapter + `make ingest SOURCE=grok`**: request builder, response parser (text, citations), cited-https filter, spend cap, cooldown; tests on recorded and fake responses | none to build; the live run needs the key | adapter tests pass with no network; **live run** (key pulled): probe numbers recorded in `SPIKE.md` and a first real ingest |
@@ -83,14 +83,14 @@ Provider failure handling (all three): timeouts of 30 s (Grok 240 s), one retry 
 | 6 | **SeatGeek adapter** | terms read, key pulled | adapter tests pass on recorded responses; live ingest for one week |
 | 7 | **Choose Chicago adapter** | permission (or local demo only, tell Anu) | adapter tests pass; recurring rows collapse; live ingest |
 | 8 | **Embeddings at ingest**, semantic re-rank (Vertex `text-embedding-005`, tests inject a fake `embed`) | Google login for live | semantic golden queries improve or match recall; falls back to full-text without embeddings |
-| 9 | **A2A Scout** over the retrieval module (Agent Card, `input-required`; reads only the stored events, no provider calls) | none | in-process client tests, including the clarifying question |
+| 9 | **A2A events agent** over the retrieval module (Agent Card, `input-required`; reads only the stored events, no provider calls) | none | in-process client tests, including the clarifying question |
 | 10 | **SeatAll side**: `search_events` tool, options and cards (see `STEPS.md` steps 5 and 6) | Anu's approval to merge on `master` | per `STEPS.md` |
 
 Rules for every step: tests pass first; `git status` and a diff summary are shown; one commit with a Conventional Commit message ending `Plan step: S17b` and the co-author line; update this table and `STEPS.md` in the same commit; no push; no GCP changes; no keys, real emails or raw API responses with personal data in git.
 
 ## 5. Stop points (where I will stop and ask)
 
-- Step 4 live run needs `apps/scout/.env` (run `apps/scout/scripts/pull_secrets.sh`) and credit on the xAI account.
+- Step 4 live run needs `apps/events/.env` (run `apps/events/scripts/pull_secrets.sh`) and credit on the xAI account.
 - Step 6 needs the SeatGeek terms read (storing data) before any live call.
 - Step 7 needs Choose Chicago's permission, or an explicit local-demo-only decision.
 - Anything touching GCP (Secret Manager access for teammates, Cloud Run, Cloud SQL) needs separate approval.
@@ -102,10 +102,10 @@ Rules for every step: tests pass first; `git status` and a diff summary are show
 | 1 Skeleton | done (local commit) |
 | 2 Migration | done (local commit) |
 | 3 Model, merge, upsert | done (local commit) |
-| 4 Grok adapter | built and tested on fake responses (local commit); **live run waiting for `apps/scout/.env`** |
+| 4 Grok adapter | built and tested on fake responses (local commit); **live run waiting for `apps/events/.env`** |
 | 5 Retrieval | done (local commit; 10 golden queries, recall@6 = 100%) |
 | 6 SeatGeek | not started |
 | 7 Choose Chicago | not started |
 | 8 Embeddings | not started |
-| 9 A2A Scout | not started |
+| 9 A2A events agent | not started |
 | 10 SeatAll side | not started |

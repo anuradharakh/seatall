@@ -1,8 +1,8 @@
-"""Create the Events Scout's database role and schema (idempotent).
+"""Create the events service's database role and schema (idempotent).
 
 Run with an admin connection (EVENTS_ADMIN_DATABASE_URL). The role name and password come from
 EVENTS_DATABASE_URL, so there is one source of truth. The role owns schema `events` and is granted
-nothing on `public`, so the Scout cannot read SeatAll's or the booking service's tables. Its search_path
+nothing on `public`, so the events service cannot read SeatAll's or the booking service's tables. Its search_path
 includes `public` only so the pgvector `vector` type resolves.
 
     python -m scripts.setup_database [admin_url app_url]

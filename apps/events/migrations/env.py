@@ -1,4 +1,4 @@
-"""Alembic environment for the Events Scout: schema `events`, own version table."""
+"""Alembic environment for the events service: schema `events`, own version table."""
 
 import os
 from logging.config import fileConfig

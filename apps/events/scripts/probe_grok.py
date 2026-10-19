@@ -1,8 +1,8 @@
 """Step 0.4 probe: does Grok's Responses API (x_search + web_search) return cited Chicago events?
 
-Run:  apps/api/.venv/bin/python apps/scout/scripts/probe_grok.py models
-      apps/api/.venv/bin/python apps/scout/scripts/probe_grok.py events [--from 2026-11-01 --to 2026-11-30] [--handles a,b,c]
-Reads XAI_API_KEY (and XAI_MODEL) from apps/scout/.env or the environment. Never prints the key.
+Run:  apps/api/.venv/bin/python apps/events/scripts/probe_grok.py models
+      apps/api/.venv/bin/python apps/events/scripts/probe_grok.py events [--from 2026-11-01 --to 2026-11-30] [--handles a,b,c]
+Reads XAI_API_KEY (and XAI_MODEL) from apps/events/.env or the environment. Never prints the key.
 `models` is free. `events` makes ONE paid call (cents); it prints latency, token and tool usage and an
 estimated cost, and saves the raw response to --out (default: a temp file outside the repo).
 """
@@ -42,7 +42,7 @@ def load_env() -> None:
 def call(method: str, path: str, body: dict | None = None, timeout: int = 180) -> dict:
     key = os.environ.get("XAI_API_KEY", "")
     if not key:
-        sys.exit("XAI_API_KEY is not set (apps/scout/.env or the environment).")
+        sys.exit("XAI_API_KEY is not set (apps/events/.env or the environment).")
     req = urllib.request.Request(BASE + path, method=method, data=json.dumps(body).encode() if body else None,
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     try:

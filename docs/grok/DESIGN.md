@@ -1,10 +1,10 @@
-# Events Scout: the design (multi-source events, stored and retrieved by an agent)
+# Events agent: the design (multi-source events, stored and retrieved by an agent)
 
 **Status:** design agreed in chat 2026-10-19, nothing built. Supersedes the "live Grok call only" build in [`PLAN.md`](./PLAN.md) section 5. Steps: [`STEPS.md`](./STEPS.md). Evidence behind it: [`SPIKE.md`](./SPIKE.md). One-page view: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ## 1. Goal and the shape of the answer
 
-Friends ask SeatAll "what's on this Saturday, something free near the Loop?". The ReAct agent (Gemini) sends the question to a second agent, the **Scout**, over A2A. The Scout does **retrieval over a stored events table** that several sources fill. The group sees the exchange as a card, and the events become votable options with a **Get tickets** link (no in-app booking).
+Friends ask SeatAll "what's on this Saturday, something free near the Loop?". The ReAct agent (Gemini) sends the question to a second agent, the **events agent**, over A2A. The events agent does **retrieval over a stored events table** that several sources fill. The group sees the exchange as a card, and the events become votable options with a **Get tickets** link (no in-app booking).
 
 Why store instead of searching live (changed from the first plan, and again on 2026-10-19): we have several sources of different quality and legal footing; live Grok calls are slow (20 to 40 s) and cost money per ask; structured retrieval is exact for date, place and "free"; and one table lets us merge, dedupe and rank across sources. **There is no live search at question time.** Each provider is called once or twice (this month and next month), the results are stored, and every question reads only the database. A new call happens only when someone runs the ingest again.
 
@@ -38,7 +38,7 @@ flowchart LR
       SG[SeatGeek API]
       GK[Grok: x_search + web_search]
     end
-    subgraph Scout["Scout service :8100 (own schema 'events')"]
+    subgraph Events["events service :8100 (own schema 'events')"]
       ING[ingest job] --> NORM[normalize + dedupe]
       NORM --> EV[(events + sources + embeddings)]
       RET[retrieval module] --> EV
@@ -49,9 +49,9 @@ flowchart LR
     API -- "things to do: search_events (A2A)" --> AG
 ```
 
-- **Own service, own schema, own role** (like the booking service). SeatAll talks to it only over A2A (HTTP). Code in `apps/scout/`: `adapters/`, `ingest.py`, `retrieval.py`, `executor.py`, `main.py`, its own Alembic migrations.
-- **Retrieval is a plain Python module** with a clean interface; the Scout wraps it. If A2A is ever dropped, the same module can be called in-process.
-- **Generation stays in the ReAct agent.** The Scout returns data, not prose. The agent may only mention events it was given; the cards are built from tool data, not model text.
+- **Own service, own schema, own role** (like the booking service). SeatAll talks to it only over A2A (HTTP). Code in `apps/events/`: `adapters/`, `ingest.py`, `retrieval.py`, `executor.py`, `main.py`, its own Alembic migrations.
+- **Retrieval is a plain Python module** with a clean interface; the events agent wraps it. If A2A is ever dropped, the same module can be called in-process.
+- **Generation stays in the ReAct agent.** The events agent returns data, not prose. The agent may only mention events it was given; the cards are built from tool data, not model text.
 
 ### Why Postgres + pgvector, not Pinecone
 Events are mostly structured (date, place, free, category), so SQL answers the hard part exactly; embeddings only rank the fuzzy part ("chill", "family-friendly"). A few thousand rows is trivial for pgvector, which we already run for memory (Vertex `text-embedding-005`, 768 dimensions, `app/memory/store.py`). Pinecone would add a second copy of the data to keep in sync, another vendor, key and cloud approval, and weaker filtering. Revisit only at millions of documents.
@@ -88,27 +88,27 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 4. **Score:** relevance + how soon + distance + confidence + free.
 5. **Diversity pick:** top 6 that are not near-identical (one exhibit on six days counts once). Return structured events with ids, links and sources.
 
-## 7. The Scout as an A2A agent
+## 7. The events agent over A2A
 
-- **Agent Card:** "SeatAll Events Scout", skill: find events. Service key like the booking service.
+- **Agent Card:** "SeatAll Events", skill: find events. Service key like the booking service.
 - **Brief in (aggregates only):** date window, area or lat/lng + radius, categories, free-only, budget tier, party size, a few interest keywords. No names.
 - **States:** `working` → `input-required` when the date or area is missing ("Which day, and near where?") → `completed` with events and a one-line summary. One follow-up question at most.
-- **No live calls:** a question reads only the events table. If nothing matches, the Scout says so (and can suggest widening the date or area); it never calls a provider.
+- **No live calls:** a question reads only the events table. If nothing matches, the events agent says so (and can suggest widening the date or area); it never calls a provider.
 - **No LLM on the table path:** the lookup is deterministic and cheap; Grok is used only at ingest.
 
 ## 8. Inside SeatAll
 
-- **Tool:** `search_events` in `app/agents/tools.py`, backed by `app/services/scout_client.py` (A2A client; 40 s timeout, cooldown, `unavailable` if the service or key is missing, so the agent carries on with restaurants).
+- **Tool:** `search_events` in `app/agents/tools.py`, backed by `app/services/events_client.py` (A2A client; 40 s timeout, cooldown, `unavailable` if the service or key is missing, so the agent carries on with restaurants).
 - **Routing (prompt rules):** restaurant questions → `search_restaurants`; "things to do" → `search_events`; both → events first, then restaurants near the event (needs a location option on the restaurant search; later step).
-- **Options:** events are saved as plan options (migration `0006`: `plan_options.source` allows `scout`, `messages.card_type` allows `agent_exchange`) so people can vote. Snapshot `{kind: "event", start_at, venue, url, price_text, sources}`. `booking_flow` refuses to book an event.
-- **Chat:** an immediate system line "SeatAll is asking its events scout…", an **exchange card** (both agents' messages, Agent Card name, task states, source chips), then **event cards** with Vote and **Get tickets**.
+- **Options:** events are saved as plan options (migration `0006`: `plan_options.source` allows `events`, `messages.card_type` allows `agent_exchange`) so people can vote. Snapshot `{kind: "event", start_at, venue, url, price_text, sources}`. `booking_flow` refuses to book an event.
+- **Chat:** an immediate system line "SeatAll is asking its events agent…", an **exchange card** (both agents' messages, Agent Card name, task states, source chips), then **event cards** with Vote and **Get tickets**.
 
 ## 9. Safety, privacy, cost
 
 - Only `https` links; every field capped and stripped of markup; source text is never fed back to a model as instructions; an event from X alone is shown as unconfirmed.
 - Nothing personal leaves SeatAll: the brief has aggregates only.
 - Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per Grok call (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens), so two calls for two months is well under a dollar, paid only when someone runs the ingest; questions cost nothing. The first live ingest gives the real number.
-- Nothing is deployed; the xAI key and SeatGeek key live in `apps/scout/.env` (git-ignored).
+- Nothing is deployed; the xAI key and SeatGeek key live in `apps/events/.env` (git-ignored).
 
 ## 10. Deployment on GCP (target; not built, needs approval)
 
@@ -118,8 +118,8 @@ flowchart LR
     subgraph gcp["Google Cloud"]
         API["Cloud Run: seatall-api (public)"]
         BK["Cloud Run: seatall-booking (private)"]
-        SC["Cloud Run: seatall-scout (private)"]
-        JOB["Cloud Run Job: scout-ingest"]
+        SC["Cloud Run: seatall-events (private)"]
+        JOB["Cloud Run Job: events-ingest"]
         SQL[("Cloud SQL Postgres 16 + pgvector<br/>schemas: public, langgraph, booking, events")]
         SM["Secret Manager"]
         VX["Vertex AI (embeddings)"]
@@ -139,16 +139,16 @@ flowchart LR
 
 | Piece | Service |
 |---|---|
-| Scout | Cloud Run `seatall-scout`, private (IAM only), like `seatall-booking`. The API calls it with a Google ID token, which replaces the local service key. A normal request and response, so CPU always allocated is not needed |
-| Ingest | Cloud Run Job `scout-ingest` (the same code as `make ingest`), run by hand (once or twice a month is enough: this month and next); a Cloud Scheduler trigger can be added later |
+| Events service | Cloud Run `seatall-events`, private (IAM only), like `seatall-booking`. The API calls it with a Google ID token, which replaces the local service key. A normal request and response, so CPU always allocated is not needed |
+| Ingest | Cloud Run Job `events-ingest` (the same code as `make ingest`), run by hand (once or twice a month is enough: this month and next); a Cloud Scheduler trigger can be added later |
 | Database | The same Cloud SQL instance and database, a new schema `events` with its own role (like `booking_app`) and its own Alembic migrations; pgvector enabled (the design needs it) |
 | Embeddings | Vertex AI `text-embedding-005` through the service account, no key |
 | Keys | SeatGeek and xAI keys in Secret Manager, mounted as environment variables; never in code or git. If Gemini's Google Search grounding replaces Grok, there is no external key |
-| SeatAll side | `scout_client` takes the Scout's URL and uses an ID token instead of a key. Local development stays on Docker with `make scout` and `make ingest`, same migrations |
+| SeatAll side | `events_client` takes the events agent's URL and uses an ID token instead of a key. Local development stays on Docker with `make events` and `make ingest`, same migrations |
 
-Approvals needed (all fall under the existing S3 / S11 / S13 steps, none done): Cloud SQL with pgvector, two Cloud Run resources, Secret Manager entries, a service account and IAM bindings so only the API can call the Scout, and the one-off `events` migration. Cost: the Scout and the job scale to zero; the shared Cloud SQL instance is the main cost and is needed by the app anyway; Grok adds per-ask cost, the Choose Chicago and SeatGeek feeds are free to call.
+Approvals needed (all fall under the existing S3 / S11 / S13 steps, none done): Cloud SQL with pgvector, two Cloud Run resources, Secret Manager entries, a service account and IAM bindings so only the API can call the events agent, and the one-off `events` migration. Cost: the events agent and the job scale to zero; the shared Cloud SQL instance is the main cost and is needed by the app anyway; Grok adds per-ask cost, the Choose Chicago and SeatGeek feeds are free to call.
 
-Open: when the ingest is run before the demo; whether the keys go live before the demo; whether the Scout needs a minimum instance to avoid a cold start on the first question. Nothing is deployed or changed in GCP without explicit approval.
+Open: when the ingest is run before the demo; whether the keys go live before the demo; whether the events agent needs a minimum instance to avoid a cold start on the first question. Nothing is deployed or changed in GCP without explicit approval.
 
 ## 11. How we know it works
 
@@ -158,6 +158,6 @@ Open: when the ingest is run before the demo; whether the keys go live before th
 
 ## 12. Decisions and open questions
 
-Decided: store and retrieve (Postgres + pgvector) with no live provider calls at question time (one or two ingest calls per provider, this month and next); retrieval as a separate module wrapped by the Scout service; Do312 stays out of the code; focus categories and a curated X handle list (up to 20).
+Decided: store and retrieve (Postgres + pgvector) with no live provider calls at question time (one or two ingest calls per provider, this month and next); retrieval as a separate module wrapped by the events service; Do312 stays out of the code; focus categories and a curated X handle list (up to 20).
 
 Open (Anu): lookahead window (60 days proposed); Chicago city only or suburbs; ask a clarifying question every time the date or area is missing, or assume "this weekend, Loop"; permission to contact Choose Chicago; the first 20 X handles; funding the xAI key; SeatGeek vs Ticketmaster after reading both terms.

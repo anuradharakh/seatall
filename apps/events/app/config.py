@@ -1,7 +1,7 @@
-"""Settings for the Events Scout: database URLs and environment name.
+"""Settings for the events service: database URLs and environment name.
 
 Local defaults point at the Docker Postgres from the repo's docker-compose.yml.
-Outside `local`, the URL must be set explicitly. Real values live in apps/scout/.env (git-ignored).
+Outside `local`, the URL must be set explicitly. Real values live in apps/events/.env (git-ignored).
 """
 
 import os
@@ -20,8 +20,8 @@ LOCAL_DEFAULTS = {
 SCHEMA = "events"
 
 
-def scout_env() -> str:
-    return os.getenv("SCOUT_ENV", "local").lower()
+def events_env() -> str:
+    return os.getenv("EVENTS_ENV", "local").lower()
 
 
 def _normalize(url: str) -> str:
@@ -36,7 +36,7 @@ def _normalize(url: str) -> str:
 def get_url(name: str = "EVENTS_DATABASE_URL") -> str:
     url = os.getenv(name)
     if not url:
-        if scout_env() != "local":
-            raise RuntimeError(f"{name} must be set when SCOUT_ENV is {scout_env()!r}.")
+        if events_env() != "local":
+            raise RuntimeError(f"{name} must be set when EVENTS_ENV is {events_env()!r}.")
         url = LOCAL_DEFAULTS[name]
     return _normalize(url)
