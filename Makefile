@@ -16,7 +16,7 @@ EPY        := $(abspath $(SCOUT_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking test-scout scout-venv api triggers booking booking-venv web psql status eval-routing eval-validate
+        test-db test test-booking test-scout scout-venv ingest api triggers booking booking-venv web psql status eval-routing eval-validate
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -127,6 +127,9 @@ test: test-booking ## All API tests (and the booking service's)
 
 test-booking: booking-venv ## Booking service tests (needs db-up)
 	@cd $(BOOKING_DIR) && $(BPY) -m pytest -q
+
+ingest: scout-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--from 2026-11-01 --to 2026-11-30"
+	@cd $(SCOUT_DIR) && $(EPY) -m app.ingest --source $(SOURCE) $(ARGS)
 
 test-scout: scout-venv ## Events Scout tests (needs db-up)
 	@cd $(SCOUT_DIR) && $(EPY) -m pytest -q

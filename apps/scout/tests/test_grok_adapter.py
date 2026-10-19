@@ -1,0 +1,173 @@
+"""The Grok adapter against fake responses shaped like the Responses API (no network, no key)."""
+
+import json
+import urllib.error
+from datetime import date, datetime, timezone
+
+import pytest
+from sqlalchemy import text
+
+from app import ingest, store
+from app.adapters.base import Window
+from app.adapters.grok import GrokAdapter, GrokError, estimate_cost, parse_items, parse_start, text_and_citations
+
+WINDOW = Window(date(2026, 11, 1), date(2026, 11, 30))
+TICKET = "https://www.ticketmaster.com/event/040065300E1914A0"
+VENUE = "https://hob.example/dubbie"
+POST = "https://x.com/someone/status/123"
+
+ITEMS = [
+    {"title": "Trippie Redd &amp; Friends", "category": "music", "start": "2026-11-05T19:30", "venue": "Aragon Ballroom",
+     "neighborhood": "Uptown", "price_text": "from $45", "is_free": False, "url": TICKET, "source": "web", "confirmed": True},
+    {"title": "Dubbie & Friends", "category": "music", "start": "2026-11-13", "venue": "House of Blues", "price_text": "$15 GA",
+     "is_free": False, "url": VENUE, "source": "web", "confirmed": True},
+    {"title": "KATSEYE", "category": "music", "start": "2026-11-05", "venue": "United Center", "url": POST, "source": "x", "confirmed": False},
+    {"title": "Not cited", "start": "2026-11-10", "url": "https://uncited.example/x", "source": "web"},
+    {"title": "Too early", "start": "2026-10-20", "url": VENUE, "source": "web"},
+    {"title": "No date", "start": None, "url": VENUE, "source": "web"},
+    {"title": "Plain http", "start": "2026-11-10", "url": "http://plain.example/x", "source": "web"},
+]
+
+
+def response(items=ITEMS, cited=(TICKET, VENUE, POST, "http://plain.example/x"), fence=True, usage=None):
+    body = json.dumps(items)
+    return {"output": [{"type": "custom_tool_call"},
+                       {"type": "message", "content": [{"type": "output_text", "text": f"```json\n{body}\n```" if fence else body,
+                                                        "annotations": [{"type": "url_citation", "url": u} for u in cited]}]}],
+            "usage": usage or {"input_tokens": 10_000, "output_tokens": 2_000,
+                               "server_side_tool_usage_details": {"x_posts_fetched": 40, "web_search_calls": 3}}}
+
+
+def adapter(reply=None, **kw):
+    calls = []
+
+    def post(url, body, headers, timeout):
+        calls.append((url, body, headers))
+        if isinstance(reply, Exception):
+            raise reply
+        return reply if reply is not None else response()
+
+    return GrokAdapter(api_key="xai-test-secret", post=post, **kw), calls
+
+
+def test_request_has_both_tools_whole_day_dates_and_at_most_20_handles():
+    grok, calls = adapter(handles=[f"@h{i}" for i in range(30)])
+    grok.fetch(WINDOW)
+    url, body, headers = calls[0]
+    assert url.endswith("/responses") and headers["Authorization"] == "Bearer xai-test-secret"
+    web, x = body["tools"]
+    assert web == {"type": "web_search"} and x["type"] == "x_search"
+    assert (x["from_date"], x["to_date"]) == ("2026-11-01", "2026-11-30") and len(x["allowed_x_handles"]) == 20
+    assert "h0" in x["allowed_x_handles"] and "@h0" not in x["allowed_x_handles"]
+    assert "2026-11-01" in body["input"] and "JSON array" in body["input"]
+
+
+def test_without_handles_x_search_is_open():
+    grok, calls = adapter(handles=[])
+    grok.fetch(WINDOW)
+    assert "allowed_x_handles" not in calls[0][1]["tools"][1]
+
+
+def test_only_cited_https_in_window_events_with_a_date_are_kept():
+    grok, _ = adapter()
+    events = [e for e in (grok.normalize(i, WINDOW) for i in grok.fetch(WINDOW)) if e]
+    assert [e.title for e in events] == ["Trippie Redd & Friends", "Dubbie & Friends", "KATSEYE"]
+    trippie, dubbie, katseye = events
+    assert (trippie.confidence, dubbie.confidence, katseye.confidence) == ("official", "official", "unconfirmed")   # an X post alone is unconfirmed
+    assert trippie.all_day is False and trippie.start_at.hour == 19 and dubbie.all_day is True
+    assert (trippie.venue_name, trippie.neighborhood, trippie.price_text, trippie.is_free) == ("Aragon Ballroom", "Uptown", "from $45", False)
+    assert all(e.source == "grok" and e.source_url == e.url for e in events)
+
+
+def test_source_ids_are_stable_and_the_key_is_never_stored():
+    first, _ = adapter()
+    again, _ = adapter()
+    ids = [first.normalize(i, WINDOW).source_id for i in first.fetch(WINDOW)[:2]]
+    assert ids == [again.normalize(i, WINDOW).source_id for i in again.fetch(WINDOW)[:2]] and len(set(ids)) == 2
+    assert "xai-test-secret" not in json.dumps([first.normalize(i, WINDOW).raw for i in first.fetch(WINDOW)[:2]])
+
+
+def test_unconfirmed_flag_stops_a_web_page_being_official():
+    grok, _ = adapter(response([{**ITEMS[0], "confirmed": False}]))
+    assert grok.normalize(grok.fetch(WINDOW)[0], WINDOW).confidence == "unconfirmed"
+
+
+def test_parsing_tolerates_fences_noise_and_garbage():
+    assert len(parse_items(json.dumps(ITEMS))) == 7
+    assert parse_items("Sure! Here you go:\n```json\n[{\"title\": \"A\"}]\n```\nHope that helps") == [{"title": "A"}]
+    assert parse_items("no json here") == [] and parse_items("[not json]") == [] and parse_items("") == []
+    assert parse_items('[1, "x", {"title": "ok"}]') == [{"title": "ok"}]
+    text_out, cited = text_and_citations({"citations": ["https://a.example"], "output": [{"content": [{"type": "output_text", "text": "hi", "annotations": [{"url": "https://b.example"}]}]}]})
+    assert text_out == "hi" and cited == {"https://a.example", "https://b.example"}
+
+
+def test_start_parsing():
+    assert parse_start("2026-11-05T19:30")[0].utcoffset().total_seconds() == -6 * 3600
+    assert parse_start("2026-11-05T19:30:00Z")[0].hour == 19
+    moment, all_day = parse_start("2026-11-05")
+    assert (moment.hour, all_day) == (0, True)
+    assert parse_start("tomorrow") == (None, False) and parse_start(None) == (None, False) and parse_start(5) == (None, False)
+
+
+def test_cost_estimate_uses_tokens_posts_and_searches():
+    assert estimate_cost({"input_tokens": 10_000, "output_tokens": 2_000,
+                          "server_side_tool_usage_details": {"x_posts_fetched": 40, "web_search_calls": 3}}) == round(0.02 + 0.012 + 0.2 + 0.015, 4)
+    assert estimate_cost({}) == 0
+    grok, _ = adapter()
+    grok.fetch(WINDOW)
+    assert grok.last_cost_usd == 0.247
+
+
+def test_failures_have_clean_messages_without_the_key():
+    http = urllib.error.HTTPError("https://api.x.ai/v1/responses", 429, "Too Many", {}, None)
+    with pytest.raises(GrokError) as err:
+        adapter(http)[0].fetch(WINDOW)
+    assert "429" in str(err.value) and "xai-test-secret" not in str(err.value)
+    with pytest.raises(GrokError):
+        adapter(TimeoutError())[0].fetch(WINDOW)
+    with pytest.raises(GrokError, match="not set"):
+        GrokAdapter(api_key="", post=lambda *a: {}).fetch(WINDOW)
+
+
+@pytest.fixture
+def db(events_db):
+    with events_db.begin() as c:
+        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+    yield events_db
+    with events_db.begin() as c:
+        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+
+
+def test_ingest_saves_events_and_records_the_run(db, monkeypatch):
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
+    result = ingest.run(db, adapter()[0], WINDOW)
+    assert result["fetched"] == 7 and result["inserted"] == 3 and result["dropped"] == 4 and result["cost_usd"] == 0.247
+    with db.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM events.events")).scalar() == 3
+        run = c.execute(text("SELECT fetched, inserted, estimated_cost_usd, error FROM events.ingest_runs")).one()
+    assert (run[0], run[1], float(run[2]), run[3]) == (7, 3, 0.247, None)
+    assert ingest.run(db, adapter()[0], WINDOW)["inserted"] == 0                      # running again adds nothing
+
+
+def test_a_failed_call_is_recorded_without_the_key(db, monkeypatch):
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
+    with pytest.raises(GrokError):
+        ingest.run(db, adapter(TimeoutError())[0], WINDOW)
+    with db.connect() as c:
+        error = c.execute(text("SELECT error FROM events.ingest_runs")).scalar()
+    assert error.startswith("GrokError") and "xai-test-secret" not in error
+
+
+def test_daily_spend_cap_and_cooldown_stop_a_run_before_any_call(db, monkeypatch):
+    grok, calls = adapter()
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
+    monkeypatch.setenv("GROK_SPEND_CAP_USD", "0.20")
+    ingest.run(db, grok, WINDOW)                                                      # costs 0.247, over the cap
+    with pytest.raises(ingest.GuardStop, match="spend cap"):
+        ingest.run(db, grok, WINDOW)
+    assert len(calls) == 1
+    monkeypatch.setenv("GROK_SPEND_CAP_USD", "50")
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "3600")
+    with pytest.raises(ingest.GuardStop, match="cooldown"):
+        ingest.run(db, grok, WINDOW)
+    assert len(calls) == 1

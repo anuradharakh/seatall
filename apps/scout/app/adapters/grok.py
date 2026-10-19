@@ -1,0 +1,145 @@
+"""Grok (xAI): events from X posts and the web through the Responses API (`x_search` + `web_search`).
+
+Grok's text is untrusted. An event is kept only if it has an https link that Grok also cited; a link that is
+itself an X post is kept as `unconfirmed`, any other cited page (organizer, venue, ticket page) as `official`.
+The key is read from the environment, sent only in the Authorization header and never logged or stored.
+"""
+
+import hashlib
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from datetime import date, datetime
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from app.adapters.base import Window
+from app.events import Event, map_category
+
+BASE = "https://api.x.ai/v1"
+CHICAGO = ZoneInfo("America/Chicago")
+CATEGORIES = {"music", "comedy_theatre", "food_drink", "festival_celebration", "arts_culture", "family", "sports", "other"}
+X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
+PRICE_IN, PRICE_OUT = 2.0 / 1e6, 6.0 / 1e6            # grok-4.7 under 200k tokens, USD per token
+PRICE_POST, PRICE_PROFILE, PRICE_WEB = 5.0 / 1000, 10.0 / 1000, 5.0 / 1000
+MAX_HANDLES = 20
+
+PROMPT = """Find public events in Chicago, Illinois from {start} to {end} (inclusive). Today is {today}.
+Types: live music and concerts, comedy and theatre, food and drink events (pop-ups, chef collabs), festivals and celebrations. Include free and paid.
+Rules: only events in that date range; every event needs the https link of its organizer, venue or ticket page; if you only have an X post, use the post link and set "confirmed" to false; do not invent anything, use null when unknown.
+Return ONLY a JSON array (no prose), at most {limit} items, each:
+{{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
+  "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "url": "https://...", "source": "x|web", "confirmed": true|false}}"""
+
+
+def _post(url: str, body: dict, headers: dict, timeout: int) -> dict:
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+class GrokError(Exception):
+    """The call failed; the message never contains the key."""
+
+
+class GrokAdapter:
+    name = "grok"
+
+    def __init__(self, api_key: str | None = None, model: str | None = None, handles: list[str] | None = None,
+                 limit: int = 15, timeout: int = 240, post=_post):
+        self._key = api_key if api_key is not None else os.getenv("XAI_API_KEY", "")
+        self.model = model or os.getenv("XAI_MODEL", "grok-4.7")
+        raw_handles = handles if handles is not None else [h for h in os.getenv("GROK_HANDLES", "").split(",")]
+        self.handles = [h.strip().lstrip("@") for h in raw_handles if h.strip()][:MAX_HANDLES]
+        self.limit, self.timeout, self._post = limit, timeout, post
+        self.last_cost_usd: float | None = None
+        self._cited: set[str] = set()
+
+    def build_request(self, window: Window, today: date | None = None) -> dict:
+        x_search = {"type": "x_search", "from_date": window.start.isoformat(), "to_date": window.end.isoformat()}
+        if self.handles:
+            x_search["allowed_x_handles"] = self.handles
+        prompt = PROMPT.format(start=window.start, end=window.end, today=(today or date.today()).isoformat(), limit=self.limit)
+        return {"model": self.model, "input": prompt, "tools": [{"type": "web_search"}, x_search]}
+
+    def fetch(self, window: Window) -> list[dict]:
+        if not self._key:
+            raise GrokError("XAI_API_KEY is not set")
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
+        try:
+            response = self._post(f"{BASE}/responses", self.build_request(window), headers, self.timeout)
+        except urllib.error.HTTPError as exc:
+            raise GrokError(f"HTTP {exc.code} from the xAI API") from None
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            raise GrokError(f"xAI request failed: {type(exc).__name__}") from None
+        text, cited = text_and_citations(response)
+        self.last_cost_usd = estimate_cost(response.get("usage") or {})
+        items = parse_items(text)
+        return [{**item, "_cited": sorted(cited)} for item in items[: self.limit]]
+
+    def normalize(self, item: dict, window: Window) -> Event | None:
+        url = item.get("url")
+        if not isinstance(url, str) or url not in set(item.get("_cited") or []):
+            return None                                              # not a link Grok actually cited
+        start, all_day = parse_start(item.get("start"))
+        if start is None or not window.contains(start.astimezone(CHICAGO).date()):
+            return None
+        is_x = urlsplit(url).netloc.lower() in X_HOSTS
+        official = not is_x and item.get("confirmed") is not False
+        title = item.get("title")
+        try:
+            return Event(
+                title=title, category=item["category"] if item.get("category") in CATEGORIES else map_category(title),
+                start_at=start, all_day=all_day, venue_name=item.get("venue"), neighborhood=item.get("neighborhood"),
+                price_text=item.get("price_text"), is_free=item.get("is_free") if isinstance(item.get("is_free"), bool) else None,
+                url=url, confidence="official" if official else "unconfirmed", source="grok",
+                source_id=hashlib.sha1(f"{url}|{str(title).lower()}|{start.date()}".encode()).hexdigest()[:16],
+                source_url=url, raw={k: v for k, v in item.items() if k != "_cited"} | {"_cited_count": len(item.get("_cited") or [])},
+            )
+        except ValueError:
+            return None
+
+
+def text_and_citations(response: dict) -> tuple[str, set[str]]:
+    text, urls = "", set(response.get("citations") or [])
+    for item in response.get("output", []):
+        for part in item.get("content") or []:
+            if part.get("type") == "output_text":
+                text += part.get("text", "")
+                urls |= {a.get("url") for a in part.get("annotations") or [] if a.get("url")}
+    return text, {u for u in urls if isinstance(u, str)}
+
+
+def parse_items(text: str) -> list[dict]:
+    """The JSON array in the answer (code fences tolerated); [] when it is not valid."""
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    first, last = text.find("["), text.rfind("]")
+    if first < 0 or last < first:
+        return []
+    try:
+        return [i for i in json.loads(text[first:last + 1]) if isinstance(i, dict)]
+    except json.JSONDecodeError:
+        return []
+
+
+def parse_start(value) -> tuple[datetime | None, bool]:
+    """(start, all_day). A date alone is an all-day event at midnight Chicago time; a time without a zone is
+    Chicago time; None when unreadable."""
+    if not isinstance(value, str):
+        return None, False
+    try:
+        if "T" in value:
+            moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return (moment if moment.tzinfo else moment.replace(tzinfo=CHICAGO)), False
+        return datetime.combine(date.fromisoformat(value), datetime.min.time(), tzinfo=CHICAGO), True
+    except ValueError:
+        return None, False
+
+
+def estimate_cost(usage: dict) -> float:
+    tools = usage.get("server_side_tool_usage_details") or {}
+    return round(usage.get("input_tokens", 0) * PRICE_IN + usage.get("output_tokens", 0) * PRICE_OUT
+                 + tools.get("x_posts_fetched", 0) * PRICE_POST + tools.get("x_users_fetched", 0) * PRICE_PROFILE
+                 + tools.get("web_search_calls", 0) * PRICE_WEB, 4)
