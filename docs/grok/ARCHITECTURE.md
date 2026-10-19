@@ -27,7 +27,6 @@ flowchart LR
     CC["Choose Chicago feed"] --> ING
     SG["SeatGeek API"] --> ING
     GK["Grok: x_search + web_search"] --> ING
-    AG -. "too few matches: live search" .-> GK
 ```
 
 ## One conversation
@@ -53,7 +52,7 @@ sequenceDiagram
 
 ```
 hard filters (SQL: date, distance, free, category, confidence)
-  -> ~50 candidates -> semantic re-rank (pgvector) or full-text fallback
+  -> ~50 candidates -> semantic re-rank (pgvector) or full-text when there is no embedding
   -> score: relevance + soon + distance + confidence + free
   -> diversity pick, top 6 with sources
 ```
@@ -64,7 +63,7 @@ hard filters (SQL: date, distance, free, category, confidence)
 |---|---|
 | Postgres + pgvector, not Pinecone | Events are mostly structured; a few thousand rows; pgvector already runs for memory; one store, no sync, no new vendor |
 | Retrieval as a separate module behind the Scout, not inside the ReAct agent | Keeps the agent light (8 tool calls per turn), testable without an LLM, own lifecycle, visible agent-to-agent moment |
-| Store first, live Grok as a fallback | Four sources of different quality; live calls are slow and cost money; SQL is exact for date, place and free |
+| Store first, no live calls at question time | One or two ingest calls per provider (this month and next) fill the table; questions read only the database: fast, free, exact for date, place and free |
 | Generation stays in the ReAct agent | The Scout returns data; cards are built from tool data, so the agent cannot invent events |
 | Do312 not used in code | Blocks automated access; terms unknown. Manual benchmark only |
 | Choose Chicago needs permission | Public feed, but terms forbid copying site content; ask first |

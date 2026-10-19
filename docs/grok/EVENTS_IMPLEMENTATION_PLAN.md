@@ -61,8 +61,8 @@ class Adapter(Protocol):
 | Confidence | `official` if the URL is an organizer, venue or ticket page also in the citations; `unconfirmed` if only an X post; `corroborated` after a merge with another source | `official` | `official` |
 | Fields | title, category, start, venue, neighbourhood, price text, free flag, url, source (x/web) | title, datetime, venue and coordinates, price range, url | title, start/end, venue, cost text (Free), categories, url, image |
 | Drop rules | no `https` url; url not in citations; start outside the window; no title | cancelled/postponed; outside Chicago | past; hidden from listings; outside Chicago |
-| Specific rules | spend cap and cooldown; at most 15 events per call; whole-day dates only; decode and strip text | store only if the terms allow, else short expiry | collapse recurring daily rows into one series; decode HTML entities; at most hourly, polite delay |
-| Cost | about $0.10 to $0.40 per call (to be measured) | free | free |
+| Specific rules | spend cap and cooldown; two calls (this month from today, next month), at most 25 events per call, no calls at question time; whole-day dates only; decode and strip text | store only if the terms allow, else short expiry | collapse recurring daily rows into one series; decode HTML entities; at most hourly, polite delay |
+| Cost | about $0.10 to $0.40 per call (to be measured), two calls per ingest | free | free |
 | Done when | `make ingest SOURCE=grok` fills the table | same | same |
 
 Provider failure handling (all three): timeouts of 30 s (Grok 240 s), one retry on 5xx, a 429 stops the run and records it, an empty answer is not an error, nothing partial is half-saved (one transaction per batch), and every run writes an `ingest_runs` row.
@@ -79,7 +79,7 @@ Provider failure handling (all three): timeouts of 30 s (Grok 240 s), one retry 
 | 6 | **SeatGeek adapter** | terms read, key pulled | adapter tests pass on recorded responses; live ingest for one week |
 | 7 | **Choose Chicago adapter** | permission (or local demo only, tell Anu) | adapter tests pass; recurring rows collapse; live ingest |
 | 8 | **Embeddings at ingest**, semantic re-rank (Vertex `text-embedding-005`, tests inject a fake `embed`) | Google login for live | semantic golden queries improve or match recall; falls back to full-text without embeddings |
-| 9 | **A2A Scout** over the retrieval module (Agent Card, `input-required`, live Grok fallback) | none | in-process client tests, including the clarifying question |
+| 9 | **A2A Scout** over the retrieval module (Agent Card, `input-required`; reads only the stored events, no provider calls) | none | in-process client tests, including the clarifying question |
 | 10 | **SeatAll side**: `search_events` tool, options and cards (see `STEPS.md` steps 5 and 6) | Anu's approval to merge on `master` | per `STEPS.md` |
 
 Rules for every step: tests pass first; `git status` and a diff summary are shown; one commit with a Conventional Commit message ending `Plan step: S17b` and the co-author line; update this table and `STEPS.md` in the same commit; no push; no GCP changes; no keys, real emails or raw API responses with personal data in git.

@@ -128,7 +128,7 @@ test: test-booking ## All API tests (and the booking service's)
 test-booking: booking-venv ## Booking service tests (needs db-up)
 	@cd $(BOOKING_DIR) && $(BPY) -m pytest -q
 
-ingest: scout-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--from 2026-11-01 --to 2026-11-30"
+ingest: scout-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--months 2"
 	@cd $(SCOUT_DIR) && $(EPY) -m app.ingest --source $(SOURCE) $(ARGS)
 
 test-scout: scout-venv ## Events Scout tests (needs db-up)

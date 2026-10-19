@@ -29,7 +29,7 @@ Gate: migrations up and down on `seatall_test`; merge and dedupe unit tests pass
 ## Step 2. Retrieval module
 Gate: golden queries pass on a seeded `seatall_test`; no LLM, no network.
 - [ ] 2.1 Hard filters (active, window, distance, free, category, minimum confidence)
-- [ ] 2.2 Embedding at ingest (reuse Vertex `text-embedding-005`, 768 dims, as `app/memory/store.py`; tests inject a fake `embed`) and full-text fallback
+- [ ] 2.2 Embedding at ingest (reuse Vertex `text-embedding-005`, 768 dims, as `app/memory/store.py`; tests inject a fake `embed`) and the full-text fallback when no embedding exists
 - [ ] 2.3 Hybrid ranking (relevance + soon + distance + confidence + free) and the diversity pick
 - [ ] 2.4 Golden query set (about 20 questions with expected events) and a recall-at-6 report
 
@@ -41,10 +41,10 @@ Gate: `make ingest SOURCE=...` fills the table; tests use fixtures, not the netw
 - [ ] 3.4 Ingest runs recorded; re-ingest is idempotent
 
 ## Step 4. The Scout as an A2A agent
-Gate: Agent Card served; a brief returns a completed task with events or an `input-required` question; fallback to live Grok when too few matches.
+Gate: Agent Card served; a brief returns a completed task with events or an `input-required` question; reads only the stored events (no provider calls).
 - [ ] 4.1 A2A executor over the retrieval module; Agent Card ("SeatAll Events Scout"); service key
 - [ ] 4.2 `input-required` when date or area is missing (one follow-up at most)
-- [ ] 4.3 Live Grok fallback with cooldown and spend cap; results saved and re-queried
+- [ ] 4.3 No live calls: an empty result says so and suggests widening the date or area
 - [ ] 4.4 Tests with the SDK's in-process client
 
 ## Step 5. SeatAll uses it
@@ -67,4 +67,4 @@ Gate: events are votable options with Get tickets; booking an event is refused; 
 - [ ] 7.3 PR to `master` for review
 
 ## Later (not in this plan)
-Restaurants near an event (location option on the restaurant search), a nightly ingest job and a Home "this weekend" row, proactive nudges, Do312 or other sources with permission, in-app ticket booking, deployment (keys in Secret Manager at S13, needs approval).
+Restaurants near an event (location option on the restaurant search), a scheduled ingest job and a Home "this weekend" row, proactive nudges, Do312 or other sources with permission, in-app ticket booking, deployment (keys in Secret Manager at S13, needs approval).

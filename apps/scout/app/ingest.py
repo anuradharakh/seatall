@@ -1,4 +1,4 @@
-"""Fill the events table from one provider.   python -m app.ingest --source grok [--from 2026-11-01 --to 2026-11-30]
+"""Fill the events table from one provider.   python -m app.ingest --source grok   (this month and next: two calls)
 
 Guards for the paid provider: a daily spend cap and a cooldown between runs, both read from ingest_runs, so
 they hold across restarts. Every run writes an ingest_runs row, success or not, and an error message never
@@ -20,7 +20,7 @@ class GuardStop(Exception):
     """The run was refused before any paid call (spend cap or cooldown)."""
 
 
-def check_guards(engine: Engine, source: str, now: datetime | None = None) -> None:
+def check_guards(engine: Engine, source: str, now: datetime | None = None, cooldown_applies: bool = True) -> None:
     if source != "grok":
         return
     cap = float(os.getenv("GROK_SPEND_CAP_USD", "2.00"))
@@ -32,12 +32,22 @@ def check_guards(engine: Engine, source: str, now: datetime | None = None) -> No
         last = c.execute(text("SELECT max(started_at) FROM events.ingest_runs WHERE source = :s"), {"s": source}).scalar_one()
     if float(spent) >= cap:
         raise GuardStop(f"daily spend cap reached (${float(spent):.2f} of ${cap:.2f})")
-    if last is not None and (now - last).total_seconds() < cooldown:
+    if cooldown_applies and last is not None and (now - last).total_seconds() < cooldown:
         raise GuardStop(f"cooldown: wait {int(cooldown - (now - last).total_seconds())}s between runs")
 
 
-def run(engine: Engine, adapter, window: Window, now: datetime | None = None) -> dict:
-    check_guards(engine, adapter.name, now)
+def month_windows(today: date, months: int = 2) -> list[Window]:
+    """This month (from today) and the following ones: one provider call each, so two calls cover two months."""
+    windows, first = [], today
+    for _ in range(months):
+        next_first = (first.replace(day=1) + timedelta(days=32)).replace(day=1)
+        windows.append(Window(first, next_first - timedelta(days=1)))
+        first = next_first
+    return windows
+
+
+def run(engine: Engine, adapter, window: Window, now: datetime | None = None, cooldown_applies: bool = True) -> dict:
+    check_guards(engine, adapter.name, now, cooldown_applies)
     run_id = store.start_run(engine, adapter.name, window.start, window.end)
     fetched, counts = 0, {}
     try:
@@ -54,19 +64,30 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None) ->
     return {"fetched": fetched, **counts, "cost_usd": adapter.last_cost_usd}
 
 
+def run_all(engine: Engine, adapter, windows: list[Window], now: datetime | None = None) -> list[dict]:
+    """One run per window. The cooldown guards the start of the batch, not the calls inside it; the spend cap
+    is checked before every call."""
+    return [run(engine, adapter, w, now, cooldown_applies=(i == 0)) for i, w in enumerate(windows)]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True, choices=["grok"])
-    parser.add_argument("--from", dest="start", default=date.today().isoformat())
-    parser.add_argument("--to", dest="end", default=(date.today() + timedelta(days=30)).isoformat())
+    parser.add_argument("--months", type=int, default=2, help="this month and the next (one call each); ignored with --from/--to")
+    parser.add_argument("--from", dest="start", default=None)
+    parser.add_argument("--to", dest="end", default=None)
     parser.add_argument("--handles", default="", help="comma separated X handles (max 20)")
-    parser.add_argument("--limit", type=int, default=15)
+    parser.add_argument("--limit", type=int, default=25, help="events asked for per call")
     args = parser.parse_args()
     from app.adapters.grok import GrokAdapter
     adapter = GrokAdapter(handles=args.handles.split(",") if args.handles else None, limit=args.limit)
-    window = Window(date.fromisoformat(args.start), date.fromisoformat(args.end))
+    if args.start and args.end:
+        windows = [Window(date.fromisoformat(args.start), date.fromisoformat(args.end))]
+    else:
+        windows = month_windows(date.today(), args.months)
     try:
-        print(run(get_engine(), adapter, window))
+        for window, result in zip(windows, run_all(get_engine(), adapter, windows)):
+            print(window.start, "to", window.end, result)
     except GuardStop as stop:
         raise SystemExit(f"Not run: {stop}")
 

@@ -6,7 +6,7 @@
 
 Friends ask SeatAll "what's on this Saturday, something free near the Loop?". The ReAct agent (Gemini) sends the question to a second agent, the **Scout**, over A2A. The Scout does **retrieval over a stored events table** that several sources fill. The group sees the exchange as a card, and the events become votable options with a **Get tickets** link (no in-app booking).
 
-Why store instead of searching live every time (changed from the first plan): we now have four sources of different quality and legal footing; live Grok calls are slow (20 to 40 s) and cost money per ask; structured retrieval is exact for date, place and "free"; and one table lets us merge, dedupe and rank across sources. Live Grok stays as a **fallback** for gaps.
+Why store instead of searching live (changed from the first plan, and again on 2026-10-19): we have several sources of different quality and legal footing; live Grok calls are slow (20 to 40 s) and cost money per ask; structured retrieval is exact for date, place and "free"; and one table lets us merge, dedupe and rank across sources. **There is no live search at question time.** Each provider is called once or twice (this month and next month), the results are stored, and every question reads only the database. A new call happens only when someone runs the ingest again.
 
 ## 2. Sources
 
@@ -14,7 +14,7 @@ Why store instead of searching live every time (changed from the first plan): we
 |---|---|---|---|
 | Choose Chicago (tourism body) | Festivals, museums, tours, library and cultural-centre events, some marked Free | Public JSON feed (`/wp-json/tribe/events/v1/events`) and iCal (`/events/?ical=1`), no key | Works. **Terms of use forbid copying or publishing site content and allow personal use only; they do not name feeds.** Ask for permission before relying on it |
 | SeatGeek | Ticketed concerts, sports, theatre with time, price, link | Free API key (`client_id`) | **Not tried.** Read the API terms first; check Chicago coverage with a test call. Ticketmaster's Discovery API is the alternative (also unchecked) |
-| Grok API (xAI) | Announcements on X, pop-ups, local shows; fills gaps | `x_search` + `web_search` on `api.x.ai`, prepaid credit | Needs a funded key (Step 0.4). Manual tests below |
+| Grok API (xAI) | Announcements on X, pop-ups, local shows | `x_search` + `web_search` on `api.x.ai`, prepaid credit | Needs a funded key (Step 0.4). Manual tests below |
 | Do312 | Free-event listings | none | **Excluded from code**: returns 403 to automated requests and its terms are unknown. Used by hand as a benchmark only |
 
 Grok Bot (the consumer product) has no inbound API; nothing in SeatAll depends on it. Grok API usage is paid from prepaid credit; the free grok.com subscription does not cover it.
@@ -37,7 +37,6 @@ flowchart LR
     CC & SG & GK --> ING
     API["SeatAll ReAct agent"] -- "restaurants" --> PL[search_restaurants]
     API -- "things to do: search_events (A2A)" --> AG
-    AG -. "too few matches: live search, save" .-> GK
 ```
 
 - **Own service, own schema, own role** (like the booking service). SeatAll talks to it only over A2A (HTTP). Code in `apps/scout/`: `adapters/`, `ingest.py`, `retrieval.py`, `executor.py`, `main.py`, its own Alembic migrations.
@@ -65,7 +64,7 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 ## 5. Ingest
 
 - Each adapter has `fetch(window)` returning raw items and `normalize(item)` returning our event; anything that does not fit is dropped, so a source cannot add fields.
-- `make ingest SOURCE=choose_chicago|seatgeek|grok`, run by hand for the demo (no scheduler yet). Window: the next 60 days (open question).
+- `make ingest SOURCE=grok|seatgeek|choose_chicago`, run by hand (no scheduler). **One or two calls per provider**: by default this month (from today) and next month, one call each (`--months 2`). A call asks for up to 25 events. Re-running updates what is stored (merge, no duplicates); the daily spend cap and cooldown still apply.
 - **Choose Chicago:** at most once an hour, a polite delay (its robots.txt asks 20 s for crawlers), cache, keep Free from the cost field, collapse recurring daily exhibits into one series, decode HTML entities.
 - **SeatGeek:** Chicago, our window, time and price from the API, link out.
 - **Grok:** `x_search` limited to a curated list of up to 20 Chicago accounts (`allowed_x_handles`) plus `web_search` for the organizer or ticket page; whole-day `from_date`/`to_date`; strict JSON out. Keep an event only with an `https` URL that Grok also cited. Open each ticket link to fill time, price and neighbourhood.
@@ -84,8 +83,8 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 - **Agent Card:** "SeatAll Events Scout", skill: find events. Service key like the booking service.
 - **Brief in (aggregates only):** date window, area or lat/lng + radius, categories, free-only, budget tier, party size, a few interest keywords. No names.
 - **States:** `working` → `input-required` when the date or area is missing ("Which day, and near where?") → `completed` with events and a one-line summary. One follow-up question at most.
-- **Fallback:** if fewer than N rows match and live search is enabled, call Grok, save what it found, query again. A cooldown and a spend cap apply.
-- **No LLM on the table path:** the lookup is deterministic and cheap; Grok is used only to ingest and to fill gaps.
+- **No live calls:** a question reads only the events table. If nothing matches, the Scout says so (and can suggest widening the date or area); it never calls a provider.
+- **No LLM on the table path:** the lookup is deterministic and cheap; Grok is used only at ingest.
 
 ## 8. Inside SeatAll
 
@@ -98,7 +97,7 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 
 - Only `https` links; every field capped and stripped of markup; source text is never fed back to a model as instructions; an event from X alone is shown as unconfirmed.
 - Nothing personal leaves SeatAll: the brief has aggregates only.
-- Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per live Grok ask (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens); ingest runs are small and by hand. Step 0.4 gives the real number.
+- Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per Grok call (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens), so two calls for two months is well under a dollar, paid only when someone runs the ingest; questions cost nothing. The first live ingest gives the real number.
 - Nothing is deployed; the xAI key and SeatGeek key live in `apps/scout/.env` (git-ignored).
 
 ## 10. Deployment on GCP (target; not built, needs approval)
@@ -114,13 +113,11 @@ flowchart LR
         SQL[("Cloud SQL Postgres 16 + pgvector<br/>schemas: public, langgraph, booking, events")]
         SM["Secret Manager"]
         VX["Vertex AI (embeddings)"]
-        SCH["Cloud Scheduler"]
     end
     API -->|ID token| BK
     API -->|"ID token (A2A)"| SC
     SC --> SQL
     JOB --> SQL
-    SCH -->|nightly| JOB
     SC --> VX
     JOB --> VX
     JOB --> SM
@@ -133,15 +130,15 @@ flowchart LR
 | Piece | Service |
 |---|---|
 | Scout | Cloud Run `seatall-scout`, private (IAM only), like `seatall-booking`. The API calls it with a Google ID token, which replaces the local service key. A normal request and response, so CPU always allocated is not needed |
-| Ingest | Cloud Run Job `scout-ingest` (the same code as `make ingest`), run nightly by Cloud Scheduler and by hand for the demo |
+| Ingest | Cloud Run Job `scout-ingest` (the same code as `make ingest`), run by hand (once or twice a month is enough: this month and next); a Cloud Scheduler trigger can be added later |
 | Database | The same Cloud SQL instance and database, a new schema `events` with its own role (like `booking_app`) and its own Alembic migrations; pgvector enabled (the design needs it) |
 | Embeddings | Vertex AI `text-embedding-005` through the service account, no key |
 | Keys | SeatGeek and xAI keys in Secret Manager, mounted as environment variables; never in code or git. If Gemini's Google Search grounding replaces Grok, there is no external key |
 | SeatAll side | `scout_client` takes the Scout's URL and uses an ID token instead of a key. Local development stays on Docker with `make scout` and `make ingest`, same migrations |
 
-Approvals needed (all fall under the existing S3 / S11 / S13 steps, none done): Cloud SQL with pgvector, two Cloud Run resources and the Scheduler job, Secret Manager entries, a service account and IAM bindings so only the API can call the Scout, and the one-off `events` migration. Cost: the Scout and the job scale to zero; the shared Cloud SQL instance is the main cost and is needed by the app anyway; Grok adds per-ask cost, the Choose Chicago and SeatGeek feeds are free to call.
+Approvals needed (all fall under the existing S3 / S11 / S13 steps, none done): Cloud SQL with pgvector, two Cloud Run resources, Secret Manager entries, a service account and IAM bindings so only the API can call the Scout, and the one-off `events` migration. Cost: the Scout and the job scale to zero; the shared Cloud SQL instance is the main cost and is needed by the app anyway; Grok adds per-ask cost, the Choose Chicago and SeatGeek feeds are free to call.
 
-Open: whether the nightly ingest runs before the demo or only by hand; whether the keys go live before the demo; whether the Scout needs a minimum instance to avoid a cold start on the first question. Nothing is deployed or changed in GCP without explicit approval.
+Open: when the ingest is run before the demo; whether the keys go live before the demo; whether the Scout needs a minimum instance to avoid a cold start on the first question. Nothing is deployed or changed in GCP without explicit approval.
 
 ## 11. How we know it works
 
@@ -151,6 +148,6 @@ Open: whether the nightly ingest runs before the demo or only by hand; whether t
 
 ## 12. Decisions and open questions
 
-Decided: store and retrieve (Postgres + pgvector) with live Grok as fallback; retrieval as a separate module wrapped by the Scout service; Do312 stays out of the code; focus categories and a curated X handle list (up to 20).
+Decided: store and retrieve (Postgres + pgvector) with no live provider calls at question time (one or two ingest calls per provider, this month and next); retrieval as a separate module wrapped by the Scout service; Do312 stays out of the code; focus categories and a curated X handle list (up to 20).
 
 Open (Anu): lookahead window (60 days proposed); Chicago city only or suburbs; ask a clarifying question every time the date or area is missing, or assume "this weekend, Loop"; permission to contact Choose Chicago; the first 20 X handles; funding the xAI key; SeatGeek vs Ticketmaster after reading both terms.

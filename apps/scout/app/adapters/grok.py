@@ -48,7 +48,7 @@ class GrokAdapter:
     name = "grok"
 
     def __init__(self, api_key: str | None = None, model: str | None = None, handles: list[str] | None = None,
-                 limit: int = 15, timeout: int = 240, post=_post):
+                 limit: int = 25, timeout: int = 240, post=_post):
         self._key = api_key if api_key is not None else os.getenv("XAI_API_KEY", "")
         self.model = model or os.getenv("XAI_MODEL", "grok-4.7")
         raw_handles = handles if handles is not None else [h for h in os.getenv("GROK_HANDLES", "").split(",")]

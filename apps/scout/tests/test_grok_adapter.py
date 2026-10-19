@@ -171,3 +171,21 @@ def test_daily_spend_cap_and_cooldown_stop_a_run_before_any_call(db, monkeypatch
     with pytest.raises(ingest.GuardStop, match="cooldown"):
         ingest.run(db, grok, WINDOW)
     assert len(calls) == 1
+
+
+def test_month_windows_cover_this_month_from_today_and_the_next():
+    this_month, next_month = ingest.month_windows(date(2026, 10, 19))
+    assert (this_month.start, this_month.end) == (date(2026, 10, 19), date(2026, 10, 31))
+    assert (next_month.start, next_month.end) == (date(2026, 11, 1), date(2026, 11, 30))
+    assert [(w.start, w.end) for w in ingest.month_windows(date(2026, 12, 5))] == [(date(2026, 12, 5), date(2026, 12, 31)), (date(2027, 1, 1), date(2027, 1, 31))]
+    assert len(ingest.month_windows(date(2026, 10, 19), 1)) == 1
+
+
+def test_two_months_are_two_calls_and_the_cooldown_guards_only_the_start(db, monkeypatch):
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "3600")
+    grok, calls = adapter(response([ITEMS[0]]))
+    results = ingest.run_all(db, grok, [Window(date(2026, 11, 1), date(2026, 11, 30)), Window(date(2026, 12, 1), date(2026, 12, 31))])
+    assert len(calls) == 2 and len(results) == 2                      # exactly two paid calls
+    with pytest.raises(ingest.GuardStop, match="cooldown"):           # a second batch right away is refused
+        ingest.run_all(db, grok, [Window(date(2026, 11, 1), date(2026, 11, 30))])
+    assert len(calls) == 2
