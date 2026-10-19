@@ -27,7 +27,7 @@ PRICE_IN, PRICE_OUT = 2.0 / 1e6, 6.0 / 1e6            # grok-4.7 under 200k toke
 PRICE_POST, PRICE_PROFILE, PRICE_WEB = 5.0 / 1000, 10.0 / 1000, 5.0 / 1000
 MAX_HANDLES = 20
 
-PROMPT = """Find public events in Chicago, Illinois from {start} to {end} (inclusive). Today is {today}.
+PROMPT = """Find public events in Chicago, Illinois, or in a suburb within about 30 miles of downtown Chicago (no other cities), from {start} to {end} (inclusive). Today is {today}.
 Only fun things a group of friends would go to together: live music and concerts, comedy and theatre, food and drink events (pop-ups, tastings, chef collabs), festivals and celebrations (holiday markets, parades, light shows, street fests), arts and culture (exhibits, film festivals), sports game days and watch parties. Include free and paid.
 Skip: conferences, summits, symposia, networking, trade shows, classes, workshops, support groups, meetings, rallies, religious services, and kids-only programs.
 Rules: only events in that date range; every event needs the https link of its organizer, venue or ticket page; if you only have an X post, use the post link and set "confirmed" to false; do not invent anything, use null when unknown.

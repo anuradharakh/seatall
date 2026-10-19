@@ -31,7 +31,11 @@ def alembic_config() -> Config:
 
 @pytest.fixture(autouse=True)
 def never_call_google(monkeypatch):
-    """Tests read secrets from the environment only; a test that needs Secret Manager passes a fake client."""
+    """Tests ignore the developer's real .env and never call Google: secrets come from the environment only,
+    and a test that needs Secret Manager passes a fake client."""
+    for name in ("XAI_API_KEY", "XAI_MODEL", "SEATGEEK_CLIENT_ID", "GROK_HANDLES", "GROK_SPEND_CAP_USD",
+                 "GROK_COOLDOWN_SECONDS", "EVENTS_SCOPE", "EVENTS_RADIUS_MILES"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("EVENTS_SECRETS", "env")
 
 

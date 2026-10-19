@@ -74,3 +74,26 @@ def test_ingest_applies_the_scope_to_every_provider_and_reports_it(events_db, mo
         assert c.execute(text("SELECT title FROM events.events")).scalars().all() == ["Dubbie & Friends"]
     with events_db.begin() as c:
         c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+
+
+def at(title, lat, lng):
+    return Event(title=title, category="music", start_at=datetime(2026, 11, 7, 19, 0, tzinfo=CHI), lat=lat, lng=lng,
+                 url="https://example.org/e", source="grok", source_id=title)
+
+
+def test_only_the_chicago_area_within_30_miles_is_kept(monkeypatch):
+    monkeypatch.delenv("EVENTS_RADIUS_MILES", raising=False)
+    assert reason_to_drop(at("Loop show", 41.8819, -87.6278), "friends") is None
+    assert reason_to_drop(at("Evanston show", 42.0451, -87.6877), "friends") is None            # about 12 miles
+    assert reason_to_drop(at("Naperville show", 41.7508, -88.1535), "friends") is None           # about 28 miles
+    assert "outside the Chicago area" in reason_to_drop(at("Joliet show", 41.5250, -88.0817), "friends")     # about 34 miles
+    assert "outside the Chicago area" in reason_to_drop(at("Milwaukee show", 43.0389, -87.9065), "friends")
+    assert "outside the Chicago area" in reason_to_drop(at("Milwaukee show", 43.0389, -87.9065), "all")      # geography applies in every mode
+
+
+def test_events_without_coordinates_are_kept_and_the_radius_can_change(monkeypatch):
+    assert reason_to_drop(at("No place", None, None), "friends") is None
+    monkeypatch.setenv("EVENTS_RADIUS_MILES", "20")
+    assert "outside" in reason_to_drop(at("Naperville show", 41.7508, -88.1535), "friends")
+    monkeypatch.setenv("EVENTS_RADIUS_MILES", "0")
+    assert reason_to_drop(at("Milwaukee show", 43.0389, -87.9065), "friends") is None
