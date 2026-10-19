@@ -1,0 +1,126 @@
+{"id": "r001", "message": "coffee and catch up tomorrow morning?", "expect": {"what": "quick_bite_cafe_dessert", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r002", "message": "let's try that new tasting menu place", "expect": {"what": "fine_dining_tasting_menu", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r003", "message": "ice cream after dinner?", "expect": {"what": ["quick_bite_cafe_dessert", "mixed"], "where": "out", "occasion": "none"}, "tags": ["food", "mixed"], "note": "dessert after dinner could be a second stop"}
+{"id": "r004", "message": "tacos?", "expect": {"what": ["restaurant_meal", "quick_bite_cafe_dessert", "any_food_and_drinks"], "where": "out", "occasion": "none"}, "tags": ["food", "vague"]}
+{"id": "r005", "message": "pizza and beers at that place on Milwaukee", "expect": {"what": ["restaurant_meal", "bar", "quick_bite_cafe_dessert"], "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r006", "message": "sushi saturday night?", "expect": {"what": ["restaurant_meal", "any_food_and_drinks"], "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r007", "message": "lunch near the loop tomorrow?", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r008", "message": "brunch sunday?", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r009", "message": "somewhere fancy for dinner friday, let's dress up", "expect": {"what": "fine_dining_tasting_menu", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r010", "message": "kbbq friday?", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r011", "message": "grab a quick bite before class", "expect": {"what": "quick_bite_cafe_dessert", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r012", "message": "boba run?", "expect": {"what": "quick_bite_cafe_dessert", "where": "out", "occasion": "none"}, "tags": ["food"]}
+{"id": "r013", "message": "rooftop drinks this weekend", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r014", "message": "jazz bar tonight?", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife"], "note": "a jazz bar, not a concert"}
+{"id": "r015", "message": "happy hour after work", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r016", "message": "bar crawl in wicker park", "expect": {"what": "bar_crawl", "where": "out", "occasion": "none"}, "tags": ["nightlife", "chicago_names"]}
+{"id": "r017", "message": "pub crawl for st patrick's day", "expect": {"what": "bar_crawl", "where": "out", "occasion": ["none", "holiday_cultural_celebration"]}, "tags": ["nightlife"]}
+{"id": "r018", "message": "let's go dancing friday", "expect": {"what": "club_dancing", "where": "out", "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r019", "message": "karaoke tonight, who's in", "expect": {"what": "karaoke", "where": ["out", "not_said"], "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r020", "message": "trivia at the pub tuesday?", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife"], "note": "trivia is an example under Bar"}
+{"id": "r021", "message": "where can we watch the bears game sunday?", "expect": {"what": "watch_party", "where": ["out", "not_said"], "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r022", "message": "drinks after the game", "expect": {"what": ["bar", "mixed"], "where": ["not_said", "out"], "occasion": "none"}, "tags": ["nightlife", "mixed", "hard"], "note": "brief's hard case: drinks after (watching or going to) the game"}
+{"id": "r023", "message": "wine bar on thursday", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r024", "message": "speakeasy downtown?", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife"]}
+{"id": "r025", "message": "drinks in Wicker Park friday", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife", "chicago_names"], "note": "Wicker Park is a neighborhood, not a park"}
+{"id": "r026", "message": "dinner in Lincoln Park", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food", "chicago_names"]}
+{"id": "r027", "message": "brunch in Hyde Park sunday", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food", "chicago_names"]}
+{"id": "r028", "message": "dinner at The Bowling Alley Bistro on friday", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food", "tricky_names", "hard"], "note": "a restaurant whose name sounds like an activity"}
+{"id": "r029", "message": "let's get dinner at Punch Bowl Social", "expect": {"what": ["restaurant_meal", "activity_venue"], "where": "out", "occasion": "none"}, "tags": ["food", "tricky_names", "hard"], "note": "it is both: food and games"}
+{"id": "r030", "message": "tacos at Big Star then", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food", "tricky_names"]}
+{"id": "r031", "message": "cocktails at The Drawing Room", "expect": {"what": "bar", "where": "out", "occasion": "none"}, "tags": ["nightlife", "tricky_names"]}
+{"id": "r032", "message": "dinner at Museum Cafe", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["food", "tricky_names", "hard"], "note": "'Museum' in a restaurant's name"}
+{"id": "r033", "message": "cubs game sunday?", "expect": {"what": "sports_event", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r034", "message": "let's do the Bears game sunday", "expect": {"what": ["sports_event", "watch_party", "any_things_to_do", "unclear"], "where": ["out", "not_said"], "occasion": "none"}, "tags": ["things", "hard"], "note": "going or watching? either, or ask"}
+{"id": "r035", "message": "let's see a play downtown", "expect": {"what": "show_theater_comedy_drag_opera", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r036", "message": "comedy show friday night?", "expect": {"what": "show_theater_comedy_drag_opera", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r037", "message": "comedy at the bar tonight?", "expect": {"what": "show_theater_comedy_drag_opera", "where": "out", "occasion": "none"}, "tags": ["things", "hard"], "note": "a show, even in a bar"}
+{"id": "r038", "message": "drag brunch sunday", "expect": {"what": "show_theater_comedy_drag_opera", "where": "out", "occasion": "none"}, "tags": ["things", "hard"], "note": "one place: not mixed"}
+{"id": "r039", "message": "the nutcracker in december", "expect": {"what": "show_theater_comedy_drag_opera", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r040", "message": "taylor swift concert tickets!!", "expect": {"what": "concert_festival", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r041", "message": "lolla this year?", "expect": {"what": "concert_festival", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r042", "message": "new marvel movie friday, who's in", "expect": {"what": "movies", "where": ["out", "not_said"], "occasion": "none"}, "tags": ["things"]}
+{"id": "r043", "message": "movies?", "expect": {"what": "movies", "where": "not_said", "occasion": "none"}, "tags": ["things", "vague"], "note": "cinema or at home: not said"}
+{"id": "r044", "message": "art institute on free day", "expect": {"what": "museum_gallery_exhibit", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r045", "message": "lincoln park zoo saturday", "expect": {"what": "museum_gallery_exhibit", "where": "out", "occasion": "none"}, "tags": ["things", "chicago_names"]}
+{"id": "r046", "message": "shedd aquarium with the kids", "expect": {"what": "museum_gallery_exhibit", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r047", "message": "escape room with the team", "expect": {"what": "activity_venue", "where": "out", "occasion": ["none", "team_outing"]}, "tags": ["things"]}
+{"id": "r048", "message": "bowling saturday afternoon", "expect": {"what": "activity_venue", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r049", "message": "rock climbing gym after class", "expect": {"what": "activity_venue", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r050", "message": "topgolf after work?", "expect": {"what": "activity_venue", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r051", "message": "laser tag for my birthday", "expect": {"what": "activity_venue", "where": "out", "occasion": "birthday"}, "tags": ["things", "occasion"]}
+{"id": "r052", "message": "pickup soccer at the park", "expect": {"what": "play_sports", "where": "out", "occasion": "none"}, "tags": ["things", "hard"], "note": "'at the park' but the activity is the sport"}
+{"id": "r053", "message": "pickleball sunday morning", "expect": {"what": "play_sports", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r054", "message": "yoga class saturday morning", "expect": {"what": "fitness_dance_class", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r055", "message": "salsa lessons thursday", "expect": {"what": "fitness_dance_class", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r056", "message": "pottery class for two", "expect": {"what": "class_workshop", "where": "out", "occasion": "none"}, "tags": ["things", "couple"], "note": "'for two' alone isn't a date"}
+{"id": "r057", "message": "paint and sip friday", "expect": {"what": "class_workshop", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r058", "message": "cooking class for my anniversary", "expect": {"what": "class_workshop", "where": "out", "occasion": "anniversary"}, "tags": ["things", "occasion"], "people": 2}
+{"id": "r059", "message": "chicago architecture boat tour", "expect": {"what": "tour", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r060", "message": "spa day at the bathhouse", "expect": {"what": "spa_wellness", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r061", "message": "christkindlmarket this weekend", "expect": {"what": "seasonal_event", "where": "out", "occasion": ["none", "holiday_cultural_celebration"]}, "tags": ["things"]}
+{"id": "r062", "message": "pumpkin patch next weekend?", "expect": {"what": "seasonal_event", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r063", "message": "volunteer at the food depository saturday", "expect": {"what": "volunteering", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r064", "message": "tech meetup thursday, anyone?", "expect": {"what": "meetup_community_event", "where": "out", "occasion": "none"}, "tags": ["things"]}
+{"id": "r065", "message": "picnic at the lakefront", "expect": {"what": "park_beach_lakefront", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r066", "message": "north ave beach saturday?", "expect": {"what": "park_beach_lakefront", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r067", "message": "bike the 606 sunday", "expect": {"what": "outdoors_hike_bike_kayak_skate", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r068", "message": "kayaking on the chicago river", "expect": {"what": "outdoors_hike_bike_kayak_skate", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r069", "message": "ice skating at maggie daley", "expect": {"what": "outdoors_hike_bike_kayak_skate", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r070", "message": "farmers market saturday morning", "expect": {"what": "market_street_festival", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r071", "message": "taste of chicago this weekend", "expect": {"what": "market_street_festival", "where": "out", "occasion": "none"}, "tags": ["outdoors", "hard"], "note": "a food festival: walk-in market"}
+{"id": "r072", "message": "thrifting in wicker park", "expect": {"what": "shopping", "where": "out", "occasion": "none"}, "tags": ["outdoors", "chicago_names"]}
+{"id": "r073", "message": "shopping on Michigan Ave", "expect": {"what": "shopping", "where": "out", "occasion": "none"}, "tags": ["outdoors", "chicago_names", "hard"], "note": "not a trip to Michigan"}
+{"id": "r074", "message": "study session at a cafe", "expect": {"what": "study_work_session", "where": "out", "occasion": "none"}, "tags": ["outdoors"]}
+{"id": "r075", "message": "game night at mine, who's in?", "expect": {"what": "games_board_card_video", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r076", "message": "board games and wine at my place", "expect": {"what": "games_board_card_video", "where": "home", "occasion": "none"}, "tags": ["home", "hard"], "note": "one place: not mixed"}
+{"id": "r077", "message": "playstation tournament at mine", "expect": {"what": "games_board_card_video", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r078", "message": "game night friday?", "expect": {"what": ["games_board_card_video", "any_at_home"], "where": "not_said", "occasion": "none"}, "tags": ["home", "vague"], "note": "where is not said"}
+{"id": "r079", "message": "come over for drinks", "expect": {"what": "bar", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r080", "message": "movie marathon at my place", "expect": {"what": "movies", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r081", "message": "super bowl at mine", "expect": {"what": "watch_party", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r082", "message": "dinner at mine, i'll cook", "expect": {"what": "host_cooks_dinner_party", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r083", "message": "potluck at sam's on sunday", "expect": {"what": "everyone_brings_cooks_potluck_bbq_cook_together", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r084", "message": "bbq on my deck saturday", "expect": {"what": "everyone_brings_cooks_potluck_bbq_cook_together", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r085", "message": "let's make dumplings together at my place", "expect": {"what": "everyone_brings_cooks_potluck_bbq_cook_together", "where": "home", "occasion": "none"}, "tags": ["home"]}
+{"id": "r086", "message": "halloween party at mine", "expect": {"what": "house_party", "where": "home", "occasion": ["none", "holiday_cultural_celebration"]}, "tags": ["home"]}
+{"id": "r087", "message": "pregame at mine then the club", "expect": {"what": "mixed", "where": ["home", "not_said", "out"], "occasion": "none"}, "tags": ["home", "mixed"]}
+{"id": "r088", "message": "day trip to the dunes?", "expect": {"what": "trip_day_trip_weekend_away_camping", "where": "out", "occasion": "none"}, "tags": ["trips"]}
+{"id": "r089", "message": "weekend in Michigan?", "expect": {"what": "trip_day_trip_weekend_away_camping", "where": "out", "occasion": "none"}, "tags": ["trips", "chicago_names"]}
+{"id": "r090", "message": "camping at starved rock next month", "expect": {"what": "trip_day_trip_weekend_away_camping", "where": "out", "occasion": "none"}, "tags": ["trips"]}
+{"id": "r091", "message": "planning Maya's bachelorette", "expect": {"what": ["unclear", "any_food_and_drinks", "any_things_to_do"], "where": "not_said", "occasion": "bachelor_bachelorette"}, "tags": ["occasion"]}
+{"id": "r092", "message": "baby shower for Priya", "expect": {"what": ["unclear", "any_at_home", "any_food_and_drinks"], "where": ["not_said", "home"], "occasion": "shower_bridal_baby"}, "tags": ["occasion"]}
+{"id": "r093", "message": "housewarming at my new place saturday!", "expect": {"what": "house_party", "where": "home", "occasion": "housewarming"}, "tags": ["occasion", "home"]}
+{"id": "r094", "message": "Sofia's quince is in may, we should get her something", "expect": {"what": "not_planning", "where": "not_said", "occasion": "coming_of_age"}, "tags": ["occasion"]}
+{"id": "r095", "message": "going away party for Jordan before he moves", "expect": {"what": ["unclear", "any_food_and_drinks", "house_party", "bar"], "where": ["not_said", "out", "home"], "occasion": "farewell_going_away"}, "tags": ["occasion"]}
+{"id": "r096", "message": "we should do something for her graduation", "expect": {"what": "unclear", "where": "not_said", "occasion": "milestone"}, "tags": ["occasion"]}
+{"id": "r097", "message": "dinner date at Alinea", "expect": {"what": "fine_dining_tasting_menu", "where": "out", "occasion": "date_night"}, "tags": ["occasion", "couple"], "people": 2}
+{"id": "r098", "message": "date night at home, we'll cook", "expect": {"what": ["host_cooks_dinner_party", "everyone_brings_cooks_potluck_bbq_cook_together", "any_at_home"], "where": "home", "occasion": "date_night"}, "tags": ["occasion", "couple", "home"], "people": 2}
+{"id": "r099", "message": "date night with the girls!", "expect": {"what": ["unclear", "any_food_and_drinks", "bar"], "where": ["not_said", "out"], "occasion": "none"}, "tags": ["occasion", "couple", "hard"], "people": 5, "note": "friends, not a couple: the code drops a couple's occasion for more than 2 people"}
+{"id": "r100", "message": "Sarah's birthday is next week, tonight just drinks", "expect": {"what": "bar", "where": ["not_said", "out"], "occasion": "none"}, "tags": ["occasion", "hard"], "note": "the birthday is for another plan"}
+{"id": "r101", "message": "it's Minhae's birthday next friday, let's do something at my place", "expect": {"what": ["unclear", "any_at_home"], "where": "home", "occasion": "birthday"}, "tags": ["occasion", "home"]}
+{"id": "r102", "message": "Friendsgiving potluck at mine", "expect": {"what": "everyone_brings_cooks_potluck_bbq_cook_together", "where": "home", "occasion": "holiday_cultural_celebration"}, "tags": ["occasion", "home"]}
+{"id": "r103", "message": "team building offsite next month", "expect": {"what": ["unclear", "any_things_to_do"], "where": "not_said", "occasion": "team_outing"}, "tags": ["occasion"]}
+{"id": "r104", "message": "dinner with the team", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["occasion", "hard"], "recent": ["(group chat: SeatAll Team)"], "note": "a friend group called 'the team', not a work outing"}
+{"id": "r105", "message": "a get-together to remember grandpa", "expect": {"what": ["unclear", "any_at_home", "any_food_and_drinks"], "where": ["not_said", "home"], "occasion": "memorial_celebration_of_life"}, "tags": ["occasion"]}
+{"id": "r106", "message": "anniversary dinner, somewhere special", "expect": {"what": "fine_dining_tasting_menu", "where": "out", "occasion": "anniversary"}, "tags": ["occasion", "couple"], "people": 2}
+{"id": "r107", "message": "dinner then a comedy show", "expect": {"what": "mixed", "where": "out", "occasion": "none"}, "tags": ["mixed"]}
+{"id": "r108", "message": "quick bite before the movie", "expect": {"what": "mixed", "where": ["out", "not_said"], "occasion": "none"}, "tags": ["mixed"]}
+{"id": "r109", "message": "brunch and shopping at the market", "expect": {"what": "mixed", "where": "out", "occasion": "none"}, "tags": ["mixed"]}
+{"id": "r110", "message": "bowling then dinner", "expect": {"what": "mixed", "where": "out", "occasion": "none"}, "tags": ["mixed"]}
+{"id": "r111", "message": "museum in the afternoon and drinks after", "expect": {"what": "mixed", "where": "out", "occasion": "none"}, "tags": ["mixed"]}
+{"id": "r112", "message": "dinner and drinks at the same restaurant", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["mixed", "hard"], "note": "one place: not mixed"}
+{"id": "r113", "message": "what are we doing this weekend?", "expect": {"what": "unclear", "where": "not_said", "occasion": "none"}, "tags": ["vague"]}
+{"id": "r114", "message": "let's do something friday", "expect": {"what": "unclear", "where": "not_said", "occasion": "none"}, "tags": ["vague"]}
+{"id": "r115", "message": "@SeatAll help us plan", "expect": {"what": "unclear", "where": "not_said", "occasion": "none"}, "tags": ["vague"]}
+{"id": "r116", "message": "lol ok", "expect": {"what": "not_planning", "where": "not_said", "occasion": "none"}, "tags": ["chatter"]}
+{"id": "r117", "message": "haha sounds good see you there", "expect": {"what": "not_planning", "where": "not_said", "occasion": "none"}, "tags": ["chatter"]}
+{"id": "r118", "message": "thanks!!", "expect": {"what": "not_planning", "where": "not_said", "occasion": "none"}, "tags": ["chatter"]}
+{"id": "r119", "message": "there's a new marvel movie out", "expect": {"what": "not_planning", "where": "not_said", "occasion": "none"}, "tags": ["chatter", "hard"], "note": "interest, not a plan"}
+{"id": "r120", "message": "my number is 312 555 0199", "expect": {"what": "not_planning", "where": "not_said", "occasion": "none"}, "tags": ["chatter"]}
+{"id": "r121", "message": "yes that one!", "expect": {"what": "karaoke", "where": "out", "occasion": "none"}, "tags": ["context"], "recent": ["Ana: karaoke friday?", "Sam: or bowling", "Ana: the place with private rooms"]}
+{"id": "r122", "message": "@SeatAll help us plan", "expect": {"what": "games_board_card_video", "where": "not_said", "occasion": "none"}, "tags": ["context"], "recent": ["Beste: game night on friday?", "Alberto: a board game or playstation?", "Minhae: i prefer board game", "Beste: board game it is than"]}
+{"id": "r123", "message": "@SeatAll let's do it at mine", "expect": {"what": "games_board_card_video", "where": "home", "occasion": "none"}, "tags": ["context"], "recent": ["Beste: game night on friday?", "Minhae: board games!"], "plan_so_far": "games_board_card_video"}
+{"id": "r124", "message": "actually let's go bowling instead", "expect": {"what": "activity_venue", "where": "out", "occasion": "none"}, "tags": ["context", "change"], "plan_so_far": "games_board_card_video"}
+{"id": "r125", "message": "sounds good, 7 works", "expect": {"what": "restaurant_meal", "where": "out", "occasion": "none"}, "tags": ["context", "chatter"], "plan_so_far": "restaurant_meal", "note": "chatter on a plan: routing keeps the plan's activity (scored on what the agent is told)"}
+{"id": "r126", "message": "dinner at Lou's", "expect": {"what": ["restaurant_meal", "host_cooks_dinner_party"], "where": ["not_said", "out", "home"], "occasion": "none"}, "tags": ["context", "hard"], "note": "restaurant or Lou's home? the group-member check isn't built yet"}
