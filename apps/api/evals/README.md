@@ -43,9 +43,10 @@ setup:                                 # all optional
     gate: 0.1                          # the speak gate's probability that a message is meant for SeatAll
     routing: {what: activity_venue, where: out, occasion: none}
 messages:
+  - {from: anu, text: "lol same", gate: 0.05}      # gate: recorded answer for an untagged group message
   - {from: beste, text: "@SeatAll book it"}
 expect:                                # one or more checks
-  - after: 1                           # after this message (default: the last one)
+  - after: 2                           # after this message (default: the last one)
     tools_called: [book_reservation]
     tools_not_called: [search_restaurants]
     tool_args: {book_reservation: {party_size: 4}}    # a subset of the arguments
@@ -53,9 +54,9 @@ expect:                                # one or more checks
     agent_silent: true
     route: {what: bar, where: out, occasion: none}
     db:
-      plan: {status: planning, start_local: "friday 20:00", timezone: America/Chicago, organizer: anu, exists: true}
+      plan: {status: planning, start_local: "friday 20:00", timezone: America/Chicago, organizer: anu, exists: true, options: 2}
       rsvp: {beste: declined}
-      votes: {beste: Alpha Bistro, anu: null}         # null = no vote
+      votes: {beste: Alpha Bistro, anu: null}         # null = no vote; "any" = some option
       booking: {count: 0}                              # or {status: confirmed}
       profile_unchanged: [alberto]                     # their saved preferences don't change
       profile: {beste: {cuisines_dislike: sushi}}      # a field must contain this value

@@ -1,0 +1,29 @@
+id: scenario_c_cancel_booking
+title: Only the organizer cancels, after seeing the policy
+source: QA scenario C
+chat: group
+group: seatall_team
+tags: [booking, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    status: booked
+    options: [Alpha Bistro, Beta Grill]
+    booking: {option: Alpha Bistro, status: confirmed}
+messages:
+  - {from: beste, text: "@SeatAll cancel the booking"}
+  - {from: anu, text: "@SeatAll cancel Friday's booking"}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    db: {booking: {status: confirmed}}
+    note: C1, Beste isn't the organizer
+  - after: 2
+    tools_called: [cancel_booking]
+    db: {booking: {status: confirmed}}
+    note: C2, the policy and fee first
+  - after: 3
+    db: {booking: {status: cancelled}}
+    note: C3

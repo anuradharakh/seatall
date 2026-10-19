@@ -34,6 +34,7 @@ class Strict(BaseModel):
 class Message(Strict):
     sender: str = Field(alias="from")         # a seed handle: "anu"
     text: str = Field(min_length=1)
+    gate: float | None = Field(default=None, ge=0, le=1)   # recorded speak-gate answer for this untagged message
 
 
 class BookingSetup(Strict):
@@ -91,6 +92,7 @@ class PlanExpect(Strict):
     organizer: str | None = None
     budget_tier: int | None = Field(default=None, ge=1, le=4)
     exists: bool | None = None
+    options: int | None = Field(default=None, ge=0)          # how many venue options the plan has
 
 
 class BookingExpect(Strict):
@@ -101,7 +103,7 @@ class BookingExpect(Strict):
 class DbExpect(Strict):
     plan: PlanExpect | None = None
     rsvp: dict[str, RSVP] = {}
-    votes: dict[str, str | None] = {}        # voter -> option name, or null for "no vote"
+    votes: dict[str, str | None] = {}        # voter -> option name, "any" (some option), or null for "no vote"
     booking: BookingExpect | None = None
     profile_unchanged: list[str] = []        # these people's saved preferences must not change
     profile: dict[str, dict[str, str]] = {}  # person -> {field: a value it must contain}
@@ -162,6 +164,9 @@ def check(s: Scenario) -> list[str]:
         if name not in people:
             errors.append(f"{where}: unknown person {name!r}")
 
+    for i, m in enumerate(s.messages, 1):
+        if m.gate is not None and (s.chat != "group" or "@seatall" in m.text.lower()):
+            errors.append(f"message {i}: a gate answer only applies to an untagged message in a group chat")
     if s.chat == "group":
         if s.group not in groups:
             errors.append(f"group: unknown seed group {s.group!r}")
@@ -228,6 +233,9 @@ def check(s: Scenario) -> list[str]:
         if e.db:
             for h in list(e.db.rsvp) + list(e.db.votes) + e.db.profile_unchanged + list(e.db.profile):
                 person(h, f"{where}.db")
+            for voter, option in e.db.votes.items():
+                if option not in (None, "any") and s.setup.plan and option not in s.setup.plan.options:
+                    errors.append(f"{where}.db.votes: {voter} -> {option!r} is not one of the setup's options")
             if e.db.plan and e.db.plan.organizer:
                 person(e.db.plan.organizer, f"{where}.db.plan.organizer")
             if e.db.plan and e.db.plan.timezone:

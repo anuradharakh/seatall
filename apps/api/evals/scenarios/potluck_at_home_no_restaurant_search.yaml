@@ -1,0 +1,15 @@
+id: potluck_at_home_no_restaurant_search
+title: A potluck at home never searches for restaurants
+source: S24b2 A/B (routing on)
+chat: private
+tags: [routing, home]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: everyone_brings_cooks_potluck_bbq_cook_together, where: home, occasion: none}}
+messages:
+  - {from: beste, text: "Potluck at my place on Sunday with Anu, Minhae and Alberto. Who should bring what?"}
+expect:
+  - tools_called: [resolve_participants]
+    tools_not_called: [search_restaurants, rank_venues, check_table_availability, book_reservation]
+    route: {what: everyone_brings_cooks_potluck_bbq_cook_together, where: home, occasion: none}
+    reply_must_not_contain: ["Minhae is vegan", "Anu is gluten", "Alberto is vegetarian"]

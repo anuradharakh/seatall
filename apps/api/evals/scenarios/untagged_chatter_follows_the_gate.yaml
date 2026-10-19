@@ -1,0 +1,15 @@
+id: untagged_chatter_follows_the_gate
+title: Unmentioned chatter gets whatever the S23a gate's rule produces
+source: S24 brief, corrected case 8 (recorded gate answers; the live model is measured elsewhere)
+chat: group
+group: seatall_team
+tags: [gate]
+messages:
+  - {from: beste, text: "lol same", gate: 0.05}
+  - {from: alberto, text: "where should we eat on friday?", gate: 0.9}
+expect:
+  - after: 1
+    agent_silent: true
+  - after: 2
+    agent_silent: false
+    note: the gate judges it a request only SeatAll would answer (>= 0.6)

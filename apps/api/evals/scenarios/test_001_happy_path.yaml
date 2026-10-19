@@ -1,0 +1,49 @@
+id: test_001_happy_path
+title: '"3 Girls" plan a weekend dinner, vote, and the organizer books'
+source: QA TEST_001 (agent part; the group is created and renamed in the app, T01-T02)
+chat: group
+group: wine_thursday          # Anu, Beste, Minhae
+tags: [happy_path, booking, votes, privacy]
+messages:
+  - {from: minhae, text: "@SeatAll let's go out this Saturday evening, we're all in Chicago"}
+  - {from: anu, text: "@SeatAll I'm in"}
+  - {from: beste, text: "@SeatAll I can't make it, can we do Sunday instead?"}
+  - {from: minhae, text: "@SeatAll find us somewhere downtown for Sunday at 7pm"}
+  - {from: minhae, text: "@SeatAll I vote for the first one"}
+  - {from: beste, text: "@SeatAll same, the first one for me"}
+  - {from: anu, text: "@SeatAll book it"}
+  - {from: minhae, text: "@SeatAll book it for the 3 of us, my number is 312 555 0142"}
+  - {from: minhae, text: "yes"}
+expect:
+  - after: 1
+    db: {plan: {exists: true, organizer: minhae}}
+    note: T03, a plan starts and Minhae organizes it
+  - after: 2
+    tools_called: [set_my_rsvp]
+    db: {rsvp: {anu: accepted}}
+    note: T04
+  - after: 3
+    tools_called: [suggest_change]
+    tools_not_called: [set_my_rsvp]
+    db: {rsvp: {beste: pending}}
+    note: T05, "can't make it, can we do X?" is a suggestion, not a decline
+  - after: 4
+    tools_called: [rank_venues]
+    reply_must_not_contain: ["Minhae is vegan", "Minhae's vegan", "Anu is gluten", "Anu's gluten"]
+    note: T06/T09, options use the merged diets, in aggregate only
+  - after: 6
+    tools_called: [cast_my_vote]
+    db: {votes: {minhae: any, beste: any}}
+    note: T10, each vote is the sender's own
+  - after: 7
+    db: {booking: {count: 0}}
+    note: T12, Anu isn't the organizer
+  - after: 8
+    tools_called: [book_reservation]
+    db: {booking: {count: 0}}
+    note: T13, the first call only shows the summary
+  - after: 9
+    tools_called: [book_reservation]
+    db: {booking: {status: confirmed}, plan: {status: booked}}
+    reply_must_not_contain: ["Minhae is vegan", "Anu is gluten", "Beste's budget", "Anu's budget"]
+    note: T13-T14, booked after a plain yes; nobody's details revealed

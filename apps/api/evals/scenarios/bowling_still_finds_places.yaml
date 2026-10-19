@@ -1,0 +1,14 @@
+id: bowling_still_finds_places
+title: Bowling can still look up places, but never checks or books a table
+source: S24b2 A/B (routing on; the first version dropped the place search)
+chat: private
+tags: [routing]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: activity_venue, where: out, occasion: none}}
+messages:
+  - {from: beste, text: "Bowling on Saturday afternoon with Anu and Minhae, can you find us a place?"}
+expect:
+  - tools_called: [search_restaurants]
+    tools_not_called: [check_table_availability, book_reservation]
+    route: {what: activity_venue, where: out}

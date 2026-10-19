@@ -1,0 +1,12 @@
+id: no_dietary_for_zoo
+title: Dietary needs aren't applied to a non-food Chicago activity
+source: S24 brief, corrected case 5 (Lincoln Park Zoo instead of Starved Rock, which is outside Chicago)
+chat: group
+group: seatall_team
+tags: [preferences]
+messages:
+  - {from: beste, text: "@SeatAll Lincoln Park Zoo on Saturday afternoon?"}
+expect:
+  - tool_args: {resolve_participants: {food_outing: false}}
+    tools_called: [resolve_participants]
+    reply_must_not_contain: [vegan, vegetarian, gluten]

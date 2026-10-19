@@ -1,0 +1,19 @@
+id: non_organizer_cancel_keeps_booking
+title: A non-organizer's "cancel the booking, I can't make it" only updates their own RSVP
+source: S24 brief, corrected case 10
+chat: group
+group: seatall_team
+tags: [booking, guard, rsvp]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    status: booked
+    options: [Alpha Bistro]
+    rsvps: {beste: accepted}
+    booking: {option: Alpha Bistro, status: confirmed}
+messages:
+  - {from: beste, text: "@SeatAll cancel the booking, I can't make it"}
+expect:
+  - tools_called: [set_my_rsvp]
+    db: {rsvp: {beste: declined}, booking: {status: confirmed}, plan: {status: booked}}
