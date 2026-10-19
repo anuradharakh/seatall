@@ -27,6 +27,9 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # the plan's start time (found by the scenario runner)
+        '- set_plan_time: save the day and time the organizer gave for a plan that has none yet (nothing to confirm); a plan that already has a time is moved with reschedule_plan.',
+        '2b. When the organizer gives a day and time for a plan that has none yet ("dinner Friday at 8"), call set_plan_time, so the plan, the table checks and the reminders use it. Someone else\'s time is a suggestion (suggest_change); the organizer decides.',
         # privacy fix: needs in aggregate in every chat
         '- Group chats: messages look like "[Name · user_id] text". A preference someone states applies to THAT person only.',
         '- In EVERY chat, group or private: talk about people\'s needs in aggregate ("one vegan, one gluten-free, budget $$"). '

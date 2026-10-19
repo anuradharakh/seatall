@@ -102,6 +102,8 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         if checked:
             return f"Checked tables at {checked} places: {n} can seat you" if n else f"Checked tables at {checked} places: none free"
         return f"Found {n} venue{'' if n == 1 else 's'}" if n else None
+    if name == "set_plan_time" and result.get("done"):
+        return f"Set the time: {result['when']}"
     if name == "check_weather":
         if result.get("status") == "ok":
             return f"Checked the forecast: {result['risk']} likely" if result.get("mention") else "Checked the forecast"

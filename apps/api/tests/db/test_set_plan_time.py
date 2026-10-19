@@ -1,0 +1,75 @@
+"""The plan's first time: the organizer's stated day and time is saved on a plan that has none (found by the
+scenario runner: "dinner Friday at 8" was understood but never saved). No LLM.
+
+Run with local Postgres up:  make test-db
+"""
+
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+
+from app.agents import tools
+from app.db.models import Plan, PlanParticipant
+from app.db.session import session_scope
+from app.persistence.plans import record_participants
+from scripts.seed import sid
+
+ANU, BESTE = str(sid("user", "anu")), str(sid("user", "beste"))
+FRIDAY = date.today() + timedelta(days=(4 - date.today().weekday()) % 7 + 7)       # a Friday next week or later
+
+
+def cfg(chat, user=ANU, tz="America/Chicago"):
+    return {"configurable": {"user_id": user, "thread_id": chat, "chat_id": chat, "user_timezone": tz}}
+
+
+def plan_of(chat):
+    with session_scope() as s:
+        p = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        return p.start_at.astimezone(ZoneInfo("America/Chicago")) if p.start_at else None, p.revision, p.version
+
+
+def test_the_organizers_time_is_saved_without_a_confirmation_or_rsvp_reset(seeded):
+    chat = "first-time-1"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        s.scalar(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.is_organizer.is_(False))
+                 ).response_status = "accepted"
+    _, revision, version = plan_of(chat)
+    out = tools.set_plan_time.func(time_of_day="8pm", date=FRIDAY.isoformat(), config=cfg(chat))
+    assert out["done"] is True and "needs_confirmation" not in out
+    start, rev2, ver2 = plan_of(chat)
+    assert (start.date(), start.strftime("%H:%M")) == (FRIDAY, "20:00") and rev2 == revision and ver2 == version + 1
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        statuses = {p.response_status for p in s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id))}
+    assert "accepted" in statuses                                   # nobody is asked again: nothing was agreed before
+
+
+def test_a_named_time_and_a_pacific_user(seeded):
+    chat = "first-time-2"
+    record_participants(chat, BESTE, None, [BESTE, ANU])
+    out = tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat, BESTE, "America/Los_Angeles"))
+    assert out["done"] is True
+    start, _, _ = plan_of(chat)
+    assert start.strftime("%H:%M") == "20:00"                     # the clock time is the venue's (Chicago), not LA's
+
+
+def test_a_plan_with_a_time_is_moved_only_by_reschedule(seeded):
+    chat = "first-time-3"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    tools.set_plan_time.func(time_of_day="19:00", date=FRIDAY.isoformat(), config=cfg(chat))
+    again = tools.set_plan_time.func(time_of_day="21:00", date=FRIDAY.isoformat(), config=cfg(chat))
+    assert again["done"] is False and "reschedule_plan" in again["message"]
+    assert plan_of(chat)[0].strftime("%H:%M") == "19:00"
+
+
+def test_someone_elses_time_is_a_suggestion_and_the_past_is_refused(seeded):
+    chat = "first-time-4"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    other = tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat, BESTE))
+    assert other["done"] is False and "suggest_change" in other["message"]
+    past = tools.set_plan_time.func(time_of_day="20:00", date=(date.today() - timedelta(days=2)).isoformat(), config=cfg(chat))
+    assert past["done"] is False and "past" in past["message"]
+    assert plan_of(chat)[0] is None

@@ -84,6 +84,23 @@ def reschedule(plan_id: str, user_id: str, start_at, end_at=None, expected_versi
     return out
 
 
+def set_first_time(plan_id: str, user_id: str, start_at) -> dict:
+    """Give a plan that has no time yet the one its organizer just stated ("dinner Friday at 8"). Nothing was
+    agreed to before, so there is no confirmation, no new revision and no RSVP reset; a plan that already has a
+    time is changed only by reschedule (with the organizer's yes)."""
+    with session_scope() as s:
+        plan = locked_plan(s, plan_id, user_id, statuses=OPEN)
+        if plan.start_at is not None:
+            raise PlanActionError("conflict", f"The plan already has a time ({when_text(plan.start_at, plan.timezone)}); "
+                                              "to change it, use reschedule_plan")
+        start = parse_when(start_at, plan.timezone)
+        if start <= datetime.now(timezone.utc):
+            raise PlanActionError("invalid", "That time is already past")
+        plan.start_at = start
+        plan.version += 1
+        return {"start_at": start.isoformat(), "when": when_text(start, plan.timezone), "version": plan.version}
+
+
 def hand_off(plan_id: str, user_id: str, new_organizer_id: str, expected_version: int | None = None) -> dict:
     """Give the plan to an accepted participant. They become the one organizer (and the only one who can book)."""
     uid, new = _uuid(user_id), _uuid(new_organizer_id)

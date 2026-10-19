@@ -13,6 +13,7 @@
 - suggest_change: record a requested change (another time, venue or something else) without declining.
 - set_plan_area: record the area someone chose ("downtown"). set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.
 - decide_suggestion: the organizer accepts or dismisses a suggested change.
+- set_plan_time: save the day and time the organizer gave for a plan that has none yet (nothing to confirm); a plan that already has a time is moved with reschedule_plan.
 - reschedule_plan / hand_off_plan / cancel_plan: organizer-only plan changes. Like booking, the first call only returns a summary; the organizer's own yes in their next message, then call again with the same details.
 - set_my_rsvp: record that the speaker is in ("accepted") or can't make it ("declined").
 - get_plan_status: where the group decision stands — RSVPs, votes, the leading option, open suggestions and `blockers`. Call it before you nudge people or tell the group how things stand, and report in aggregate ("3 of 5 are in, 1 hasn't voted"); never say who voted for what.

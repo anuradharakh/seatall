@@ -984,6 +984,30 @@ def _not_organizer(plan_id: str, user_id: str) -> dict | None:
 
 
 @tool
+def set_plan_time(time_of_day: str, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
+    """Save the day and time the ORGANIZER just gave for a plan that has NO time yet ("dinner Friday at 8").
+
+    `date` is YYYY-MM-DD on the user's calendar; `time_of_day` a clock time ("20:00", "8pm") or a named time
+    ("dinner", "lunch"), at the venue. Nothing needs confirming: nothing was agreed before. If the plan already has
+    a time, use reschedule_plan (the organizer's yes); if someone else gave the time, it's a suggestion
+    (suggest_change), the organizer decides.
+    """
+    user_id, chat_id = current_ids(config)
+    _, venue_tz = current_timezones(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return {**refused, "message": "Only the organizer sets the plan's time; record it as a suggestion (suggest_change)."}
+    try:
+        when = _when(date, time_of_day, venue_tz, plan_id)
+    except PlanActionError as exc:
+        return {"done": False, "message": exc.message}
+    return _guarded(lambda: plan_edits.set_first_time(plan_id, user_id, when))
+
+
+@tool
 def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to confirm again.
 
@@ -1116,6 +1140,7 @@ ALL_TOOLS = [
     set_plan_area,
     set_plan_budget,
     update_plan_details,
+    set_plan_time,
     switch_plan,
     reschedule_plan,
     hand_off_plan,
