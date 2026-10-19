@@ -108,7 +108,7 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 
 - Only `https` links; every field capped and stripped of markup; source text is never fed back to a model as instructions; an event from X alone is shown as unconfirmed.
 - Nothing personal leaves SeatAll: the brief has aggregates only.
-- Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per Grok call (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens), so two calls for two months is well under a dollar, paid only when someone runs the ingest; questions cost nothing. The first live ingest gives the real number.
+- Per-source rate limits and caches; a spend cap for Grok in config. **Measured: about $1.1 for one open X-search call** (27 searches, 96 posts, 260k input tokens, 2026-10-19), not the $0.10 to $0.40 first estimated; X posts are billed per post and Grok searched repeatedly. Two months is about $2 unless a curated account list and a cap on search rounds bring it down. Paid only when someone runs the ingest; questions cost nothing. See SPIKE.md 0.4c.
 - Nothing is deployed. The xAI and SeatGeek keys live in Secret Manager and are read from there (`app/secrets.py`); a `.env` or environment variable overrides them for offline work. A value is never logged or put in an error message.
 
 ## 10. Deployment on GCP (target; not built, needs approval)

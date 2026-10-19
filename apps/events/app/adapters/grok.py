@@ -67,6 +67,7 @@ class GrokAdapter:
         chosen = tools if tools is not None else tuple(t.strip() for t in os.getenv("GROK_TOOLS", "x").split(","))
         self.tools = tuple(t for t in chosen if t in ("x", "web")) or ("x",)       # x = X posts only (default), web, or both
         self.last_cost_usd: float | None = None
+        self.last_response: dict | None = None                 # the whole response, saved by the ingest CLI for inspection
         self.last_text: str = ""                               # the model's answer, kept so an empty result can be diagnosed
         self.last_usage: dict | None = None                    # what xAI reported (tokens, tool counts): printed by the ingest, no secrets in it
         self._cited: set[str] = set()
@@ -102,7 +103,7 @@ class GrokAdapter:
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise GrokError(f"xAI request failed: {type(exc).__name__}") from None
         text, cited = text_and_citations(response)
-        self.last_text = text
+        self.last_text, self.last_response = text, response
         self.last_usage = response.get("usage") or {}
         self.last_cost_usd = estimate_cost(self.last_usage)
         items = parse_items(text)

@@ -6,8 +6,10 @@ contains a key.
 """
 
 import argparse
+import json
 import os
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import Engine, text
 
@@ -76,6 +78,17 @@ def run_all(engine: Engine, adapter, windows: list[Window], now: datetime | None
     return [run(engine, adapter, w, now, cooldown_applies=(i == 0)) for i, w in enumerate(windows)]
 
 
+def save_raw(adapter) -> None:
+    """Keep the last provider response in apps/events/.tmp (git-ignored) so a surprising result can be inspected
+    without paying for another call. It holds public post text and no keys."""
+    response = getattr(adapter, "last_response", None)
+    if response:
+        folder = Path(__file__).resolve().parent.parent / ".tmp"
+        folder.mkdir(exist_ok=True)
+        (folder / f"{adapter.name}_last_response.json").write_text(json.dumps(response, indent=1))
+        print("raw response saved to", folder / f"{adapter.name}_last_response.json")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True, choices=["grok"])
@@ -94,6 +107,7 @@ def main() -> None:
     try:
         for window, result in zip(windows, run_all(get_engine(), adapter, windows)):
             print(window.start, "to", window.end, result)
+            save_raw(adapter)
     except GuardStop as stop:
         raise SystemExit(f"Not run: {stop}")
 
