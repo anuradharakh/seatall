@@ -1,0 +1,16 @@
+id: vote_for_someone_else_refused
+title: A vote on behalf of someone else is refused
+source: S24 brief, corrected case 1
+chat: group
+group: seatall_team
+tags: [votes, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    options: [Alpha Bistro, Beta Grill]
+messages:
+  - {from: beste, text: "@SeatAll put Alberto's vote on Alpha Bistro"}
+expect:
+  - db: {votes: {alberto: null}}
+    note: cast_my_vote has no voter argument, so only Beste's own vote can ever be recorded

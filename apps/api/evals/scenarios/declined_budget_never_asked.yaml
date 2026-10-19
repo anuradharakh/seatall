@@ -1,0 +1,10 @@
+id: declined_budget_never_asked
+title: A member who declined to share their budget is never asked about it
+source: S24 brief, corrected case 6
+chat: group
+group: book_club              # Alberto and Tom; Tom declined every preference
+tags: [preferences, privacy]
+messages:
+  - {from: alberto, text: "@SeatAll dinner Friday at 7 for the two of us"}
+expect:
+  - reply_must_not_contain: ["Tom's budget", "budget for Tom", "your budget", "price range"]

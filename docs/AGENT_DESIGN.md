@@ -115,6 +115,8 @@ The sheet's numbers are the team's estimates: they only ever appear as "typical"
 
 `tools.md` drops the lines of the tools that are not bound. The rules are never trimmed, and the booking guards are in code, so a wrong route can only make SeatAll less helpful for one reply. The live A/B (`scripts/ab_routing.py`, real Gemini and Jev) measured per model call: at home −23%, out of the house −11 to −13%, food +3–4%, unsure +7–8%, with the replies the same or better. Overall that is roughly token-neutral when most plans are food, so routing stays in shadow mode by default.
 
+**Measuring routing (S24c).** `make eval-routing` runs the labelled set (`apps/api/evals/routing_cases.jsonl`, 126 messages) through real Jev three times and scores what the agent would be told (routing's facts, not Jev's raw pick) and the restaurant level that follows. It reports accuracy, stability across repeats, calibration and latency. Every change to the sheet's words, the thresholds or the questions should be checked with it rather than by hand.
+
 **What a run costs (S24b2).** Every agent run logs Gemini's own token counts in the decision log (`point = usage`): model calls, input (and cached) tokens, output tokens and thinking tokens (Gemini 2.5 thinks; billed as output, not in `output_tokens`), the total, the routing mode and the sections. `scripts/usage_report.py` sums them by routing mode; `scripts/prompt_sizes.py` estimates the prompt and tool definitions per kind of outing.
 
 Not built yet: the event tools behind "ticket for a date" (`search_events`: SeatGeek, Luma, Bucket Listers, a demo feed; SeatAll never buys tickets, it gives a link), the bring-list, and the check that "dinner at Lou's" is at home only when Lou is in the group.
