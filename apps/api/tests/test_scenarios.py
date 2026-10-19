@@ -66,6 +66,9 @@ def test_a_good_scenario_passes():
     ({"setup": {"venues": [{"name": "A", "table": "full"}]}}, "Input should be 'open', 'no_tables' or 'too_small'"),
     ({"expect": [{"tools_called_one_of": ["scout_venues"]}]}, "list two or more"),
     ({"expect": [{"db": {"plan": {"option_names": ["Nowhere"]}}}]}, "is not in setup.venues"),
+    ({"setup": {}, "messages": [{"trigger": "scan"}]}, "a nudge-system run needs a plan"),
+    ({"expect": [{"nudges": {"rain_alert": 1}}]}, "unknown nudge kind 'rain_alert'"),
+    ({"setup": {"weather": {"risk": "snow"}}}, "Input should be 'none', 'rain', 'wind', 'cold' or 'heat'"),
 ])
 def test_the_validator_catches_mistakes(changes, expected):
     assert any(expected in e for e in errors(**changes)), errors(**changes)
@@ -83,5 +86,6 @@ def test_the_first_set_is_complete():
     assert {"potluck_at_home_no_restaurant_search", "bowling_still_finds_places", "birthday_at_home_checks_calendars",
             "private_chat_dietary_privacy"} <= ids
     assert {"scout_skips_the_full_top_venue", "scout_booking_service_down"} <= ids          # S24d
+    assert {"weather_rain_nudges_once"} <= ids                                                # S24e
     failing = {p.stem for p in eval_validate.SCENARIOS.glob("*.yaml") if eval_validate.validate_file(p)[0].known_failure}
     assert failing == {"private_chat_dietary_privacy"}          # the one bug that isn't fixed yet

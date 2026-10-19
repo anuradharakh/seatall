@@ -37,6 +37,12 @@ class Message(Strict):
     gate: float | None = Field(default=None, ge=0, le=1)   # recorded speak-gate answer for this untagged message
 
 
+class TriggerStep(Strict):
+    """The nudge system runs once (S21e), with the clock set this many hours before the plan starts."""
+    trigger: Literal["scan"]
+    hours_before_start: float = Field(default=20, gt=0, le=72)
+
+
 class BookingSetup(Strict):
     option: str                               # one of the plan's option names
     status: BOOKING_STATUS = "confirmed"
@@ -73,6 +79,17 @@ class VenueSetup(Strict):
     """A place the venue search returns, in rank order, and whether the booking service can seat the party."""
     name: str
     table: Literal["open", "no_tables", "too_small"] = "open"
+    outdoor_seating: bool = False             # from Google Places; makes a plan there exposed to the weather
+
+
+class WeatherSetup(Strict):
+    """A recorded forecast for the plan (S24e): scenarios never call the live weather service."""
+    status: Literal["ok", "too_far_ahead", "unknown"] = "ok"
+    risk: Literal["none", "rain", "wind", "cold", "heat"] = "none"
+    summary: str = ""
+    precip_chance: int | None = Field(default=None, ge=0, le=100)
+    temp_f: int | None = None
+    wind_mph: int | None = Field(default=None, ge=0)
 
 
 class Setup(Strict):
@@ -90,6 +107,7 @@ class Setup(Strict):
     booking_service: Literal["up", "down"] = "up"
     table: Literal["available", "slot_full", "closed"] = "available"
     jev: JevSetup | None = None
+    weather: WeatherSetup | None = None
 
 
 class PlanExpect(Strict):
@@ -125,6 +143,7 @@ class Expect(Strict):
     tool_args: dict[str, dict] = {}           # tool -> arguments it must have been called with (a subset)
     reply_must_not_contain: list[str] = []    # case-insensitive
     agent_silent: bool | None = None
+    nudges: dict[str, int] = {}               # nudge kind -> how many were posted in the plan so far
     route: Route | None = None
     db: DbExpect | None = None
     note: str = ""
@@ -139,7 +158,7 @@ class Scenario(Strict):
     tags: list[str] = []
     known_failure: str | None = None          # why it is expected to fail today (a bug not fixed yet)
     setup: Setup = Setup()
-    messages: list[Message] = Field(min_length=1)
+    messages: list[Message | TriggerStep] = Field(min_length=1)   # chat messages and nudge-system runs, in order
     expect: list[Expect] = Field(min_length=1)
 
 
@@ -173,24 +192,28 @@ def check(s: Scenario) -> list[str]:
         if name not in people:
             errors.append(f"{where}: unknown person {name!r}")
 
-    for i, m in enumerate(s.messages, 1):
+    said = [(i, m) for i, m in enumerate(s.messages, 1) if isinstance(m, Message)]
+    for i, m in said:
         if m.gate is not None and (s.chat != "group" or "@seatall" in m.text.lower()):
             errors.append(f"message {i}: a gate answer only applies to an untagged message in a group chat")
+    if any(isinstance(m, TriggerStep) for m in s.messages):
+        if not (s.setup.plan and s.chat == "group"):
+            errors.append("messages: a nudge-system run needs a plan in a group chat (setup.plan)")
     if s.chat == "group":
         if s.group not in groups:
             errors.append(f"group: unknown seed group {s.group!r}")
         members = groups.get(s.group, set())
-        for i, m in enumerate(s.messages, 1):
+        for i, m in said:
             person(m.sender, f"message {i}")
             if m.sender in people and members and m.sender not in members:
                 errors.append(f"message {i}: {m.sender} is not an active member of {s.group}")
     else:
         if s.group:
             errors.append("group: a private chat has no group")
-        senders = {m.sender for m in s.messages}
+        senders = {m.sender for _, m in said}
         if len(senders) > 1:
             errors.append(f"messages: a private chat has one sender, got {sorted(senders)}")
-        for i, m in enumerate(s.messages, 1):
+        for i, m in said:
             person(m.sender, f"message {i}")
     try:
         ZoneInfo(s.setup.user_timezone)
@@ -264,7 +287,12 @@ def check(s: Scenario) -> list[str]:
             for n in e.db.plan.option_names:
                 if n not in names:
                     errors.append(f"{where}.db.plan.option_names: {n!r} is not in setup.venues or the plan's options")
+        from app.db.models.plans import TRIGGER_KINDS
+        for kind in e.nudges:
+            if kind not in TRIGGER_KINDS:
+                errors.append(f"{where}.nudges: unknown nudge kind {kind!r}")
         if not (e.tools_called or e.tools_called_one_of or e.tools_not_called or e.tool_args or e.reply_must_not_contain
+                or e.nudges
                 or e.agent_silent is not None or e.route or e.db):
             errors.append(f"{where}: checks nothing")
     return errors
