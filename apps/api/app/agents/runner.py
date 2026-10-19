@@ -172,6 +172,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     # Shared by every tool call of this run. `started_at` and `user_message` are what the confirmation gate
     # checks: the person's own words in THIS run, and that a proposal came from an earlier one.
     run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message}
+    from app.agents import routing                     # S24b: shadow = label in the background only; on = guide the prompt
+    run["routing"] = routing.for_run(group_id, plan, user_id, message)
     config = {"configurable": {
         "thread_id": start_key,           # the agent's memory
         "chat_id": group_id,              # the chat the message belongs to (plans and chat messages are keyed by it)

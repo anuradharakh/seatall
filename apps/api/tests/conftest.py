@@ -16,6 +16,7 @@ def no_live_speak_gate(monkeypatch):
     from app.chat import gate
     monkeypatch.setenv("SEATALL_GATE", "off")
     monkeypatch.setattr(gate, "_backend", None)
+    monkeypatch.setenv("SEATALL_ROUTING", "off")         # S24b: no background Jev call in tests; routing tests opt in
 
 
 from app.data import directory
