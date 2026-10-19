@@ -98,11 +98,13 @@ migrate-down: booking-venv scout-venv ## Undo all migrations (alembic downgrade 
 	@cd $(BOOKING_DIR) && $(BPY) -m alembic downgrade base
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base
 
-migrate-redo: booking-venv ## Downgrade to base and upgrade again (reversibility check) — local only
+migrate-redo: booking-venv scout-venv ## Downgrade to base and upgrade again (reversibility check) — local only
+	@cd $(SCOUT_DIR) && $(EPY) -m alembic downgrade base
 	@cd $(BOOKING_DIR) && $(BPY) -m alembic downgrade base
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base && $(VPY) -m alembic upgrade head
 	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head
+	@cd $(SCOUT_DIR) && $(EPY) -m scripts.setup_database && $(EPY) -m alembic upgrade head
 
 seed: ## Load all 12 people and the 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test) into the local database (idempotent)
 	@cd $(API_DIR) && $(VPY) -m scripts.seed $(ARGS)

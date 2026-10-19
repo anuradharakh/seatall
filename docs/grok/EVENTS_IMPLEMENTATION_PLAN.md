@@ -96,7 +96,7 @@ Rules for every step: tests pass first; `git status` and a diff summary are show
 | Step | Status |
 |---|---|
 | 1 Skeleton | done (local commit) |
-| 2 Migration | not started |
+| 2 Migration | done (local commit) |
 | 3 Model, merge, upsert | not started |
 | 4 Grok adapter | not started |
 | 5 Retrieval | not started |
