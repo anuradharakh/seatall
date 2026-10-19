@@ -90,7 +90,7 @@ Rules for every step: tests pass first; `git status` and a diff summary are show
 
 ## 5. Stop points (where I will stop and ask)
 
-- Step 4 live run needs `apps/events/.env` (run `apps/events/scripts/pull_secrets.sh`) and credit on the xAI account.
+- Step 4 live run needs your Google login for Application Default Credentials (`gcloud auth application-default login`, project set, Secret Accessor on `XAI_API_KEY`); the service reads the key from Secret Manager, no `.env` needed. Also credit on the xAI account.
 - Step 6 needs the SeatGeek terms read (storing data) before any live call.
 - Step 7 needs Choose Chicago's permission, or an explicit local-demo-only decision.
 - Anything touching GCP (Secret Manager access for teammates, Cloud Run, Cloud SQL) needs separate approval.
@@ -102,7 +102,7 @@ Rules for every step: tests pass first; `git status` and a diff summary are show
 | 1 Skeleton | done (local commit) |
 | 2 Migration | done (local commit) |
 | 3 Model, merge, upsert | done (local commit) |
-| 4 Grok adapter | built and tested on fake responses (local commit); **live run waiting for `apps/events/.env`** |
+| 4 Grok adapter | built and tested on fake responses (local commit); **live run waiting for your Google login (ADC)** |
 | 5 Retrieval | done (local commit; 10 golden queries, recall@6 = 100%) |
 | 6 SeatGeek | not started |
 | 7 Choose Chicago | not started |

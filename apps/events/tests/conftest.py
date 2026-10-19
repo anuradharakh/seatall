@@ -29,6 +29,12 @@ def alembic_config() -> Config:
     return cfg
 
 
+@pytest.fixture(autouse=True)
+def never_call_google(monkeypatch):
+    """Tests read secrets from the environment only; a test that needs Secret Manager passes a fake client."""
+    monkeypatch.setenv("EVENTS_SECRETS", "env")
+
+
 @pytest.fixture(scope="session")
 def events_db():
     """Engine for the events role with the schema migrated to head."""

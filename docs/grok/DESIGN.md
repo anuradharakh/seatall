@@ -108,7 +108,7 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 - Only `https` links; every field capped and stripped of markup; source text is never fed back to a model as instructions; an event from X alone is shown as unconfirmed.
 - Nothing personal leaves SeatAll: the brief has aggregates only.
 - Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per Grok call (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens), so two calls for two months is well under a dollar, paid only when someone runs the ingest; questions cost nothing. The first live ingest gives the real number.
-- Nothing is deployed; the xAI key and SeatGeek key live in `apps/events/.env` (git-ignored).
+- Nothing is deployed. The xAI and SeatGeek keys live in Secret Manager and are read from there (`app/secrets.py`); a `.env` or environment variable overrides them for offline work. A value is never logged or put in an error message.
 
 ## 10. Deployment on GCP (target; not built, needs approval)
 
@@ -143,7 +143,7 @@ flowchart LR
 | Ingest | Cloud Run Job `events-ingest` (the same code as `make ingest`), run by hand (once or twice a month is enough: this month and next); a Cloud Scheduler trigger can be added later |
 | Database | The same Cloud SQL instance and database, a new schema `events` with its own role (like `booking_app`) and its own Alembic migrations; pgvector enabled (the design needs it) |
 | Embeddings | Vertex AI `text-embedding-005` through the service account, no key |
-| Keys | SeatGeek and xAI keys in Secret Manager, mounted as environment variables; never in code or git. If Gemini's Google Search grounding replaces Grok, there is no external key |
+| Keys | SeatGeek and xAI keys in Secret Manager (one secret per variable, same name). The service reads them itself (`app/secrets.py`): the environment first, then Secret Manager with the service account on Cloud Run or your own Google login locally; never in code or git. If Gemini's Google Search grounding replaces Grok, there is no external key |
 | SeatAll side | `events_client` takes the events agent's URL and uses an ID token instead of a key. Local development stays on Docker with `make events` and `make ingest`, same migrations |
 
 Approvals needed (all fall under the existing S3 / S11 / S13 steps, none done): Cloud SQL with pgvector, two Cloud Run resources, Secret Manager entries, a service account and IAM bindings so only the API can call the events agent, and the one-off `events` migration. Cost: the events agent and the job scale to zero; the shared Cloud SQL instance is the main cost and is needed by the app anyway; Grok adds per-ask cost, the Choose Chicago and SeatGeek feeds are free to call.

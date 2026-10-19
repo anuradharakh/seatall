@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Write apps/events/.env from Google Secret Manager without printing any value.
+# OPTIONAL: the service reads Secret Manager by itself (app/secrets.py). This writes a local apps/events/.env copy
+# from Google Secret Manager without printing any value, for offline work.
 # Needs: `gcloud auth login` and a project (gcloud config set project YOUR_PROJECT_ID), and access to the secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -2,7 +2,7 @@
 
 Grok's text is untrusted. An event is kept only if it has an https link that Grok also cited; a link that is
 itself an X post is kept as `unconfirmed`, any other cited page (organizer, venue, ticket page) as `official`.
-The key is read from the environment, sent only in the Authorization header and never logged or stored.
+The key comes from app.secrets (environment, else Secret Manager), is sent only in the Authorization header and is never logged or stored.
 """
 
 import hashlib
@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from app.adapters.base import Window
 from app.events import Event, map_category
+from app.secrets import SecretUnavailable, get_secret
 
 BASE = "https://api.x.ai/v1"
 CHICAGO = ZoneInfo("America/Chicago")
@@ -50,7 +51,7 @@ class GrokAdapter:
 
     def __init__(self, api_key: str | None = None, model: str | None = None, handles: list[str] | None = None,
                  limit: int = 25, timeout: int = 240, post=_post):
-        self._key = api_key if api_key is not None else os.getenv("XAI_API_KEY", "")
+        self._key = api_key                                    # None: read XAI_API_KEY from the environment or Secret Manager when needed
         self.model = model or os.getenv("XAI_MODEL", "grok-4.7")
         raw_handles = handles if handles is not None else [h for h in os.getenv("GROK_HANDLES", "").split(",")]
         self.handles = [h.strip().lstrip("@") for h in raw_handles if h.strip()][:MAX_HANDLES]
@@ -66,9 +67,15 @@ class GrokAdapter:
         return {"model": self.model, "input": prompt, "tools": [{"type": "web_search"}, x_search]}
 
     def fetch(self, window: Window) -> list[dict]:
-        if not self._key:
+        key = self._key
+        if key is None:
+            try:
+                key = get_secret("XAI_API_KEY")
+            except SecretUnavailable as exc:
+                raise GrokError(str(exc)) from None
+        if not key:
             raise GrokError("XAI_API_KEY is not set")
-        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         try:
             response = self._post(f"{BASE}/responses", self.build_request(window), headers, self.timeout)
         except urllib.error.HTTPError as exc:
