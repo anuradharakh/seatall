@@ -23,5 +23,20 @@ A synchronous LangChain `@tool` that runs the async client with `asyncio.run(...
 ## 0.4 Does Grok return cited events? **Not yet tested**
 Needs an `XAI_API_KEY` (paid, per account). To run once the key is in `apps/api/.env`: call the xAI Responses API with `web_search` and `x_search` for "events in Chicago this Saturday" and record the working model name, latency (target under 40 s), cost per call, whether citations come back, and how reliably it returns JSON. If it fails, fall back to a direct Grok call without the A2A wrapper.
 
+## 0.4b Manual source checks (2026-10-19, no API key)
+Done by hand in the Grok app and with read-only requests, to learn what each source can give. Links and counts were not independently verified except where noted.
+
+**X (via the Grok app), November 2026, music / conferences / other music, X posts only:** 22 events (14 live music, 6 conferences, 2 other music), 0 free. Grok said it could not reach 25 to 40 and did not pad. 11 rows came from an organizer, venue or ticket/registration link (e.g. venue accounts for Aragon Ballroom and House of Blues); 11 came from fan or resale posts (4 "confirmed" only because two fans posted). Almost no row had a time, neighbourhood or price. All 6 conferences were professional (medical, school boards, rail policy, food manufacturing): poor fit for a friends' outing. Smaller venues were mostly missing.
+
+**X, free events in November, city / park / library / tourism accounts:** 3 events (a South Side health fair, a school's free toddler session, Christkindlmarket). The official city, park, library and tourism accounts had no dated free November event: they post close to the date, not a month ahead. Conclusion: X is good for ticketed music announcements, poor for free events a month out; free events need web sources (official calendars).
+
+**Choose Chicago:** the festival guide page lists ~25 October and November 2026 events with official links. The site also exposes a public JSON events API (`/wp-json/tribe/events/v1/events`, 1,784 entries for 26 Oct to 30 Nov counting each recurring day separately, 10 of the first 50 marked Free) and an iCal feed. Fields include start/end, venue, cost text, categories, URL. robots.txt does not block those paths (it asks a 20 s delay of named crawlers). **Terms of use:** content copying and publication "strictly prohibited", site use "only for personal reasons"; feeds and scraping are not named. Not legally clear: ask permission before relying on it.
+
+**SeatGeek:** a ticket marketplace with a free developer API (key via `client_id`) for events, performers and venues. Terms and Chicago coverage not yet read or tested. Ticketmaster's Discovery API is the alternative (unchecked).
+
+**Do312 (`/free` and `/events/...`):** HTTP 403 to automated fetches (tried twice). Not used; to be treated as a manual benchmark, or ask the site for permission.
+
+**Grok Bot and the Grok API:** Grok Bot (grok.com / @bot on X) has no documented inbound API or webhook, so SeatAll cannot call it; third-party "webhook via Composio/Slack" claims are unverified and make a person's own Bot act in their own apps. The Grok API (key type "Grok Inference" on the xAI dashboard, `api.x.ai`) needs a payment method and prepaid credit; the free grok.com subscription does not include it. Prices seen: grok-4.7 $2 in / $6 out per million tokens; web search $5 per 1,000 calls; X search $5 per 1,000 posts fetched and $10 per 1,000 profiles (from 2026-09-21). `x_search` accepts `allowed_x_handles` (max 20), `from_date`/`to_date` (whole days), optional image and video understanding.
+
 ## Verdict
-Steps 0.1–0.3 pass, so building the Scout as an A2A service is feasible. The only open question is Grok itself (0.4). Until we have the key, steps 1 and 2 can be built and tested with a faked Grok response.
+Steps 0.1–0.3 pass, so building the Scout as an A2A service is feasible. The only open question is Grok itself (0.4). Until we have the key, the Scout can be built and tested with a faked Grok response. The manual checks (0.4b) changed the design: see [`DESIGN.md`](./DESIGN.md).

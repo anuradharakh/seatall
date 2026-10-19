@@ -1,6 +1,6 @@
 # SeatAll — Events Scout: two agents talking over A2A (Grok-powered)
 
-**Status:** Plan, awaiting a spike. Branch `grok-agent-integration` (cut from `master`; nothing lands on `master` until the team reviews a PR).
+**Status:** Plan, spike steps 0.1 to 0.3 passed. **The build in section 5 is superseded by [`DESIGN.md`](./DESIGN.md)** (multi-source ingest into Postgres, retrieval by the Scout, live Grok as a fallback); sections 1 to 4 and 6 to 9 still hold. Branch `grok-agent-integration` (cut from `master`; nothing lands on `master` until the team reviews a PR).
 **Related:** [`STEPS.md`](./STEPS.md) (the checklist) · [`ARCHITECTURE.md`](../ARCHITECTURE.md) · [`AGENT_DESIGN.md`](../AGENT_DESIGN.md) · [`ROLLOUT_PLAN.md`](../ROLLOUT_PLAN.md) (step S17b).
 
 ## 1. Goal
@@ -41,7 +41,7 @@ Not open-ended research. The first day on the branch answers the few things that
 
 If 1 or 2 fails, fall back to option A (same Scout code without the A2A wrapper) and tell the team.
 
-## 5. Build (after the spike): five commits
+## 5. Build (superseded: see DESIGN.md and STEPS.md; kept for the original reasoning)
 
 - **E1. Scout service `apps/scout`.** New service (own venv, port 8100, Makefile target, like `apps/fake_booking`). An A2A server with an Agent Card ("SeatAll Events Scout", skill: find events). Its executor calls `scout_service.ask()` (xAI Responses API with `web_search` + `x_search`, strict JSON). Safety: keep only events with an `https` URL that also appears in the API's citations; cap sizes; treat all text as untrusted. If the brief lacks a date or area, it replies **`input-required`** with a question. Service key like the booking service. Tests use a faked xAI response and the SDK's in-process client.
 - **E2. A2A client tool in the backend.** `search_events` in `apps/api/app/agents/tools.py` (added to `ALL_TOOLS`) and `app/services/scout_client.py` (fetch card, send message, answer an `input-required` from the plan's facts, one follow-up, hard timeouts, cooldown). The brief carries aggregates only (date window, area, interests, budget tier, party size, dietary set): never names or one person's profile. If the key or the service is missing, it returns `unavailable` and the agent carries on with restaurants.

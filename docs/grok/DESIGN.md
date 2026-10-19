@@ -1,0 +1,114 @@
+# Events Scout: the design (multi-source events, stored and retrieved by an agent)
+
+**Status:** design agreed in chat 2026-10-19, nothing built. Supersedes the "live Grok call only" build in [`PLAN.md`](./PLAN.md) section 5. Steps: [`STEPS.md`](./STEPS.md). Evidence behind it: [`SPIKE.md`](./SPIKE.md). One-page view: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+
+## 1. Goal and the shape of the answer
+
+Friends ask SeatAll "what's on this Saturday, something free near the Loop?". The ReAct agent (Gemini) sends the question to a second agent, the **Scout**, over A2A. The Scout does **retrieval over a stored events table** that several sources fill. The group sees the exchange as a card, and the events become votable options with a **Get tickets** link (no in-app booking).
+
+Why store instead of searching live every time (changed from the first plan): we now have four sources of different quality and legal footing; live Grok calls are slow (20 to 40 s) and cost money per ask; structured retrieval is exact for date, place and "free"; and one table lets us merge, dedupe and rank across sources. Live Grok stays as a **fallback** for gaps.
+
+## 2. Sources
+
+| Source | Gives | Access | Status |
+|---|---|---|---|
+| Choose Chicago (tourism body) | Festivals, museums, tours, library and cultural-centre events, some marked Free | Public JSON feed (`/wp-json/tribe/events/v1/events`) and iCal (`/events/?ical=1`), no key | Works. **Terms of use forbid copying or publishing site content and allow personal use only; they do not name feeds.** Ask for permission before relying on it |
+| SeatGeek | Ticketed concerts, sports, theatre with time, price, link | Free API key (`client_id`) | **Not tried.** Read the API terms first; check Chicago coverage with a test call. Ticketmaster's Discovery API is the alternative (also unchecked) |
+| Grok API (xAI) | Announcements on X, pop-ups, local shows; fills gaps | `x_search` + `web_search` on `api.x.ai`, prepaid credit | Needs a funded key (Step 0.4). Manual tests below |
+| Do312 | Free-event listings | none | **Excluded from code**: returns 403 to automated requests and its terms are unknown. Used by hand as a benchmark only |
+
+Grok Bot (the consumer product) has no inbound API; nothing in SeatAll depends on it. Grok API usage is paid from prepaid credit; the free grok.com subscription does not cover it.
+
+## 3. Architecture
+
+```mermaid
+flowchart LR
+    subgraph Sources
+      CC[Choose Chicago feed]
+      SG[SeatGeek API]
+      GK[Grok: x_search + web_search]
+    end
+    subgraph Scout["Scout service :8100 (own schema 'events')"]
+      ING[ingest job] --> NORM[normalize + dedupe]
+      NORM --> EV[(events + sources + embeddings)]
+      RET[retrieval module] --> EV
+      AG[A2A agent] --> RET
+    end
+    CC & SG & GK --> ING
+    API["SeatAll ReAct agent"] -- "restaurants" --> PL[search_restaurants]
+    API -- "things to do: search_events (A2A)" --> AG
+    AG -. "too few matches: live search, save" .-> GK
+```
+
+- **Own service, own schema, own role** (like the booking service). SeatAll talks to it only over A2A (HTTP). Code in `apps/scout/`: `adapters/`, `ingest.py`, `retrieval.py`, `executor.py`, `main.py`, its own Alembic migrations.
+- **Retrieval is a plain Python module** with a clean interface; the Scout wraps it. If A2A is ever dropped, the same module can be called in-process.
+- **Generation stays in the ReAct agent.** The Scout returns data, not prose. The agent may only mention events it was given; the cards are built from tool data, not model text.
+
+### Why Postgres + pgvector, not Pinecone
+Events are mostly structured (date, place, free, category), so SQL answers the hard part exactly; embeddings only rank the fuzzy part ("chill", "family-friendly"). A few thousand rows is trivial for pgvector, which we already run for memory (Vertex `text-embedding-005`, 768 dimensions, `app/memory/store.py`). Pinecone would add a second copy of the data to keep in sync, another vendor, key and cloud approval, and weaker filtering. Revisit only at millions of documents.
+
+### Why a separate module, not inside the ReAct agent
+The ReAct agent already carries many tools and is capped at 8 tool calls per turn; embedding, filtering and ranking code inside it makes every turn heavier. Ingest, schema, embeddings and ranking change on their own schedule and should not force a chat-agent redeploy. A separate module is testable with golden queries and no LLM, and it is the visible agent-to-agent moment. Cost: one extra hop (tens of milliseconds for a database lookup).
+
+## 4. Data model (schema `events`, three tables)
+
+| Table | Holds |
+|---|---|
+| `events` | One row per real-world event: `title`, `category`, `start_at`, `end_at`, `all_day`, `venue_name`, `address`, `neighborhood`, `lat`, `lng`, `price_text`, `is_free` (null = unknown), `url`, `image_url`, `summary` (max 280 chars), `confidence`, `status` (`active` / `cancelled` / `past`), `series_key`, `dedupe_key` (unique), `first_seen`, `last_seen`, `embedding vector(768)`, `search_text tsvector` |
+| `event_sources` | Which source saw it: `source`, `source_id`, `source_url`, `raw` (JSON), `fetched_at`. Unique on (`source`, `source_id`) |
+| `ingest_runs` | One row per ingest: source, counts, error, times |
+
+- **Categories:** `food_drink`, `music`, `comedy_theatre`, `festival_celebration`, `arts_culture`, `family`, `sports`, `other`. First focus: food and drink, music/comedy/theatre, celebrations and festivals. Conferences are out of the first version (professional, weekday, listed elsewhere).
+- **Confidence:** `official` (organizer, venue or ticketing source, or an event link), `corroborated` (two or more sources agree), `unconfirmed` (one X post, no link). Default queries show only the first two.
+- **Indexes:** `start_at`, `category`, a bounding box on `lat`/`lng`, GIN on `search_text`, HNSW on `embedding`.
+
+## 5. Ingest
+
+- Each adapter has `fetch(window)` returning raw items and `normalize(item)` returning our event; anything that does not fit is dropped, so a source cannot add fields.
+- `make ingest SOURCE=choose_chicago|seatgeek|grok`, run by hand for the demo (no scheduler yet). Window: the next 60 days (open question).
+- **Choose Chicago:** at most once an hour, a polite delay (its robots.txt asks 20 s for crawlers), cache, keep Free from the cost field, collapse recurring daily exhibits into one series, decode HTML entities.
+- **SeatGeek:** Chicago, our window, time and price from the API, link out.
+- **Grok:** `x_search` limited to a curated list of up to 20 Chicago accounts (`allowed_x_handles`) plus `web_search` for the organizer or ticket page; whole-day `from_date`/`to_date`; strict JSON out. Keep an event only with an `https` URL that Grok also cited. Open each ticket link to fill time, price and neighbourhood.
+- **Merge:** `dedupe_key` is normalized title + venue + local date. A match updates the existing row. Field priority: SeatGeek/official for time and price, Choose Chicago for free, Grok for description. Past events drop out; rows not seen for 48 hours are flagged.
+
+## 6. Retrieval (hybrid)
+
+1. **Hard filters (SQL):** active, date window, distance (bounding box then exact), free-only, category, minimum confidence.
+2. **Candidates:** top ~50.
+3. **Semantic re-rank:** cosine similarity between the interest text and each event's embedding (built at ingest from title, summary, venue and category, rebuilt when the content changes). Full-text search (`tsvector`) is the fallback for names and when no embedding exists.
+4. **Score:** relevance + how soon + distance + confidence + free.
+5. **Diversity pick:** top 6 that are not near-identical (one exhibit on six days counts once). Return structured events with ids, links and sources.
+
+## 7. The Scout as an A2A agent
+
+- **Agent Card:** "SeatAll Events Scout", skill: find events. Service key like the booking service.
+- **Brief in (aggregates only):** date window, area or lat/lng + radius, categories, free-only, budget tier, party size, a few interest keywords. No names.
+- **States:** `working` → `input-required` when the date or area is missing ("Which day, and near where?") → `completed` with events and a one-line summary. One follow-up question at most.
+- **Fallback:** if fewer than N rows match and live search is enabled, call Grok, save what it found, query again. A cooldown and a spend cap apply.
+- **No LLM on the table path:** the lookup is deterministic and cheap; Grok is used only to ingest and to fill gaps.
+
+## 8. Inside SeatAll
+
+- **Tool:** `search_events` in `app/agents/tools.py`, backed by `app/services/scout_client.py` (A2A client; 40 s timeout, cooldown, `unavailable` if the service or key is missing, so the agent carries on with restaurants).
+- **Routing (prompt rules):** restaurant questions → `search_restaurants`; "things to do" → `search_events`; both → events first, then restaurants near the event (needs a location option on the restaurant search; later step).
+- **Options:** events are saved as plan options (migration `0006`: `plan_options.source` allows `scout`, `messages.card_type` allows `agent_exchange`) so people can vote. Snapshot `{kind: "event", start_at, venue, url, price_text, sources}`. `booking_flow` refuses to book an event.
+- **Chat:** an immediate system line "SeatAll is asking its events scout…", an **exchange card** (both agents' messages, Agent Card name, task states, source chips), then **event cards** with Vote and **Get tickets**.
+
+## 9. Safety, privacy, cost
+
+- Only `https` links; every field capped and stripped of markup; source text is never fed back to a model as instructions; an event from X alone is shown as unconfirmed.
+- Nothing personal leaves SeatAll: the brief has aggregates only.
+- Per-source rate limits and caches; a spend cap for Grok in config. Estimate $0.10 to $0.40 per live Grok ask (X search $5 per 1,000 posts, web search $5 per 1,000 calls, plus tokens); ingest runs are small and by hand. Step 0.4 gives the real number.
+- Nothing is deployed; the xAI key and SeatGeek key live in `apps/scout/.env` (git-ignored).
+
+## 10. How we know it works
+
+- **Golden queries:** about 20 questions with the events we expect ("free on Saturday near the Loop", "live jazz this weekend"); measure how often the right events land in the top 6.
+- **Tests:** adapters against recorded responses (no network); dedupe and merge unit tests; retrieval on `seatall_test` with no LLM; A2A through the SDK's in-process client including the clarifying question.
+- **Freshness:** past events are never returned; stale rows are flagged.
+
+## 11. Decisions and open questions
+
+Decided: store and retrieve (Postgres + pgvector) with live Grok as fallback; retrieval as a separate module wrapped by the Scout service; Do312 stays out of the code; focus categories and a curated X handle list (up to 20).
+
+Open (Anu): lookahead window (60 days proposed); Chicago city only or suburbs; ask a clarifying question every time the date or area is missing, or assume "this weekend, Loop"; permission to contact Choose Chicago; the first 20 X handles; funding the xAI key; SeatGeek vs Ticketmaster after reading both terms.
