@@ -1,6 +1,7 @@
-"""S24b2 step 3: with live routing confident the plan is not about food (at home, a show, bowling), the model is
-bound without the 4 restaurant tools and its prompt doesn't describe them; otherwise nothing changes (scripted
-model and a fake Jev; no LLM, no network).
+"""S24b2 step 3: live routing's restaurant level decides the tools. At someone's home the model is bound without the
+4 restaurant tools; for an outing out of the house that is not food (a show, bowling) only the table check and
+booking go, so it can still find places; otherwise nothing changes. The prompt never describes a tool that isn't
+bound (scripted model and a fake Jev; no LLM, no network).
 
 Run with local Postgres up:  make test-db
 """
@@ -56,7 +57,16 @@ def test_a_potluck_at_home_gets_no_restaurant_tools_and_no_restaurant_flow(env, 
     text = _prompt_text(model)
     assert not any(name in text for name in RESTAURANT_TOOLS)                       # nothing describes them
     assert "# Hangouts" in text and "Where: at someone's home" in text
-    assert (usage["tools"], usage["restaurants"], usage["routing_mode"]) == (len(ALL_TOOLS) - 4, False, "on")
+    assert (usage["tools"], usage["restaurants"], usage["routing_mode"]) == (len(ALL_TOOLS) - 4, "none", "on")
+
+
+def test_bowling_can_still_find_places_but_not_book_a_table(env, jev, monkeypatch):
+    model, usage = run(env, "chat_tools_3", "bowling saturday?", "on", monkeypatch)
+    assert {"search_restaurants", "rank_venues"} <= set(model.bound[-1])
+    assert not {"check_table_availability", "book_reservation"} & set(model.bound[-1])
+    text = _prompt_text(model)
+    assert "3. search_restaurants" in text and "check_table_availability BEFORE booking" not in text
+    assert (usage["tools"], usage["restaurants"]) == (len(ALL_TOOLS) - 2, "search")
 
 
 def test_brunch_keeps_every_tool(env, jev, monkeypatch):

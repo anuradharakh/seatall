@@ -198,51 +198,64 @@ def test_the_prompt_is_unchanged_without_routing_and_gains_the_sections_with_it(
     assert live.index("# The outing") < live.index("# This plan") and "\n- Occasion: Birthday." in live
 
 
-# ── S24b2: the restaurant flow is left out only for a confident non-food plan ──────────────────────────────────
+# ── S24b2: the restaurant flow and tools, by routing's restaurant level ─────────────────────────────────────────
 
 FLOW = "call check_table_availability BEFORE booking"
+SEARCH_STEP = "3. search_restaurants"
 
 
-def test_the_restaurant_flow_has_its_own_file_and_is_in_todays_prompt():
+def test_the_restaurant_flow_has_its_own_files_and_is_in_todays_prompt():
     today = prompt.build_system_prompt("America/Chicago", "America/Chicago")
-    assert FLOW in today and '"Why this pick? (Bar La Rue)"' in today
-    without = prompt.static_prompt(restaurants=False)
-    assert FLOW not in without and '"Cheaper option (budget is now $$)"' not in without
-    assert "call resolve_participants before anything else" in without     # the shared steps stay
-    assert prompt._part("rules.md") in without                              # the rules are never trimmed
-    assert len(without.split()) < len(prompt.static_prompt().split()) - 650      # ~690 words fewer
+    assert FLOW in today and SEARCH_STEP in today and '"Why this pick? (Bar La Rue)"' in today
+    search = prompt.static_prompt(restaurants="search")
+    assert SEARCH_STEP in search and '"Why this pick? (Bar La Rue)"' in search and FLOW not in search
+    assert "- search_restaurants:" in search and "- book_reservation:" not in search
+    none = prompt.static_prompt(restaurants="none")
+    assert SEARCH_STEP not in none and FLOW not in none and "- search_restaurants:" not in none
+    for trimmed in (search, none):
+        assert "call resolve_participants before anything else" in trimmed      # the shared steps stay
+        assert prompt._part("rules.md") in trimmed                              # the rules are never trimmed
+    full = len(prompt.static_prompt().split())
+    assert full - 650 > len(none.split()) and full - 400 > len(search.split()) > len(none.split())
 
 
-@pytest.mark.parametrize("decision, previous, where, keep", [
-    (d("restaurant_meal", 0.9), None, None, True),                     # food: keep
-    (d("bar_crawl", 0.9), None, None, True),                           # still Food & Drinks: searches bars
-    (d("bar", 0.9, where="home"), None, None, False),                  # drinks at someone's home
-    (d("games_board_card_video", 0.9, where="home"), None, None, False),
-    (d("show_theater_comedy_drag_opera", 0.9), None, None, False),
-    (d("activity_venue", 0.9), None, None, False),                     # bowling
-    (d("trip_day_trip_weekend_away_camping", 0.9), None, None, False),
-    (d("not_planning", 0.9), "activity_venue", None, False),           # kept: still bowling
-    (d("mixed", 0.9), None, None, True),                               # dinner then a show: keep
-    (d("unclear", 0.9), None, None, True),
-    (d("not_planning", 0.9), None, None, True),                        # chatter, no type yet
-    (d("activity_venue", 0.9), "restaurant_meal", None, True),         # changed: the plan is in flux
-    (RouteDecision("unknown", None), "activity_venue", None, True),    # Jev down
+@pytest.mark.parametrize("decision, previous, where, level", [
+    (d("restaurant_meal", 0.9), None, None, "full"),                     # food
+    (d("bar_crawl", 0.9), None, None, "full"),                           # still Food & Drinks
+    (d("bar", 0.9, where="home"), None, None, "none"),                   # drinks at someone's home
+    (d("games_board_card_video", 0.9, where="home"), None, None, "none"),
+    (d("show_theater_comedy_drag_opera", 0.9), None, None, "search"),    # can still find the comedy club
+    (d("activity_venue", 0.9), None, None, "search"),                    # can still find bowling alleys
+    (d("trip_day_trip_weekend_away_camping", 0.9), None, None, "search"),
+    (d("not_planning", 0.9), "activity_venue", None, "search"),          # kept: still bowling
+    (d("mixed", 0.9), None, None, "full"),                               # dinner then a show
+    (d("unclear", 0.9, where="home"), None, None, "full"),               # what they'll do isn't said yet
+    (d("not_planning", 0.9), None, None, "full"),                        # chatter, no type yet
+    (d("activity_venue", 0.9), "restaurant_meal", None, "full"),         # changed: the plan is in flux
+    (RouteDecision("unknown", None), "activity_venue", None, "full"),    # Jev down
 ])
-def test_only_a_confident_non_food_plan_drops_the_restaurant_flow(decision, previous, where, keep):
-    assert routing.needs_restaurants(f(decision, previous, where=where), has_venues=False) is keep
+def test_the_restaurant_level_follows_how_sure_routing_is(decision, previous, where, level):
+    assert routing.restaurant_level(f(decision, previous, where=where), has_venues=False) == level
 
 
-def test_a_plan_with_venue_options_or_a_booking_always_keeps_it():
-    assert routing.needs_restaurants(f(d("games_board_card_video", 0.9, where="home")), has_venues=True) is True
+def test_a_plan_with_venue_options_or_a_booking_always_gets_everything():
+    assert routing.restaurant_level(f(d("games_board_card_video", 0.9, where="home")), has_venues=True) == "full"
 
 
-def test_the_restaurant_tools_are_left_out_only_when_routing_says_so():
-    from app.agents.tools import ALL_TOOLS, RESTAURANT_TOOLS, tools_for
-    assert tools_for(None) == ALL_TOOLS and tools_for({"restaurants": True}) == ALL_TOOLS
-    fewer = [t.name for t in tools_for({"restaurants": False})]
-    assert len(fewer) == len(ALL_TOOLS) - 4 and not set(RESTAURANT_TOOLS) & set(fewer)
-    assert {"resolve_participants", "check_availability", "cancel_booking", "cast_my_vote"} <= set(fewer)
-    trimmed = prompt.static_prompt(restaurants=False)
-    assert not any(f"- {n}:" in trimmed for n in RESTAURANT_TOOLS)
+def test_the_unclear_line_keeps_the_usual_order():
+    # A/B: "Minhae's birthday at my place" (activity unclear) made the agent ask instead of checking calendars
+    line = routing.plan_line(f(d("unclear", 0.9, occ="birthday")))
+    assert "Carry on as usual (who's coming, the time)" in line and "ask once" in line
+
+
+def test_the_tools_follow_the_restaurant_level():
+    from app.agents.tools import ALL_TOOLS, RESTAURANT_TOOLS, TABLE_TOOLS, tools_for
+    assert tools_for(None) == ALL_TOOLS and tools_for({"restaurants": "full"}) == ALL_TOOLS
+    search = [t.name for t in tools_for({"restaurants": "search"})]
+    assert "search_restaurants" in search and "rank_venues" in search and not set(TABLE_TOOLS) & set(search)
+    none = [t.name for t in tools_for({"restaurants": "none"})]
+    assert len(none) == len(ALL_TOOLS) - 4 and not set(RESTAURANT_TOOLS) & set(none)
+    assert {"resolve_participants", "check_availability", "cancel_booking", "cast_my_vote"} <= set(none)
+    trimmed = prompt.static_prompt(restaurants="none")
     kept = [line for line in prompt._part("tools.md").splitlines() if not any(line.startswith(f"- {n}:") for n in RESTAURANT_TOOLS)]
     assert all(line in trimmed for line in kept)                       # every other tool line, word for word

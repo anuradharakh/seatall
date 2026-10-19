@@ -966,14 +966,21 @@ ALL_TOOLS = [
     cancel_plan,
 ]
 
-# The restaurant tools (S24b2): bound only while the agent may need the restaurant flow. Routing ("on" mode)
-# leaves them out when it is confident the plan is at someone's home or outside Food & Drinks and the plan has no
-# venue options or booking; see app/agents/routing.needs_restaurants. Everything else is always bound.
-RESTAURANT_TOOLS = ("search_restaurants", "rank_venues", "check_table_availability", "book_reservation")
+# The restaurant tools (S24b2), bound according to routing's restaurant level (app/agents/routing.restaurant_level):
+# "full" (the default, and routing off or shadow) binds every tool; "search" leaves out the table check and booking
+# (an outing out of the house that is not food, where finding places still helps); "none" leaves out all four
+# (a plan at someone's home). Everything else is always bound.
+TABLE_TOOLS = ("check_table_availability", "book_reservation")
+RESTAURANT_TOOLS = ("search_restaurants", "rank_venues") + TABLE_TOOLS
+
+
+def left_out(routing: dict | None) -> tuple[str, ...]:
+    """The tools not to bind for this run (none unless live routing says so)."""
+    level = (routing or {}).get("restaurants", "full")
+    return RESTAURANT_TOOLS if level == "none" else TABLE_TOOLS if level == "search" else ()
 
 
 def tools_for(routing: dict | None) -> list:
-    """The tools to bind for this run: all of them, unless live routing says the restaurant flow is not needed."""
-    if routing and routing.get("restaurants") is False:
-        return [t for t in ALL_TOOLS if t.name not in RESTAURANT_TOOLS]
-    return ALL_TOOLS
+    """The tools to bind for this run."""
+    out = left_out(routing)
+    return [t for t in ALL_TOOLS if t.name not in out] if out else ALL_TOOLS

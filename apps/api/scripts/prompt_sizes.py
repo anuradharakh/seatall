@@ -21,11 +21,11 @@ from app.agents.tools import tools_for  # noqa: E402
 VARIANTS = {
     "today (no routing)": None,
     "food & drinks": {"sections": ["food_drinks"], "line": "Outing: Bar (Food & Drinks, 0.91)."},
-    "things to do": {"sections": ["things_to_do"], "restaurants": False,
+    "things to do": {"sections": ["things_to_do"], "restaurants": "search",
                      "line": "Outing: Activity Venue (Things to Do, 0.95)."},
-    "at home": {"sections": ["hangouts"], "restaurants": False,
+    "at home": {"sections": ["hangouts"], "restaurants": "none",
                 "line": "Outing: Games (At Home, 0.97).\n- Where: at someone's home."},
-    "at home + occasion": {"sections": ["hangouts", "celebrations"], "restaurants": False,
+    "at home + occasion": {"sections": ["hangouts", "celebrations"], "restaurants": "none",
                            "line": "Outing: Games (At Home, 0.97).\n- Occasion: Birthday (Celebrate someone)."},
 }
 
