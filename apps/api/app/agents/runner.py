@@ -7,6 +7,7 @@
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 from langgraph.errors import GraphRecursionError
@@ -188,6 +189,9 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     shared_chat = None                    # set when this run invited someone into the plan's shared chat
     reply = ""
     last_tool_message = ""
+    usage = {"model_calls": 0, "counted_calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
+             "thinking_tokens": 0, "total_tokens": 0}
+    started = time.monotonic()
 
     if persist:
         save_message(group_id, user_id, message)
@@ -223,12 +227,14 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                             and result.get("invited") and result.get("plan_chat_id"):
                         shared_chat = {"conversation_id": result["plan_chat_id"], "with": result["invited"]}
                 elif kind == "AIMessage":
+                    _add_usage(usage, msg)
                     # The final assistant turn has text and no pending tool calls.
                     if not getattr(msg, "tool_calls", None):
                         text = _msg_text(msg)
                         if text.strip():
                             reply = text
 
+    _log_usage(run, group_id, user_id, message, usage, started, gave_up=reply == GAVE_UP)
     end_key = run.get("plan_id") or group_id
     if end_key != start_key:
         _carry_over(start_key, end_key, already)
@@ -248,6 +254,36 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
         **({"shared_chat": shared_chat} if shared_chat and not shared else {}),   # the app offers to continue there
     }
+
+
+def _add_usage(usage: dict, msg) -> None:
+    """Add one model call's token counts (Gemini's own, from the reply's usage_metadata) to this run's total.
+    Gemini 2.5 also "thinks": those tokens are billed as output but are not in output_tokens, only in the details
+    and in total_tokens."""
+    usage["model_calls"] += 1
+    counts = getattr(msg, "usage_metadata", None) or {}
+    if counts:
+        usage["counted_calls"] += 1
+        usage["input_tokens"] += int(counts.get("input_tokens") or 0)
+        usage["cached_input_tokens"] += int((counts.get("input_token_details") or {}).get("cache_read") or 0)
+        usage["output_tokens"] += int(counts.get("output_tokens") or 0)
+        usage["thinking_tokens"] += int((counts.get("output_token_details") or {}).get("reasoning") or 0)
+        usage["total_tokens"] += int(counts.get("total_tokens") or 0)
+
+
+def _log_usage(run: dict, chat_id: str, user_id: str, message: str, usage: dict, started: float, gave_up: bool) -> None:
+    """One decision-log row per agent run with what it cost (S24b2): the "before" number for per-outing
+    instructions and tools, and the way to compare routing off and on. Never raises."""
+    from app.agents import decisions, routing
+    try:
+        routed = run.get("routing") or {}
+        decisions.log_decision(
+            "usage", plan_id=run.get("plan_id"), conversation_id=chat_id, user_id=user_id, input_summary=message,
+            output={**usage, "routing_mode": routing.mode(), "sections": routed.get("sections") or []},
+            route="gave_up" if gave_up else "done", latency_ms=int((time.monotonic() - started) * 1000),
+            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
+    except Exception:
+        log.warning("usage: could not log the run (chat=%s)", chat_id, exc_info=True)
 
 
 def _post_to_shared_chat(shared_chat: dict, user_id: str, plan_id: str | None) -> None:
