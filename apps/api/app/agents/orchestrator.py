@@ -10,11 +10,12 @@ import os
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, SystemMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
+from langgraph.config import get_config
 from langgraph.prebuilt import create_react_agent
 
 from app.agents import plan_context
 from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state
-from app.agents.tools import ALL_TOOLS
+from app.agents.tools import ALL_TOOLS, tools_for
 from app.agents.prompt import build_system_prompt
 from app.persistence.checkpoint import get_checkpointer
 
@@ -73,7 +74,18 @@ def _prompt(state, config: RunnableConfig = None):
 
 
 def build_agent(llm, checkpointer):
-    return create_react_agent(llm, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
+    """The ReAct agent. The model is chosen per call so it can be bound to only the tools this run needs (S24b2:
+    live routing may leave the 4 restaurant tools out, see tools_for); every tool stays registered to run."""
+    bound = {}
+
+    def model(state, runtime):
+        tools = tools_for(run_state(get_config()).get("routing"))
+        key = tuple(t.name for t in tools)
+        if key not in bound:
+            bound[key] = llm.bind_tools(tools)
+        return bound[key]
+
+    return create_react_agent(model, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
 
 
 agent = build_agent(_build_llm(), get_checkpointer())  # Postgres memory: survives restarts, shared across instances

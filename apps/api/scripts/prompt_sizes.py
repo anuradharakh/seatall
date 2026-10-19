@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from langchain_core.utils.function_calling import convert_to_openai_tool  # noqa: E402
 
 from app.agents import prompt  # noqa: E402
-from app.agents.tools import ALL_TOOLS  # noqa: E402
+from app.agents.tools import tools_for  # noqa: E402
 
 VARIANTS = {
     "today (no routing)": None,
@@ -30,7 +30,8 @@ VARIANTS = {
 }
 
 
-def sizes(routing: dict | None, tools=ALL_TOOLS) -> dict:
+def sizes(routing: dict | None) -> dict:
+    tools = tools_for(routing)
     system = prompt.build_system_prompt("America/Chicago", "America/Chicago", "", routing)
     schemas = json.dumps([convert_to_openai_tool(t) for t in tools])
     return {"prompt_words": len(system.split()), "tool_words": len(schemas.split()), "tools": len(tools),

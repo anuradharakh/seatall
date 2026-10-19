@@ -31,7 +31,15 @@ def static_prompt(sections: list[str] | None = None, restaurants: bool = True) -
     defaults it is exactly the prompt of S24a."""
     names = ["rules.md", "tools.md", "strategy/general.md"] + (["strategy/restaurants.md"] if restaurants else [])
     names += [f"strategy/{s}.md" for s in (sections or []) if (PROMPTS / "strategy" / f"{s}.md").is_file()]
-    return "\n\n".join(_part(n) for n in names)
+    return "\n\n".join(_part(n) if restaurants or n != "tools.md" else _tools_without_restaurants() for n in names)
+
+
+def _tools_without_restaurants() -> str:
+    """tools.md without the lines of the restaurant tools, when they are not bound (S24b2). The text of every
+    other line is unchanged."""
+    from app.agents.tools import RESTAURANT_TOOLS
+    return "\n".join(line for line in _part("tools.md").splitlines()
+                     if not any(line.startswith(f"- {name}:") for name in RESTAURANT_TOOLS))
 
 
 def _time_context(user_tz: str, venue_tz: str) -> str:

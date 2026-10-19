@@ -234,3 +234,15 @@ def test_only_a_confident_non_food_plan_drops_the_restaurant_flow(decision, prev
 
 def test_a_plan_with_venue_options_or_a_booking_always_keeps_it():
     assert routing.needs_restaurants(f(d("games_board_card_video", 0.9, where="home")), has_venues=True) is True
+
+
+def test_the_restaurant_tools_are_left_out_only_when_routing_says_so():
+    from app.agents.tools import ALL_TOOLS, RESTAURANT_TOOLS, tools_for
+    assert tools_for(None) == ALL_TOOLS and tools_for({"restaurants": True}) == ALL_TOOLS
+    fewer = [t.name for t in tools_for({"restaurants": False})]
+    assert len(fewer) == len(ALL_TOOLS) - 4 and not set(RESTAURANT_TOOLS) & set(fewer)
+    assert {"resolve_participants", "check_availability", "cancel_booking", "cast_my_vote"} <= set(fewer)
+    trimmed = prompt.static_prompt(restaurants=False)
+    assert not any(f"- {n}:" in trimmed for n in RESTAURANT_TOOLS)
+    kept = [line for line in prompt._part("tools.md").splitlines() if not any(line.startswith(f"- {n}:") for n in RESTAURANT_TOOLS)]
+    assert all(line in trimmed for line in kept)                       # every other tool line, word for word

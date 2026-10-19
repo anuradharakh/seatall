@@ -275,12 +275,13 @@ def _log_usage(run: dict, chat_id: str, user_id: str, message: str, usage: dict,
     """One decision-log row per agent run with what it cost (S24b2): the "before" number for per-outing
     instructions and tools, and the way to compare routing off and on. Never raises."""
     from app.agents import decisions, routing
+    from app.agents.tools import tools_for
     try:
         routed = run.get("routing") or {}
         decisions.log_decision(
             "usage", plan_id=run.get("plan_id"), conversation_id=chat_id, user_id=user_id, input_summary=message,
             output={**usage, "routing_mode": routing.mode(), "sections": routed.get("sections") or [],
-                    "restaurants": routed.get("restaurants", True)},
+                    "restaurants": routed.get("restaurants", True), "tools": len(tools_for(run.get("routing")))},
             route="gave_up" if gave_up else "done", latency_ms=int((time.monotonic() - started) * 1000),
             model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
     except Exception:

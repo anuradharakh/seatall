@@ -965,3 +965,15 @@ ALL_TOOLS = [
     hand_off_plan,
     cancel_plan,
 ]
+
+# The restaurant tools (S24b2): bound only while the agent may need the restaurant flow. Routing ("on" mode)
+# leaves them out when it is confident the plan is at someone's home or outside Food & Drinks and the plan has no
+# venue options or booking; see app/agents/routing.needs_restaurants. Everything else is always bound.
+RESTAURANT_TOOLS = ("search_restaurants", "rank_venues", "check_table_availability", "book_reservation")
+
+
+def tools_for(routing: dict | None) -> list:
+    """The tools to bind for this run: all of them, unless live routing says the restaurant flow is not needed."""
+    if routing and routing.get("restaurants") is False:
+        return [t for t in ALL_TOOLS if t.name not in RESTAURANT_TOOLS]
+    return ALL_TOOLS
