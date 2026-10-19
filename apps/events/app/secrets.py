@@ -9,6 +9,8 @@ A value is never logged and never put in an error message.
 
 import os
 
+from app import config  # noqa: F401  (importing it loads apps/events/.env, so a value there counts as the environment)
+
 _cache: dict[str, str] = {}
 
 
