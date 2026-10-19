@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 from app import store
 from app.adapters.base import Window
 from app.db import get_engine
+from app.scope import reason_to_drop
 
 
 class GuardStop(Exception):
@@ -53,9 +54,11 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None, co
     try:
         items = adapter.fetch(window)
         fetched = len(items)
-        events = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
+        normalized = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
+        events = [e for e in normalized if reason_to_drop(e) is None]        # fun-for-friends scope, same for every provider
         counts = store.upsert_events(engine, events)
-        counts["dropped"] = fetched - len(events)
+        counts["dropped"] = fetched - len(normalized)
+        counts["out_of_scope"] = len(normalized) - len(events)
         store.mark_past(engine)
     except Exception as exc:
         store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd, error=f"{type(exc).__name__}: {exc}")

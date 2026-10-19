@@ -22,6 +22,7 @@ Results in [`SPIKE.md`](./SPIKE.md).
 Gate: migrations up and down on `seatall_test`; merge and dedupe unit tests pass; no network.
 - [ ] 1.1 `apps/scout` skeleton: own venv, Alembic, schema `events`, role, `make scout` / `make ingest`, `.env.example`, service key
 - [ ] 1.2 Tables `events`, `event_sources`, `ingest_runs` (+ indexes: time, category, lat/lng, GIN `search_text`, HNSW `embedding`, unique `dedupe_key`)
+- [x] 1.3a Scope filter `app/scope.py` (fun for friends; `EVENTS_SCOPE`), applied at ingest to every provider
 - [ ] 1.3 `Event` model, `normalize` helpers (entity decoding, markup stripping, length caps, https-only URLs, category mapping)
 - [ ] 1.4 Merge and dedupe (`dedupe_key`, field priority, recurring series, past and stale rows)
 - [ ] 1.5 Tests

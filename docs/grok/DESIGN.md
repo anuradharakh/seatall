@@ -8,6 +8,16 @@ Friends ask SeatAll "what's on this Saturday, something free near the Loop?". Th
 
 Why store instead of searching live (changed from the first plan, and again on 2026-10-19): we have several sources of different quality and legal footing; live Grok calls are slow (20 to 40 s) and cost money per ask; structured retrieval is exact for date, place and "free"; and one table lets us merge, dedupe and rank across sources. **There is no live search at question time.** Each provider is called once or twice (this month and next month), the results are stored, and every question reads only the database. A new call happens only when someone runs the ingest again.
 
+## 1b. Which events we keep (decided 2026-10-19: fun for friends)
+
+SeatAll plans outings, so the table holds **fun things a group of friends would do together**, not every event in the city.
+
+- **Kept:** live music and concerts; comedy and theatre; food and drink events (pop-ups, tastings, chef collabs); festivals and celebrations (holiday markets, parades, light shows, street fests, seasonal events); arts and culture (exhibits, film festivals); sports game days and watch parties. Free and paid.
+- **Dropped:** professional events (conferences, summits, symposia, networking, trade shows, career fairs); classes, workshops and tutoring; civic and religious events (town halls, rallies, services); kids-only programs; anything we cannot classify (`other`). In the November test, all 6 conferences were medical, school-board, rail-policy or food-manufacturing events, which is why.
+- **Family** events are not kept by default. `EVENTS_SCOPE=friends_family` keeps them; `EVENTS_SCOPE=all` keeps everything (default is `friends`).
+- **Enforced twice:** the Grok prompt names what to include and skip, and `app/scope.py` drops out-of-scope events at ingest for every provider (an exclude list on the title and venue, plus the category list), so a model that ignores the prompt cannot put a symposium in the table. Each ingest run reports how many were `out_of_scope`.
+- **Known limit:** keyword rules can drop a fun event with an unlucky word in its title (an adults-only "Zoo Brews" is mapped to `family`), so the first live ingest's `out_of_scope` list should be read once and the rules tuned.
+
 ## 2. Sources
 
 | Source | Gives | Access | Status |

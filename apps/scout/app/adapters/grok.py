@@ -27,10 +27,11 @@ PRICE_POST, PRICE_PROFILE, PRICE_WEB = 5.0 / 1000, 10.0 / 1000, 5.0 / 1000
 MAX_HANDLES = 20
 
 PROMPT = """Find public events in Chicago, Illinois from {start} to {end} (inclusive). Today is {today}.
-Types: live music and concerts, comedy and theatre, food and drink events (pop-ups, chef collabs), festivals and celebrations. Include free and paid.
+Only fun things a group of friends would go to together: live music and concerts, comedy and theatre, food and drink events (pop-ups, tastings, chef collabs), festivals and celebrations (holiday markets, parades, light shows, street fests), arts and culture (exhibits, film festivals), sports game days and watch parties. Include free and paid.
+Skip: conferences, summits, symposia, networking, trade shows, classes, workshops, support groups, meetings, rallies, religious services, and kids-only programs.
 Rules: only events in that date range; every event needs the https link of its organizer, venue or ticket page; if you only have an X post, use the post link and set "confirmed" to false; do not invent anything, use null when unknown.
 Return ONLY a JSON array (no prose), at most {limit} items, each:
-{{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
+{{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|arts_culture|sports|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
   "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "url": "https://...", "source": "x|web", "confirmed": true|false}}"""
 
 

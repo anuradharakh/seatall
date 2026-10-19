@@ -52,6 +52,10 @@ class Adapter(Protocol):
 
 `Event` is a validated model (title, category, start/end, venue, lat/lng, price, url, confidence, source ids, raw). `normalize` is pure and unit-tested on recorded responses; `fetch` is the only code that touches the network and is tested with a fake HTTP layer. Merge and upsert are shared (Step 3), so a provider only maps its own fields.
 
+## 2b. Scope: fun for friends
+
+Every provider's events pass `app/scope.py` at ingest (see `DESIGN.md` section 1b): music, comedy and theatre, food and drink, festivals and celebrations, arts and culture, sports are kept; professional events, classes, civic and religious events, kids-only programs and `other` are dropped; `EVENTS_SCOPE` = `friends` (default) | `friends_family` | `all`.
+
 ## 3. Providers
 
 | | Grok (first) | SeatGeek | Choose Chicago |
