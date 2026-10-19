@@ -11,7 +11,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -67,15 +67,21 @@ class GrokAdapter:
         chosen = tools if tools is not None else tuple(t.strip() for t in os.getenv("GROK_TOOLS", "x").split(","))
         self.tools = tuple(t for t in chosen if t in ("x", "web")) or ("x",)       # x = X posts only (default), web, or both
         self.last_cost_usd: float | None = None
+        self.last_text: str = ""                               # the model's answer, kept so an empty result can be diagnosed
         self.last_usage: dict | None = None                    # what xAI reported (tokens, tool counts): printed by the ingest, no secrets in it
         self._cited: set[str] = set()
 
     def build_request(self, window: Window, today: date | None = None) -> dict:
-        x_search = {"type": "x_search", "from_date": window.start.isoformat(), "to_date": window.end.isoformat()}
+        # from_date / to_date filter when a POST was published, not when the event happens: events in November are
+        # announced in the weeks before, so look at recent posts (the event dates go in the prompt).
+        today = today or date.today()
+        lookback = int(os.getenv("GROK_POST_LOOKBACK_DAYS", "60"))
+        x_search = {"type": "x_search", "from_date": (today - timedelta(days=lookback)).isoformat(),
+                    "to_date": (today + timedelta(days=1)).isoformat()}
         if self.handles:
             x_search["allowed_x_handles"] = self.handles
         template = PROMPT if "web" in self.tools else PROMPT_X_ONLY
-        prompt = template.format(start=window.start, end=window.end, today=(today or date.today()).isoformat(), limit=self.limit)
+        prompt = template.format(start=window.start, end=window.end, today=today.isoformat(), limit=self.limit)
         tools = ([{"type": "web_search"}] if "web" in self.tools else []) + [x_search]
         return {"model": self.model, "input": prompt, "tools": tools}
 
@@ -96,6 +102,7 @@ class GrokAdapter:
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise GrokError(f"xAI request failed: {type(exc).__name__}") from None
         text, cited = text_and_citations(response)
+        self.last_text = text
         self.last_usage = response.get("usage") or {}
         self.last_cost_usd = estimate_cost(self.last_usage)
         items = parse_items(text)

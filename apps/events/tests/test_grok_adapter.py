@@ -2,7 +2,7 @@
 
 import json
 import urllib.error
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
@@ -58,7 +58,9 @@ def test_request_has_both_tools_whole_day_dates_and_at_most_20_handles():
     assert url.endswith("/responses") and headers["Authorization"] == "Bearer xai-test-secret"
     web, x = body["tools"]
     assert web == {"type": "web_search"} and x["type"] == "x_search"
-    assert (x["from_date"], x["to_date"]) == ("2026-11-01", "2026-11-30") and len(x["allowed_x_handles"]) == 20
+    today = date.today()                                                   # post dates, not event dates: the last 60 days
+    assert (x["from_date"], x["to_date"]) == ((today - timedelta(days=60)).isoformat(), (today + timedelta(days=1)).isoformat())
+    assert len(x["allowed_x_handles"]) == 20
     assert "h0" in x["allowed_x_handles"] and "@h0" not in x["allowed_x_handles"]
     assert "2026-11-01" in body["input"] and "JSON array" in body["input"]
 
@@ -234,3 +236,17 @@ def test_x_only_without_an_account_list_everything_is_unconfirmed():
 def test_the_tools_come_from_the_environment(monkeypatch):
     monkeypatch.setenv("GROK_TOOLS", "x, web")
     assert GrokAdapter(api_key="k", post=lambda *a: {}).tools == ("x", "web")
+
+
+def test_the_post_window_is_recent_posts_and_the_event_dates_are_in_the_prompt(monkeypatch):
+    monkeypatch.setenv("GROK_POST_LOOKBACK_DAYS", "30")
+    body = GrokAdapter(api_key="k", post=lambda *a: {}).build_request(WINDOW, today=date(2026, 10, 19))
+    x = [t for t in body["tools"] if t["type"] == "x_search"][0]
+    assert (x["from_date"], x["to_date"]) == ("2026-09-19", "2026-10-20")
+    assert "2026-11-01" in body["input"] and "2026-11-30" in body["input"]
+
+
+def test_an_empty_result_keeps_the_answer_text_for_diagnosis(db, monkeypatch):
+    monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
+    result = ingest.run(db, adapter(response([], fence=False))[0], WINDOW)
+    assert result["fetched"] == 0 and result["answer_head"] == "[]"

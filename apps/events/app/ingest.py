@@ -64,7 +64,10 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None, co
         store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd, error=f"{type(exc).__name__}: {exc}")
         raise
     store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd)
-    return {"fetched": fetched, **counts, "cost_usd": adapter.last_cost_usd, "usage": getattr(adapter, "last_usage", None)}
+    result = {"fetched": fetched, **counts, "cost_usd": adapter.last_cost_usd, "usage": getattr(adapter, "last_usage", None)}
+    if fetched == 0:
+        result["answer_head"] = (getattr(adapter, "last_text", "") or "")[:600]     # why nothing came back (model text only, no secrets)
+    return result
 
 
 def run_all(engine: Engine, adapter, windows: list[Window], now: datetime | None = None) -> list[dict]:
