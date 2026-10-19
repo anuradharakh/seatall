@@ -1,7 +1,8 @@
 """S24a: the prompt was split into files (identity, rules, tools, strategy) with no change to what the model is told.
 
 tests/fixtures/prompt_before_s24a.txt is the prompt exactly as it was before the split. Every line in it must
-appear in the assembled prompt word for word, and nothing new may appear, apart from section headings.
+appear in the assembled prompt word for word, and nothing new may appear, apart from section headings and the
+lines in INTENDED (changes made on purpose later, each with its step).
 """
 
 import re
@@ -19,9 +20,26 @@ def _content_lines(text: str) -> Counter:
                    if line.strip() and not line.lstrip().startswith("# ") and line.strip() != "{time_context}")
 
 
-def test_every_line_of_the_old_prompt_is_still_there_and_nothing_was_added():
-    after = _part_text()
-    assert _content_lines(after) == _content_lines(BEFORE)
+# Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
+INTENDED = {
+    "added": [
+        # S24d: the Venue Scout
+        "- scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the "
+        "group and checks the top places at the booking service for the plan's date and party size, then returns the "
+        "best 2–3 with an `option_id` and an availability note (never on the cards). It doesn't hold or book.",
+        "- For new restaurant or bar suggestions, call scout_venues instead of search_restaurants and rank_venues: it "
+        "searches, ranks for the group and keeps only places with a table, in one call (pass the same cuisine / "
+        "dietary / vibe / area and everyone's cuisines / avoid / budget). If it says none_available, tell them why and "
+        "offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant "
+        "the user named, keep search_restaurants with `name`.",
+    ],
+    "removed": [],
+}
+
+
+def test_every_line_of_the_old_prompt_is_still_there_and_nothing_else_was_added():
+    expected = _content_lines(BEFORE) - Counter(INTENDED["removed"]) + Counter(INTENDED["added"])
+    assert _content_lines(_part_text()) == expected
 
 
 def test_nothing_from_the_comments_reaches_the_model():

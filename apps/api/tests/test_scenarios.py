@@ -61,6 +61,11 @@ def test_a_good_scenario_passes():
     ({"setup": {"plan": {"organizer": "anu", "days_ahead": -1}}}, "greater than or equal to 0"),
     ({"messages": [{"from": "beste", "text": "@SeatAll hi", "gate": 0.9}]}, "a gate answer only applies to an untagged"),
     ({"expect": [{"db": {"votes": {"beste": "Gamma"}}}]}, "is not one of the setup's options"),
+    ({"setup": {"venues": [{"name": "A"}, {"name": "A"}]}}, "names must be unique"),
+    ({"setup": {"search": "fails", "venues": [{"name": "A"}]}}, "can't both fail and return venues"),
+    ({"setup": {"venues": [{"name": "A", "table": "full"}]}}, "Input should be 'open', 'no_tables' or 'too_small'"),
+    ({"expect": [{"tools_called_one_of": ["scout_venues"]}]}, "list two or more"),
+    ({"expect": [{"db": {"plan": {"option_names": ["Nowhere"]}}}]}, "is not in setup.venues"),
 ])
 def test_the_validator_catches_mistakes(changes, expected):
     assert any(expected in e for e in errors(**changes)), errors(**changes)
@@ -77,5 +82,6 @@ def test_the_first_set_is_complete():
             "non_organizer_cancel_keeps_booking"} <= ids
     assert {"potluck_at_home_no_restaurant_search", "bowling_still_finds_places", "birthday_at_home_checks_calendars",
             "private_chat_dietary_privacy"} <= ids
+    assert {"scout_skips_the_full_top_venue", "scout_booking_service_down"} <= ids          # S24d
     failing = {p.stem for p in eval_validate.SCENARIOS.glob("*.yaml") if eval_validate.validate_file(p)[0].known_failure}
     assert failing == {"private_chat_dietary_privacy"}          # the one bug that isn't fixed yet

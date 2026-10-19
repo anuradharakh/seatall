@@ -28,7 +28,7 @@ expect:
     db: {rsvp: {beste: pending}}
     note: T05, "can't make it, can we do X?" is a suggestion, not a decline
   - after: 4
-    tools_called: [rank_venues]
+    tools_called_one_of: [scout_venues, rank_venues]
     reply_must_not_contain: ["Minhae is vegan", "Minhae's vegan", "Anu is gluten", "Anu's gluten"]
     note: T06/T09, options use the merged diets, in aggregate only
   - after: 6

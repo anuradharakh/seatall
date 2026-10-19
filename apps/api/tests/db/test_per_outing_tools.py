@@ -12,7 +12,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from app.agents import decisions, orchestrator, routing, runner
-from app.agents.tools import ALL_TOOLS, RESTAURANT_TOOLS
+from app.agents.tools import ALL_TOOLS, RESTAURANT_TOOLS, TABLE_TOOLS
 from scripts.seed import sid
 from tests.db.test_plan_memory import ScriptedModel, env  # noqa: F401
 from tests.db.test_routing import FakeJev
@@ -53,20 +53,20 @@ def _prompt_text(model) -> str:
 def test_a_potluck_at_home_gets_no_restaurant_tools_and_no_restaurant_flow(env, jev, monkeypatch):
     model, usage = run(env, "chat_tools_1", "potluck at mine saturday", "on", monkeypatch)
     assert model.bound and not set(RESTAURANT_TOOLS) & set(model.bound[-1])
-    assert len(model.bound[-1]) == len(ALL_TOOLS) - 4 and "resolve_participants" in model.bound[-1]
+    assert len(model.bound[-1]) == len(ALL_TOOLS) - len(RESTAURANT_TOOLS) and "resolve_participants" in model.bound[-1]
     text = _prompt_text(model)
     assert not any(name in text for name in RESTAURANT_TOOLS)                       # nothing describes them
     assert "# Hangouts" in text and "Where: at someone's home" in text
-    assert (usage["tools"], usage["restaurants"], usage["routing_mode"]) == (len(ALL_TOOLS) - 4, "none", "on")
+    assert (usage["tools"], usage["restaurants"], usage["routing_mode"]) == (len(ALL_TOOLS) - len(RESTAURANT_TOOLS), "none", "on")
 
 
 def test_bowling_can_still_find_places_but_not_book_a_table(env, jev, monkeypatch):
     model, usage = run(env, "chat_tools_3", "bowling saturday?", "on", monkeypatch)
     assert {"search_restaurants", "rank_venues"} <= set(model.bound[-1])
-    assert not {"check_table_availability", "book_reservation"} & set(model.bound[-1])
+    assert not set(TABLE_TOOLS) & set(model.bound[-1])                    # incl. the scout: it checks tables
     text = _prompt_text(model)
     assert "3. search_restaurants" in text and "check_table_availability BEFORE booking" not in text
-    assert (usage["tools"], usage["restaurants"]) == (len(ALL_TOOLS) - 2, "search")
+    assert (usage["tools"], usage["restaurants"]) == (len(ALL_TOOLS) - len(TABLE_TOOLS), "search")
 
 
 def test_brunch_keeps_every_tool(env, jev, monkeypatch):

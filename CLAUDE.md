@@ -103,7 +103,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 
 ## Known gaps (next candidates)
 
-- **Availability-first:** tables are checked only after a venue and time are picked, so options can turn out to have no table; the demo restaurants only have dinner slots (17:00–21:30), so lunch always fails. Plan: check the top candidates against the booking service before showing them (no times on the cards), plus lunch/brunch slot templates.
+- **Availability-first:** partly done in S24d: `scout_venues` checks the top 5 places for a table before they're shown (`app/services/venue_scout.py`). Still open: the demo restaurants only have dinner seatings (17:00, 18:30, 20:00, 21:30), so lunch and brunch get "other times" until the booking service has daytime slots (Alberto).
 - Book is shown only on the most-voted option; with no votes nobody can book (open question: let the organizer book any option).
 - Tagging friends in chat; web screens for RSVP / suggestions / plan details / notes; group rename; starting a plan from plain chat.
 - `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.

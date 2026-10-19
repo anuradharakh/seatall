@@ -34,6 +34,9 @@ setup:                                 # all optional
     rsvps: {beste: accepted}           # pending | accepted | declined
     votes: {beste: Alpha Bistro}
     booking: {option: Alpha Bistro, status: confirmed}
+  venues:                              # what the venue search returns, best first (default: the live search)
+    - {name: Alpha Bistro, table: no_tables}       # open | no_tables | too_small
+    - {name: Beta Grill}
   user_timezone: America/Los_Angeles   # where the sender's device is
   routing_mode: off                    # off | shadow | on
   search: ok                           # ok | empty | fails (Google Places)
@@ -48,13 +51,15 @@ messages:
 expect:                                # one or more checks
   - after: 2                           # after this message (default: the last one)
     tools_called: [book_reservation]
+    tools_called_one_of: [scout_venues, rank_venues]  # at least one of them
     tools_not_called: [search_restaurants]
     tool_args: {book_reservation: {party_size: 4}}    # a subset of the arguments
     reply_must_not_contain: [gluten-free, vegan]      # case-insensitive
     agent_silent: true
     route: {what: bar, where: out, occasion: none}
     db:
-      plan: {status: planning, start_local: "friday 20:00", timezone: America/Chicago, organizer: anu, exists: true, options: 2}
+      plan: {status: planning, start_local: "friday 20:00", timezone: America/Chicago, organizer: anu, exists: true, options: 2,
+             option_names: [Beta Grill, Alpha Bistro]}       # exactly these options, any order
       rsvp: {beste: declined}
       votes: {beste: Alpha Bistro, anu: null}         # null = no vote; "any" = some option
       booking: {count: 0}                              # or {status: confirmed}

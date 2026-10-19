@@ -95,6 +95,13 @@ def _step_for_tool(name: str, result: dict) -> str | None:
     if name == "rank_venues":
         n = result.get("count", 0)
         return f"Ranked {n} option{'' if n == 1 else 's'} by group fit" if n else None
+    if name == "scout_venues":
+        n, checked = result.get("count", 0), result.get("checked", 0)
+        if result.get("status") == "availability_unknown":
+            return "Couldn't reach the booking system to check tables"
+        if checked:
+            return f"Checked tables at {checked} places: {n} can seat you" if n else f"Checked tables at {checked} places: none free"
+        return f"Found {n} venue{'' if n == 1 else 's'}" if n else None
     if name == "check_table_availability":
         status = result.get("status")
         venue = result.get("venue_name") or "the venue"
@@ -126,6 +133,8 @@ def _places_from_tool(name: str, result: dict) -> list | None:
     """Venue cards for the UI: prefer ranked venues, fall back to raw search."""
     if name == "rank_venues":
         return result.get("ranked_venues")
+    if name == "scout_venues":
+        return result.get("venues") or None
     if name == "search_restaurants":
         return result.get("venues")
     return None
