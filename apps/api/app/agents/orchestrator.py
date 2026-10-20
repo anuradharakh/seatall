@@ -69,8 +69,8 @@ def _prompt(state, config: RunnableConfig = None):
     user_id, chat_id = current_ids(config)
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
     save_routing_occasion(run_state(config))            # a plan made by the last tool call gets routing's occasion
-    block = plan_context.build(chat_id, current_plan_ref(config), user_id)
     routing = run_state(config).get("routing")          # live routing mode only (S24b); None otherwise
+    block = plan_context.build(chat_id, current_plan_ref(config), user_id, routing)
     return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing))] + trim(clean_history(list(messages)))
 
 

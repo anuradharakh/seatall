@@ -90,6 +90,23 @@ def blockers(f: dict) -> list[str]:
     return out
 
 
+def next_step(f: dict, area: str | None = None, can_search: bool = True) -> str | None:
+    """The plan's next step when the data makes it certain (pure), for the plan block: the planning order lived only
+    in the prompt, and the scenario traces showed the agent improvising after resolving people (asking the time
+    without checking calendars, asking about the activity) and saving an area without searching. None otherwise.
+    `can_search` is False when routing leaves the venue search out (a plan at someone's home)."""
+    if f["status"] not in plan_store.OPEN or f["booking"] is not None:
+        return None
+    if not f["when"]:
+        if f["rsvp"]["invited"] < 2:
+            return None                      # who's coming comes first (a private chat may not have said yet)
+        return ("no time yet: call check_availability before asking anyone what time suits them (if the organizer "
+                "just gave a day and time, call set_plan_time instead)")
+    if not f["votes"]["options"] and area and can_search:
+        return f"a time and an area ({area}) but no places yet: search for places in {area} in this reply"
+    return None
+
+
 def booking_warnings(f: dict, option_id: str) -> list[dict]:
     """What the organizer should know before booking `option_id` over the group (pure).
 

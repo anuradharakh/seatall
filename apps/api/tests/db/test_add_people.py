@@ -95,7 +95,7 @@ def test_the_invited_person_gets_an_alert_and_the_plan_chat_says_so(seeded):
     assert len(_alerts(ANU)) == before
     done = resolve_participants.func(people_text="add Anu", person_names=["Anu"], confirm_invite=True, config=_cfg(SAM, chat))
 
-    assert done["invited"] == ["Anu"] and "plan chat you now share" in done["plan_chat"] and done["plan_chat_id"]
+    assert done["invited"] == ["Anu"] and "carry on with the plan" in done["plan_chat"] and done["plan_chat_id"]
     alerts = _alerts(ANU)
     assert len(alerts) == before + 1 and alerts[-1].startswith("Sam invited you to")
     conv, lines = _plan_chat_lines(chat)

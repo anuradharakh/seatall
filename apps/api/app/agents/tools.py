@@ -225,8 +225,10 @@ def resolve_participants(
     return {
         "invited": invited,                    # just added and told (bell alert + a line in the plan chat)
         **({"options_reranked_for_everyone": reranked} if reranked else {}),
-        **({"plan_chat": "Tell the person, in a few words, that " + " and ".join(invited) + " got an invite, that your "
-                         "reply is also posted in the plan chat you now share, and that they can carry on there.",
+        # SeatAll itself adds the invite line to the reply (runner.invite_line): no instruction to "tell them" here,
+        # which the model obeyed by ending its turn before the plan's next step.
+        **({"plan_chat": "SeatAll tells the person about the invite and the shared plan chat itself: don't repeat "
+                         "it, carry on with the plan.",
             "plan_chat_id": recorded["plan_chat_id"]} if invited and recorded.get("plan_chat_id") else {}),
         "resolved": not solo,
         "status": "solo" if solo else "resolved",

@@ -30,8 +30,9 @@ def _plan_line(plan) -> str:
     return f"- {plan.id} — {plan.title or 'Untitled plan'} — {plan.status} — {_when(plan)}"
 
 
-def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
-    """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on)."""
+def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None) -> str:
+    """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on). `routing` (live mode
+    only) says whether the venue search is left out (a plan at someone's home), for the next step."""
     try:
         with session_scope() as s:
             plan = plan_store.current_plan(s, chat_id, plan_id) if plan_id else plan_store.current_plan(s, chat_id)
@@ -39,7 +40,8 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
             other_lines = ("\n\nOther plans in this chat (use switch_plan with the id only if the person is clearly talking about one):\n"
                            + "\n".join(_plan_line(p) for p in others)) if others else ""
             if plan is None:
-                return ("# This plan\nThis chat has no plan yet. One is created when you resolve who is joining. "
+                return ("# This plan\nThis chat has no plan yet. One is created when you resolve who is joining "
+                        "(or when the organizer gives a day and time: set_plan_time). "
                         "Don't call tools that need a plan until then." + other_lines)
 
             me = _uuid(user_id)
@@ -84,6 +86,9 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                         else f"venue {s.get(PlanOption, sug.proposed_option_id).name}" if sug.kind == "venue" else (sug.note or "other"))
                 open_suggestions.append(f"{names.get(by.user_id, 'Someone')}: {what}")
 
+            step = plan_status.next_step(plan_status.facts(s, plan), plan.area_preference,
+                                         can_search=(routing or {}).get("restaurants") != "none")
+
             return (
                 "# This plan (read from the database just now — authoritative; trust it over anything said earlier)\n"
                 f"- Plan {plan.id}: {plan.title or 'untitled'}; status {plan.status}; version {plan.version}\n"
@@ -91,12 +96,12 @@ def build(chat_id: str, plan_id: str | None, user_id: str) -> str:
                 f"- When: {_when(plan)}; area: {plan.area_preference or 'not set'}; party size: {plan.party_size or 'not set'}\n"
                 f"- Budget: {budget_line}\n"
                 + (f"- Occasion: {plan.occasion} (saved on the plan; no need to set it again)\n" if plan.occasion else "") +
-                
                 f"- People: {people}\n"
                 f"- Options (use these exact option_ids with the booking tools):\n{option_lines}\n"
                 f"- Votes: {plan_status.pick_line(pick)}\n"
                 f"- Booking: {booking_line}\n"
                 f"- Open suggestions: {'; '.join(open_suggestions) or 'none'}"
+                + (f"\n- Next step: {step}" if step else "")
                 + other_lines)
     except Exception:
         log.exception("could not build the plan context (chat=%s, plan=%s)", chat_id, plan_id)

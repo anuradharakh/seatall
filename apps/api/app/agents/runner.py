@@ -258,6 +258,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     if not reply.strip():
         # The model can end a turn with no words after a tool call (e.g. saving a preference).
         reply = last_tool_message or "Got it."
+    if shared_chat and not shared and reply != GAVE_UP:
+        reply = f"{invite_line(shared_chat['with'])}\n\n{reply}"
     if reply and persist:
         save_message(group_id, user_id, reply, sender_type="agent", plan_id=run.get("plan_id"))
     if shared_chat and not shared:
@@ -302,6 +304,14 @@ def _log_usage(run: dict, chat_id: str, user_id: str, message: str, usage: dict,
             model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
     except Exception:
         log.warning("usage: could not log the run (chat=%s)", chat_id, exc_info=True)
+
+
+def invite_line(names: list[str]) -> str:
+    """What SeatAll says when this run invited people from a private chat, written by code, not the model: the model
+    used to be told to say it and ended its turn there. Only what is true: the private reply is NOT posted in the
+    plan chat (a summary from the plan's data is, _post_to_shared_chat)."""
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"I invited {who}, and you now share a plan chat where you can all carry on."
 
 
 def _post_to_shared_chat(shared_chat: dict, user_id: str, plan_id: str | None) -> None:

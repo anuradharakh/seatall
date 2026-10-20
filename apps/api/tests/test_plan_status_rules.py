@@ -63,3 +63,29 @@ def test_a_tie_or_no_votes_is_said_plainly():
     assert none["status"] == "none" and ps.pick_line(none) == "no votes yet"
     partial = ps.group_pick(_tally({"gemini": 1, "bar": 0}, eligible=3))
     assert partial["status"] == "picked" and "1 of 3 have voted" in ps.pick_line(partial)
+
+
+NO_OPTIONS = {"options": [], "voted": 0, "all_voted": False, "leading": []}
+
+
+def test_next_step_people_but_no_time_is_the_calendar_check():
+    # birthday traces: after resolving people the agent asked "what time?" or "what activity?" without checking calendars
+    step = ps.next_step(_facts(when=None, votes=NO_OPTIONS))
+    assert step.startswith("no time yet: call check_availability") and "set_plan_time" in step
+
+
+def test_next_step_waits_for_who_is_coming():
+    assert ps.next_step(_facts(when=None, rsvp={"invited": 1})) is None        # only the organizer: who's coming first
+
+
+def test_next_step_an_area_and_a_time_but_no_places_is_the_search():
+    # test_001 trace: "find us somewhere downtown" -> set_plan_area, "I'll look for places", and no search
+    step = ps.next_step(_facts(votes=NO_OPTIONS), area="Downtown")
+    assert step == "a time and an area (Downtown) but no places yet: search for places in Downtown in this reply"
+    assert ps.next_step(_facts(votes=NO_OPTIONS), area="Downtown", can_search=False) is None   # at someone's home
+    assert ps.next_step(_facts(votes=NO_OPTIONS)) is None                     # no area: nothing certain to say
+
+
+def test_next_step_says_nothing_once_there_are_places_or_a_booking():
+    assert ps.next_step(_facts(), area="Downtown") is None
+    assert ps.next_step(_facts(when=None, status="booked")) is None
