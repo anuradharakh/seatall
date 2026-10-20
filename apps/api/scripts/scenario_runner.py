@@ -317,7 +317,7 @@ def record_trace(mp) -> list[dict]:
     """Record what leads to each reply, in order: routing's answer for the run and the tools it leaves the agent,
     every decision logged (Jev's labels, usage, scout), and every model turn (its words and tool calls with their
     arguments) and tool result. The test database is wiped after a run, so this is the only record of why."""
-    from app.agents import decisions, routing, runner
+    from app.agents import decisions, plan_context, routing, runner
     from app.agents.tools import tools_for
     from app.agents.runner import _msg_text
     events: list[dict] = []
@@ -345,6 +345,13 @@ def record_trace(mp) -> list[dict]:
                     elif m.__class__.__name__ == "ToolMessage":
                         events.append({"kind": "tool_result", "name": m.name, "content": _short(m.content)})
             yield chunk
+    def build(*args, **kwargs):
+        block = real_build(*args, **kwargs)              # the plan block of one model call: keep its next step
+        step = next((ln[len("- Next step: "):] for ln in block.splitlines() if ln.startswith("- Next step: ")), None)
+        events.append({"kind": "plan_block", "next_step": step})
+        return block
+    real_build = plan_context.build
+    mp.setattr(plan_context, "build", build)
     mp.setattr(routing, "for_run", for_run)
     mp.setattr(decisions, "log_decision", log_decision)
     mp.setattr(runner.agent, "stream", stream)

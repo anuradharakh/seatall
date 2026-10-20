@@ -259,3 +259,11 @@ def test_the_tools_follow_the_restaurant_level():
     trimmed = prompt.static_prompt(restaurants="none")
     kept = [line for line in prompt._part("tools.md").splitlines() if not any(line.startswith(f"- {n}:") for n in RESTAURANT_TOOLS)]
     assert all(line in trimmed for line in kept)                       # every other tool line, word for word
+
+
+def test_only_the_category_known_carries_on_like_unclear():
+    # test_001 traces: "let's go out this Saturday evening" labelled "Food & Drinks, activity not said" got
+    # "ask what they'd like to do", and the agent asked "Who is 'we'?" instead of starting the plan
+    first = routing.plan_line(f(d("any_food_and_drinks", 0.9)))
+    assert first.startswith("Outing: Food & Drinks") and "activity not said" in first and routing.CARRY_ON in first
+    assert routing.ASKED_ONCE in routing.plan_line(f(d("any_food_and_drinks", 0.9), asked=True))   # never twice

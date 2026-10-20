@@ -86,8 +86,11 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
                         else f"venue {s.get(PlanOption, sug.proposed_option_id).name}" if sug.kind == "venue" else (sug.note or "other"))
                 open_suggestions.append(f"{names.get(by.user_id, 'Someone')}: {what}")
 
+            # the area each option was found for: "" = found with no area, None = an option older than that record
+            found_for = [((o.snapshot or {}).get("found_for_area") or "") if "found_for_area" in (o.snapshot or {}) else None
+                         for o in options]
             step = plan_status.next_step(plan_status.facts(s, plan), plan.area_preference,
-                                         can_search=(routing or {}).get("restaurants") != "none")
+                                         can_search=(routing or {}).get("restaurants") != "none", found_for=found_for)
 
             return (
                 "# This plan (read from the database just now — authoritative; trust it over anything said earlier)\n"

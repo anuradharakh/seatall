@@ -89,3 +89,15 @@ def test_next_step_an_area_and_a_time_but_no_places_is_the_search():
 def test_next_step_says_nothing_once_there_are_places_or_a_booking():
     assert ps.next_step(_facts(), area="Downtown") is None
     assert ps.next_step(_facts(when=None, status="booked")) is None
+
+
+def test_next_step_a_new_area_after_the_places_were_found_is_a_new_search():
+    # test_001 trace: places found with no area (West Loop by default), then "find us somewhere downtown" ->
+    # set_plan_area only, "I'll look for places", and no search: the old places hid that a search was needed
+    step = ps.next_step(_facts(), area="Downtown", found_for=["", ""])
+    assert step == ("the places so far were found before an area was set; the plan's area is now Downtown: "
+                    "search for places in Downtown in this reply")
+    assert "found for West Loop;" in ps.next_step(_facts(), area="Downtown", found_for=["West Loop"])
+    assert ps.next_step(_facts(), area="Downtown", found_for=["downtown", "West Loop"]) is None   # some are there
+    assert ps.next_step(_facts(), area="Downtown", found_for=[None, ""]) is None     # an older option: say nothing
+    assert ps.next_step(_facts(), area="Downtown", found_for=[""], can_search=False) is None

@@ -545,7 +545,7 @@ def scout_venues(
                   "avoid": [str(a).lower() for a in (avoid or [])],
                   "budget_target": {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier)}
         found = venue_scout.scout(results, wanted, day, party, want)
-        venues = _as_options(config, chat_id, user_id, found.venues)
+        venues = _as_options(config, chat_id, user_id, found.venues, area)
         saved = _adopt_plan_facts(config, chat_id, user_id, area=area, date=day if date else None,
                                   time_of_day=want if time_of_day else None)
     decisions.log_decision(
@@ -566,12 +566,13 @@ def scout_venues(
 AVAILABILITY_KEYS = ("availability", "availability_status", "max_party", "cancellation_policy")
 
 
-def _as_options(config, chat_id: str, user_id: str, venues: list) -> list:
+def _as_options(config, chat_id: str, user_id: str, venues: list, area: str | None = None) -> list:
     """Save the venues the scout kept as plan options (so they get vote buttons and an option_id); the availability
-    note stays out of the saved option, since it goes stale."""
+    note stays out of the saved option, since it goes stale. `area` is the one searched, kept on each option."""
     if not venues:
         return []
-    clean = [{k: v for k, v in venue.items() if k not in AVAILABILITY_KEYS} for venue in venues]
+    clean = [{**{k: v for k, v in venue.items() if k not in AVAILABILITY_KEYS}, **({"found_for_area": area} if area else {})}
+             for venue in venues]
     saved = plan_store.record_options(chat_id, user_id, clean, current_plan_ref(config), lambda pid: bind_plan(config, pid))
     ids = {v.get("place_id"): v.get("option_id") for v in saved}
     return [{**venue, "option_id": ids.get(venue.get("place_id"))} for venue in venues]

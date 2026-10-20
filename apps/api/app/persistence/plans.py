@@ -149,7 +149,10 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
         opt.match_reasons = list(venue.get("match_reasons") or [])
         keep = {"recommended_by": opt.snapshot["recommended_by"]} if (opt.snapshot or {}).get("recommended_by") else {}
         opt.snapshot = {**{k: v for k, v in venue.items()
-                           if k not in ("group_match_score", "match_reasons", "option_id", "recommended_by")}, **keep}
+                           if k not in ("group_match_score", "match_reasons", "option_id", "recommended_by")}, **keep,
+                        # the area it was found for (the search's, else the plan's then): a later change of area
+                        # makes these places stale, and the plan block's next step says to search again
+                        "found_for_area": venue.get("found_for_area") or plan.area_preference}
         session.add(opt)
         session.flush()
         out.append({**venue, "option_id": str(opt.id)})

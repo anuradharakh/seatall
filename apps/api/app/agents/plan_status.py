@@ -90,11 +90,17 @@ def blockers(f: dict) -> list[str]:
     return out
 
 
-def next_step(f: dict, area: str | None = None, can_search: bool = True) -> str | None:
+def _same_area(a: str | None, b: str | None) -> bool:
+    return (a or "").strip().lower() == (b or "").strip().lower()
+
+
+def next_step(f: dict, area: str | None = None, can_search: bool = True,
+              found_for: list[str | None] | None = None) -> str | None:
     """The plan's next step when the data makes it certain (pure), for the plan block: the planning order lived only
     in the prompt, and the scenario traces showed the agent improvising after resolving people (asking the time
     without checking calendars, asking about the activity) and saving an area without searching. None otherwise.
-    `can_search` is False when routing leaves the venue search out (a plan at someone's home)."""
+    `can_search` is False when routing leaves the venue search out (a plan at someone's home). `found_for` is the
+    area each option was found for (None when an option predates that record: then nothing is said about it)."""
     if f["status"] not in plan_store.OPEN or f["booking"] is not None:
         return None
     if not f["when"]:
@@ -104,6 +110,12 @@ def next_step(f: dict, area: str | None = None, can_search: bool = True) -> str 
                 "just gave a day and time, call set_plan_time instead)")
     if not f["votes"]["options"] and area and can_search:
         return f"a time and an area ({area}) but no places yet: search for places in {area} in this reply"
+    if f["votes"]["options"] and area and can_search and found_for and None not in found_for \
+            and not any(_same_area(a, area) for a in found_for if a != ""):
+        before = ", ".join(sorted({a for a in found_for if a})) or ""
+        when = f"for {before}" if before else "before an area was set"
+        return (f"the places so far were found {when}; the plan's area is now {area}: search for places in {area} "
+                "in this reply")
     return None
 
 

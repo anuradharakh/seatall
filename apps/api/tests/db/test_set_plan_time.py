@@ -123,3 +123,21 @@ def test_the_plan_block_names_the_next_step_from_the_plans_data(seeded):
     assert "- Next step: a time and an area (Downtown) but no places yet" in plan_context.build(chat, pid, ANU)
     home = {"restaurants": "none"}                                                # routing: at someone's home
     assert "Next step" not in plan_context.build(chat, pid, ANU, home)
+
+
+def test_a_new_area_after_the_places_were_found_asks_for_a_new_search(seeded):
+    from app.agents import plan_context
+    from app.persistence import plan_edits
+    from app.persistence.plans import record_options
+    chat = "first-time-8"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    with session_scope() as s:
+        pid = str(s.scalar(select(Plan).where(Plan.thread_id == chat)).id)
+    tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat))
+    record_options(chat, ANU, [{"place_id": "p-west", "name": "West Loop Place"}], pid)     # found with no area
+    assert "Next step" not in plan_context.build(chat, pid, ANU)
+    plan_edits.set_area(pid, ANU, "Downtown")
+    assert ("- Next step: the places so far were found before an area was set; the plan's area is now Downtown"
+            in plan_context.build(chat, pid, ANU))
+    record_options(chat, ANU, [{"place_id": "p-down", "name": "Downtown Place"}], pid)      # searched again there
+    assert "Next step" not in plan_context.build(chat, pid, ANU)

@@ -188,6 +188,11 @@ def _booking(how: str) -> str:
     return " or ".join(BOOKING.get(h.strip(), h.strip()) for h in how.split(" or ")) if how else ""
 
 
+CARRY_ON = ("Carry on as usual (who's coming, then check_availability before asking about a time); if you need it, "
+            "ask once, briefly, what they'd like to do.")
+ASKED_ONCE = "You already asked once: carry on with general planning, don't ask again."
+
+
 def plan_lines(f: RoutingFacts) -> list[str]:
     """The plan block's lines about the outing (live mode). Facts and hints, never an order."""
     if f.status == "unknown":
@@ -196,8 +201,11 @@ def plan_lines(f: RoutingFacts) -> list[str]:
     p = f"{f.decision.probability:.2f}" if f.decision.probability is not None else "?"
     cur = f.current
     if f.status in ("clear", "kept") and cur is not None and cur.key.startswith("any_"):
+        # Only the category is known ("let's go out Saturday evening"). Same as "unclear": a bare "ask what they'd
+        # like to do" made the agent ask questions instead of starting the plan (scenario traces).
         maybe = " or ".join(outings.lookup(k).name for k in f.decision.maybe if outings.lookup(k))
-        lines.append(f"Outing: {cur.name}" + (f" (maybe {maybe})" if maybe else "") + ". If it matters for the plan, ask what they'd like to do.")
+        lines.append(f"Outing: {cur.name}" + (f" (maybe {maybe})" if maybe else "") + ", activity not said. "
+                     + (ASKED_ONCE if f.asked_before else CARRY_ON))
     elif f.status in ("clear", "kept") and cur is not None:
         line = f"Outing: {cur.name} ({cur.category}, {p})."
         if cur.how_to_book and f.where != "home":
@@ -215,10 +223,7 @@ def plan_lines(f: RoutingFacts) -> list[str]:
     elif f.status == "mixed":
         lines.append("Outing: mixed (more than one place or activity). Plan each part; book only what your tools can.")
     elif f.status == "unclear":
-        lines.append("Outing: unclear. You already asked once: carry on with general planning, don't ask again."
-                     if f.asked_before else "Outing: unclear. Carry on as usual (who's coming, then check_availability "
-                                            "before asking about a time); if you need it, ask once, briefly, what "
-                                            "they'd like to do.")
+        lines.append("Outing: unclear. " + (ASKED_ONCE if f.asked_before else CARRY_ON))
     if f.status != "not_planning":
         if f.where == "home":
             lines.append("Where: at someone's home. No venue search: coordinate who's coming, the host's address and who brings what.")
@@ -380,7 +385,8 @@ def _history(plan_id: str | None, chat_id: str) -> History:
     activity = next((r["output"]["label"] for r in reversed(rows) if r["route"] in ("clear", "changed", "flip_flop")), None)
     where = next((r["output"].get("where") for r in reversed(rows) if r["output"].get("where") in ("out", "home")), None)
     occasion = next((r["output"].get("occasion") for r in reversed(rows) if r["output"].get("occasion")), None)
-    return History(activity, where, occasion, any(r["route"] == "unclear" for r in rows),
+    asked = any(r["route"] == "unclear" or str(r["output"].get("label") or "").startswith("any_") for r in rows)
+    return History(activity, where, occasion, asked,
                    sum(1 for r in rows[-FLIP_FLOP_WINDOW:] if r["route"] in ("changed", "flip_flop")))
 
 
