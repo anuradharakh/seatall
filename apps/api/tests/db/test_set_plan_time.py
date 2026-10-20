@@ -84,3 +84,26 @@ def test_a_time_nobody_said_is_never_saved(seeded):
                                    config=cfg(chat, said="let's do something Friday at my place"))
     assert out["done"] is False and "didn't say a time" in out["message"] and plan_of(chat)[0] is None
     assert tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat, said="8"))["done"] is True
+
+
+def test_a_time_in_a_group_chat_with_no_plan_starts_the_plan_with_the_group(seeded):
+    # scenario runner: "@SeatAll brunch Sunday 11am" hit "There is no plan in this chat yet", the model asked who's
+    # coming, the time was lost and the later RSVP had no plan. The time now starts the plan, as a budget does.
+    chat = str(sid("group-chat", "dinner_duo"))
+    out = tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat, BESTE, said="dinner Friday 8pm"))
+    assert out["done"] is True
+    start, _, _ = plan_of(chat)
+    assert (start.date(), start.strftime("%H:%M")) == (FRIDAY, "20:00")
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        people = {str(p.user_id) for p in s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id))}
+    assert str(plan.organizer_id) == BESTE and plan.group_id == sid("group", "dinner_duo")
+    assert {BESTE, str(sid("user", "alberto"))} <= people                 # the whole group, as resolve_participants would
+
+
+def test_no_time_said_and_no_plan_starts_nothing(seeded):
+    chat = "first-time-6"
+    out = tools.set_plan_time.func(time_of_day="19:00", date=FRIDAY.isoformat(), config=cfg(chat, said="let's hang out Friday"))
+    assert out["done"] is False
+    with session_scope() as s:
+        assert s.scalar(select(Plan).where(Plan.thread_id == chat)) is None

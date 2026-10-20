@@ -251,7 +251,6 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                             reply = text
 
     _log_usage(run, group_id, user_id, message, usage, started, gave_up=reply == GAVE_UP)
-    _save_occasion(run)
     end_key = run.get("plan_id") or group_id
     if end_key != start_key:
         _carry_over(start_key, end_key, already)
@@ -271,18 +270,6 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
         **({"shared_chat": shared_chat} if shared_chat and not shared else {}),   # the app offers to continue there
     }
-
-
-def _save_occasion(run: dict) -> None:
-    """Live routing knew the occasion ("Birthday"): save it on the plan this run ended on, if the plan has none yet
-    (the plan may have been created during the run). One place for it, so it is never lost when the chat is trimmed."""
-    occasion = (run.get("routing") or {}).get("occasion")
-    if occasion and run.get("plan_id"):
-        from app.persistence import plan_edits
-        try:
-            plan_edits.occasion_if_empty(run["plan_id"], occasion)
-        except Exception:
-            log.warning("could not save the occasion on plan %s", run.get("plan_id"), exc_info=True)
 
 
 def _add_usage(usage: dict, msg) -> None:

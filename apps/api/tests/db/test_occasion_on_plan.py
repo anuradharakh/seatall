@@ -28,14 +28,28 @@ def jev(env, monkeypatch):
     return fake
 
 
-def run(env, chat, message, mode, monkeypatch):
+def run(env, chat, message, mode, monkeypatch, seen=None):
     monkeypatch.setenv("SEATALL_ROUTING", mode)
     script = [call("resolve_participants", person_names=["Anu"]), AIMessage(content="Happy birthday plans!")]
-    env["mp"].setattr(runner, "agent", orchestrator.build_agent(ScriptedModel(script=script, seen=[]), env["saver"]))
+    model = ScriptedModel(script=script, seen=[])
+    env["mp"].setattr(runner, "agent", orchestrator.build_agent(model, env["saver"]))
     for _ in runner.run_agent_stream(BESTE, chat, message, "America/Chicago", persist=False):
         pass
+    if seen is not None:
+        seen.extend(model.seen)                                 # what each model call was shown
     with session_scope() as s:
         return s.scalar(select(Plan).where(Plan.thread_id == chat))
+
+
+def test_the_model_call_after_the_plan_is_made_already_sees_the_occasion_saved(env, jev, monkeypatch):
+    """The cause found in the traces: routing told the model the occasion was "saved on the plan" while it was only
+    saved after the run, so the model saved it itself (with the party size: a change that needs a yes) and stopped
+    to ask. Now it is saved the moment resolve_participants makes the plan."""
+    seen = []
+    run(env, "occ-6", "it's my birthday, dinner with Anu?", "on", monkeypatch, seen)
+    first, second = (msgs[0].content for msgs in seen)
+    assert "- Occasion: Birthday (saved on the plan" not in first          # no plan yet
+    assert "- Occasion: Birthday (saved on the plan" in second             # the very next call: saved, in the plan block
 
 
 def test_live_routing_saves_the_occasion_on_the_plan_it_created(env, jev, monkeypatch):

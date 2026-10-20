@@ -1047,19 +1047,25 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
     `date` is YYYY-MM-DD on the user's calendar; `time_of_day` a clock time ("20:00", "8pm") or a named time
     ("dinner", "lunch"), at the venue. Nothing needs confirming: nothing was agreed before. If the plan already has
     a time, use reschedule_plan (the organizer's yes); if someone else gave the time, it's a suggestion
-    (suggest_change), the organizer decides.
+    (suggest_change), the organizer decides. If the chat has no plan yet, this starts one (in a group chat, with
+    the group), so the time is never lost.
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
-    if not plan_id:
-        return {"done": False, "message": "There is no plan in this chat yet."}
-    refused = _not_organizer(plan_id, user_id)
-    if refused:
-        return {**refused, "message": "Only the organizer sets the plan's time; record it as a suggestion (suggest_change)."}
+    if plan_id:
+        refused = _not_organizer(plan_id, user_id)
+        if refused:
+            return {**refused, "message": "Only the organizer sets the plan's time; record it as a suggestion (suggest_change)."}
     if not said_a_time(run_state(config)):
         return {"done": False, "message": "They didn't say a time in this message: don't pick one. Check calendars "
                                           "(check_availability) or ask what time suits them."}
+    if not plan_id:
+        # "brunch Sunday 11am" with no plan yet: the time starts the plan (as a budget does), instead of a dead end
+        # that left the model asking who's coming while the time was dropped. The sender is its organizer.
+        plan_id = plan_store.open_plan_id(chat_id, user_id, None, lambda pid: bind_plan(config, pid))
+        if not plan_id:
+            return {"done": False, "message": "There is no plan in this chat yet."}
     try:
         when = _when(date, time_of_day, venue_tz, plan_id)
     except PlanActionError as exc:

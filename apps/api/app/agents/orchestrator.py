@@ -14,7 +14,7 @@ from langgraph.config import get_config
 from langgraph.prebuilt import create_react_agent
 
 from app.agents import plan_context
-from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state
+from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state, save_routing_occasion
 from app.agents.tools import ALL_TOOLS, tools_for
 from app.agents.prompt import build_system_prompt
 from app.persistence.checkpoint import get_checkpointer
@@ -68,6 +68,7 @@ def _prompt(state, config: RunnableConfig = None):
     user_tz, venue_tz = current_timezones(config)
     user_id, chat_id = current_ids(config)
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
+    save_routing_occasion(run_state(config))            # a plan made by the last tool call gets routing's occasion
     block = plan_context.build(chat_id, current_plan_ref(config), user_id)
     routing = run_state(config).get("routing")          # live routing mode only (S24b); None otherwise
     return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing))] + trim(clean_history(list(messages)))
