@@ -141,3 +141,16 @@ def test_a_new_area_after_the_places_were_found_asks_for_a_new_search(seeded):
             in plan_context.build(chat, pid, ANU))
     record_options(chat, ANU, [{"place_id": "p-down", "name": "Downtown Place"}], pid)      # searched again there
     assert "Next step" not in plan_context.build(chat, pid, ANU)
+
+
+def test_a_group_chat_with_no_plan_says_whose_chat_it_is(seeded):
+    # zoo traces (routing off): "@SeatAll Lincoln Park Zoo on Saturday afternoon?" got "Who's joining you?" or
+    # "Should I make a plan?": nothing told the agent this chat belongs to a group whose members are known
+    from app.agents import plan_context
+    from app.data import directory
+    directory.refresh()
+    line = plan_context._group_chat_line(str(sid("group-chat", "dinner_duo")))   # (another test made a plan there)
+    assert "This is the Dinner Duo group's chat (" in line and "Alberto" in line and "Beste" in line
+    assert "don't ask who's joining" in line
+    assert plan_context._group_chat_line("private-no-plan") == ""                      # a private chat: nothing
+    assert "group's chat" not in plan_context.build("private-no-plan", None, BESTE)

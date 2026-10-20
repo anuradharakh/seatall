@@ -30,6 +30,22 @@ def _plan_line(plan) -> str:
     return f"- {plan.id} — {plan.title or 'Untitled plan'} — {plan.status} — {_when(plan)}"
 
 
+def _group_chat_line(chat_id: str) -> str:
+    """In a group's chat, who a plan is for is already known: the agent asked "who's joining?" or "should I make a
+    plan?" after "@SeatAll Lincoln Park Zoo on Saturday afternoon?" (scenario traces), because nothing said whose chat
+    this is. '' outside a group chat."""
+    from app.data.directory import USERS
+    from app.services import resolution
+    group = resolution.group_for_chat(chat_id)
+    if not group:
+        return ""
+    names = [USERS[m["user_id"]].get("name") for m in group["members"]
+             if m["status"] == "active" and m["user_id"] in USERS]
+    return (f"\nThis is the {group['name']} group's chat ({', '.join(n for n in names if n)}). An outing suggested here "
+            "(\"the zoo on Saturday?\") is a plan for the whole group unless someone says it's only some of them: don't "
+            "ask who's joining, start it (resolve_participants with no names takes the group).")
+
+
 def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None) -> str:
     """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on). `routing` (live mode
     only) says whether the venue search is left out (a plan at someone's home), for the next step."""
@@ -42,7 +58,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
             if plan is None:
                 return ("# This plan\nThis chat has no plan yet. One is created when you resolve who is joining "
                         "(or when the organizer gives a day and time: set_plan_time). "
-                        "Don't call tools that need a plan until then." + other_lines)
+                        "Don't call tools that need a plan until then." + _group_chat_line(chat_id) + other_lines)
 
             me = _uuid(user_id)
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)))
