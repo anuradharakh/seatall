@@ -17,6 +17,7 @@ categories:
         typical_price_pp: $20–$60pp
         indoor_outdoor: Indoor / Outdoor
         notes: Most common plan. Check dietary needs across the group; budget surfaces most here. Weekend brunch books early.
+        food: 'yes'
         outdoor_possible: true
       fine_dining_tasting_menu:
         name: Fine Dining / Tasting Menu
@@ -29,6 +30,7 @@ categories:
         typical_price_pp: $80–$350pp
         indoor_outdoor: Indoor
         notes: Long lead time. Confirm the budget with everyone. Dress code may apply. Flag dietary needs early.
+        food: 'yes'
         outdoor_possible: false
       quick_bite_cafe_dessert:
         name: Quick Bite / Café / Dessert
@@ -42,6 +44,7 @@ categories:
         typical_price_pp: $5–$25pp
         indoor_outdoor: Indoor / Outdoor
         notes: Walk-in, low planning. A good add-on before or after something else (then it's mixed).
+        food: 'yes'
         outdoor_possible: true
       bar:
         name: Bar
@@ -56,6 +59,7 @@ categories:
         indoor_outdoor: Indoor / Outdoor
         notes: 'Reserve a table for 6+. Speakeasies and rooftops often need booking; rooftops depend on weather. Late night:
           flag next-day plans. At home: bring-list (bottles, mixers, ice) and rides home.'
+        food: maybe
         outdoor_possible: true
       club_dancing:
         name: Club / Dancing
@@ -68,6 +72,7 @@ categories:
         typical_price_pp: $20–$80pp incl. cover
         indoor_outdoor: Indoor
         notes: Cover charge; ID required; table packages for big groups; late night.
+        food: 'no'
         outdoor_possible: false
       karaoke:
         name: Karaoke
@@ -79,6 +84,7 @@ categories:
         typical_price_pp: $15–$35pp
         indoor_outdoor: Indoor
         notes: Book a private room for groups. Not everyone needs to sing.
+        food: maybe
         outdoor_possible: false
       bar_crawl:
         name: Bar Crawl
@@ -92,6 +98,7 @@ categories:
         indoor_outdoor: Indoor / Outdoor
         notes: 'Self-guided, or a ticketed themed crawl (Bucket Listers, Eventbrite). Several stops: the route and walking
           distance are the plan.'
+        food: maybe
         outdoor_possible: true
       watch_party:
         name: Watch Party
@@ -104,6 +111,7 @@ categories:
         typical_price_pp: $0–$40pp
         indoor_outdoor: Indoor
         notes: 'Big games fill sports bars: reserve for playoffs and the Super Bowl. At home: TV and streaming access, bring-list.'
+        food: maybe
         outdoor_possible: false
   Things to Do:
     section: things_to_do
@@ -121,6 +129,7 @@ categories:
         indoor_outdoor: Indoor
         notes: 'Fixed start time: punctuality matters. Popular shows sell out. Comedy clubs often have a two-drink minimum;
           bring cash to tip at drag shows.'
+        food: 'no'
         outdoor_possible: false
       concert_festival:
         name: Concert / Festival
@@ -133,6 +142,7 @@ categories:
         typical_price_pp: $30–$400pp
         indoor_outdoor: Indoor / Outdoor
         notes: 'Sells out fast; prices change. Festivals are multi-day: agree a meeting spot. Weather for outdoor venues.'
+        food: maybe
         outdoor_possible: true
       sports_event:
         name: Sports Event
@@ -145,6 +155,7 @@ categories:
         typical_price_pp: $25–$300pp
         indoor_outdoor: Indoor / Outdoor
         notes: Group seats may need coordinating; transport and parking.
+        food: maybe
         outdoor_possible: true
       movies:
         name: Movies
@@ -156,6 +167,7 @@ categories:
         typical_price_pp: $0–$25pp
         indoor_outdoor: Indoor
         notes: 'Fixed showtimes. At home: streaming access, snacks, who picks the movie.'
+        food: 'no'
         outdoor_possible: false
       museum_gallery_exhibit:
         name: Museum / Gallery / Exhibit
@@ -169,6 +181,7 @@ categories:
         typical_price_pp: $0–$80pp
         indoor_outdoor: Indoor
         notes: Illinois-resident free days; Lincoln Park Zoo is free. Special exhibits and immersive shows need timed tickets.
+        food: 'no'
         outdoor_possible: false
       activity_venue:
         name: Activity Venue
@@ -183,6 +196,7 @@ categories:
         indoor_outdoor: Indoor
         notes: Book lanes, rooms or bays for 6+. Escape rooms have strict player counts. Waivers and age or height limits
           at some.
+        food: 'no'
         outdoor_possible: false
       play_sports:
         name: Play Sports
@@ -195,6 +209,7 @@ categories:
         typical_price_pp: $0–$30pp
         indoor_outdoor: Indoor / Outdoor
         notes: Minimum and even player counts. Equipment. Weather for outdoor courts.
+        food: 'no'
         outdoor_possible: true
       fitness_dance_class:
         name: Fitness / Dance Class
@@ -206,6 +221,7 @@ categories:
         typical_price_pp: $15–$40pp
         indoor_outdoor: Indoor
         notes: Intro classes for mixed levels. Check cancellation policies.
+        food: 'no'
         outdoor_possible: false
       class_workshop:
         name: Class / Workshop
@@ -218,6 +234,7 @@ categories:
         typical_price_pp: $35–$150pp
         indoor_outdoor: Indoor
         notes: Dated sessions (Bucket Listers, Eventbrite, studios). Tell the instructor about dietary needs. Sometimes BYOB.
+        food: maybe
         outdoor_possible: false
       tour:
         name: Tour
@@ -230,6 +247,7 @@ categories:
         typical_price_pp: $20–$150pp
         indoor_outdoor: Outdoor / Indoor
         notes: Private tours for 6+. Weather for walking tours; boats run May–Oct.
+        food: 'no'
         outdoor_possible: true
       spa_wellness:
         name: Spa / Wellness
@@ -241,6 +259,7 @@ categories:
         typical_price_pp: $60–$200pp
         indoor_outdoor: Indoor
         notes: 'Pricey: check the budget first. Swimsuits; fixed time slots.'
+        food: 'no'
         outdoor_possible: false
       seasonal_event:
         name: Seasonal Event
@@ -253,6 +272,7 @@ categories:
         typical_price_pp: Free–$40pp
         indoor_outdoor: Outdoor
         notes: Only on certain dates. Farms usually need a car.
+        food: 'no'
         outdoor_possible: true
       volunteering:
         name: Volunteering
@@ -264,6 +284,7 @@ categories:
         typical_price_pp: Free
         indoor_outdoor: Indoor / Outdoor
         notes: Shift sign-up and waiver. A good team outing.
+        food: 'no'
         outdoor_possible: true
       meetup_community_event:
         name: Meetup / Community Event
@@ -276,6 +297,7 @@ categories:
         typical_price_pp: Free–$40pp
         indoor_outdoor: Indoor
         notes: 'Usually a free RSVP (Luma, Meetup). People may go on their own: the plan is often just who''s going together.'
+        food: 'no'
         outdoor_possible: false
   Out & About:
     section: hangouts
@@ -292,6 +314,7 @@ categories:
         indoor_outdoor: Outdoor
         notes: Weather critical. Bring-list (food, blankets, speakers). Lifeguards Memorial Day–Labor Day. Permits for very
           large groups.
+        food: maybe
         outdoor_possible: true
       outdoors_hike_bike_kayak_skate:
         name: Outdoors (Hike / Bike / Kayak / Skate)
@@ -304,6 +327,7 @@ categories:
         typical_price_pp: $0–$80pp
         indoor_outdoor: Outdoor
         notes: Weather and season. Fitness levels differ. Rentals (bikes, kayaks, skates) may need booking.
+        food: 'no'
         outdoor_possible: true
       market_street_festival:
         name: Market / Street Festival
@@ -317,6 +341,7 @@ categories:
         typical_price_pp: $0–$30pp
         indoor_outdoor: Outdoor
         notes: Fixed dates, mostly summer. Weather. Everyone eats or buys what they like.
+        food: maybe
         outdoor_possible: true
       shopping:
         name: Shopping
@@ -329,6 +354,7 @@ categories:
         typical_price_pp: Varies
         indoor_outdoor: Indoor
         notes: Store hours. Often paired with brunch or coffee (then it's mixed).
+        food: 'no'
         outdoor_possible: false
       study_work_session:
         name: Study / Work Session
@@ -341,6 +367,7 @@ categories:
         typical_price_pp: $0–$15pp
         indoor_outdoor: Indoor
         notes: Quiet place, WiFi and outlets.
+        food: 'no'
         outdoor_possible: false
   At Home:
     section: hangouts
@@ -357,6 +384,7 @@ categories:
         indoor_outdoor: Indoor
         notes: Player count depends on the game or on the controllers. Bring-list (games, snacks, drinks). Board game cafés
           are walk-in.
+        food: 'no'
         outdoor_possible: false
       host_cooks_dinner_party:
         name: Host Cooks (Dinner Party)
@@ -369,6 +397,7 @@ categories:
         typical_price_pp: $15–$40pp
         indoor_outdoor: Indoor
         notes: The host needs everyone's dietary needs early. Guests bring wine, sides, dessert.
+        food: 'yes'
         outdoor_possible: false
       everyone_brings_cooks_potluck_bbq_cook_together:
         name: Everyone Brings / Cooks (Potluck / BBQ / Cook Together)
@@ -382,6 +411,7 @@ categories:
         typical_price_pp: $10–$25pp
         indoor_outdoor: Indoor / Outdoor
         notes: 'Assign dishes so nothing is doubled; share dietary needs with everyone. BBQ: weather, grill and propane.'
+        food: 'yes'
         outdoor_possible: true
       house_party:
         name: House Party
@@ -393,6 +423,7 @@ categories:
         typical_price_pp: $10–$50pp
         indoor_outdoor: Indoor
         notes: Themes, costumes, playlist; the most coordination of any home plan. A pregame followed by going out is mixed.
+        food: maybe
         outdoor_possible: false
   Trips:
     section: things_to_do
@@ -410,6 +441,7 @@ categories:
         indoor_outdoor: Outdoor
         notes: 'Transport and lodging are the plan: SeatAll can''t book them yet, so it says so and helps with the date, the
           people and the cost split.'
+        food: maybe
         outdoor_possible: true
 rule_groups:
   none:

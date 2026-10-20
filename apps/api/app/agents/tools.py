@@ -5,6 +5,7 @@
 # reliable part). user_id / group_id are injected from the run config, never
 # provided by the model.
 
+import logging
 import re
 from typing import Optional
 
@@ -30,6 +31,8 @@ from app.services.group_resolver import (
 from app.services.availability_service import get_availability
 from app.services.places_service import PlacesService
 from app.services.consensus import score_and_rank
+
+log = logging.getLogger(__name__)
 from app.services import booking_flow, resolution
 from app.db.models import User
 from app.db.session import session_scope
@@ -87,7 +90,7 @@ def resolve_participants(
     group_id: Optional[str] = None,
     member_ids: Optional[list] = None,
     guest_preferences: Optional[list] = None,
-    food_outing: bool = True,
+    food_outing: Optional[bool] = None,
     replace_people: bool = False,
     confirm_invite: bool = False,
     options_after_invite: Optional[str] = None,
@@ -104,7 +107,8 @@ def resolve_participants(
         clarification you were given (never invent ids).
       - guest_preferences: preferences the user stated about someone NOT on SeatAll
         ("Jordan is vegan") as [{name, cuisines, dietary, avoid, budget_per_person}].
-      - food_outing: False for coffee/drinks/non-food plans (no dietary questions).
+      - food_outing: True for a meal, False for a plan with no food; leave it out when unsure. Dietary needs
+        are shown (and asked about) only for a food outing; restaurant searches always include them anyway.
       - replace_people: True ONLY when the person says these are the only people ("just me and Beste").
         Otherwise names are ADDED to whoever is already in the plan; nobody is dropped by omission.
       - confirm_invite: in a private chat, adding someone to an existing plan first returns
@@ -213,10 +217,15 @@ def resolve_participants(
     with session_scope() as s:
         overrides = plan_overrides(s, chat_id, current_plan_ref(config))       # this plan's one-off / friend-stated preferences
         budget_set = plan_store.plan_budget(s, chat_id, current_plan_ref(config))   # said in chat: survives a new roster
+    food = _is_food(config, food_outing)
     plan = resolution.build_plan_profile(
         user_id, member_ids_out, guest_ids, extra_guests=extra, group=group,
-        food=food_outing, pending_ids=pending, overrides=overrides, plan_budget=budget_set,
+        food=food, pending_ids=pending, overrides=overrides, plan_budget=budget_set,
     )
+    if not food:
+        # Only once we know it's food (the outing sheet's "food: yes", or the model said so): a birthday at home or a
+        # zoo trip never talks about gluten-free and vegan. Searches still use everyone's needs (_plan_dietary).
+        plan.pop("dietary_must_accommodate", None)
     solo = plan["member_count"] == 1 and not unknown
     recorded = plan_store.record_participants(chat_id, user_id, group["group_id"] if group else None, member_ids_out,
                                               current_plan_ref(config), bind)
@@ -243,6 +252,36 @@ def resolve_participants(
         "privacy": "dietary_must_accommodate and the other needs are the group's, combined: talk about them in "
                    "aggregate and never say which person has which, unless they said it themselves in this chat.",
     }
+
+
+def _is_food(config, said: Optional[bool]) -> bool:
+    """Does this outing involve eating? What the model said wins; else live routing's activity (the outing sheet's
+    `food` column: only "yes" counts; "maybe", "no" and not known are not food)."""
+    if said is not None:
+        return bool(said)
+    return ((run_state(config).get("routing") or {}).get("food") == "yes")
+
+
+def _plan_dietary(config, chat_id: str, said: Optional[list]) -> list[str]:
+    """The dietary needs a search ranks by: what the model passed, plus everyone in the plan's (in code, so a need
+    is never dropped because the model didn't copy it over, or because it wasn't shown for a non-food outing)."""
+    out = [str(d).lower() for d in (said or []) if d]
+    try:
+        with session_scope() as s:
+            plan = plan_store.current_plan(s, chat_id, current_plan_ref(config))
+            if plan is None:
+                return out
+            members = plan_store.participant_user_ids(s, chat_id, str(plan.id))
+            overrides = plan_overrides(s, chat_id, str(plan.id))
+        if not members:
+            return out
+        extra = [_chat_guest(r) for r in get_guest_records(chat_id, None, current_plan_ref(config))]
+        profile = resolution.build_plan_profile(members[0], members, [], extra_guests=extra, food=True,
+                                                overrides=overrides)
+        out += [str(d).lower() for d in profile.get("dietary_must_accommodate") or []]
+    except Exception:
+        log.warning("could not read the plan's dietary needs (chat=%s)", chat_id, exc_info=True)
+    return list(dict.fromkeys(out))
 
 
 def _saved_option_names(chat_id: str, plan_ref: Optional[str], limit: int = 5) -> list[str]:
@@ -407,11 +446,12 @@ def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = Non
 
 
 def _restaurant_query(name=None, cuisine=None, vibe=None, dietary=None, area=None) -> str:
-    """The Places text query: the name for a named venue, else cuisine, vibe, dietary needs and the area."""
+    """The Places text query: the name for a named venue, else cuisine, vibe and the area. Dietary needs are NOT in
+    the query: "vegan friendly" narrowed the results to vegan-focused places, while a vegan eats well at most places
+    with vegan options. The ranking scores them instead (consensus: vegetarian options up, steakhouses and BBQ down)."""
     if name:
         return name                     # named-venue lookup: let the name drive the query so Places can match it
     parts = [p for p in (cuisine, vibe) if p]
-    parts.extend(f"{d} friendly" for d in (dietary or []) if d)
     parts.append("restaurants")
     if area and area.strip():
         parts.append(f"in {area.strip()}")
@@ -482,13 +522,13 @@ def rank_venues(
     resolve_participants' budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
     with a `group_match_score`, human-readable `match_reasons` and an `option_id` for each.
     """
+    user_id, chat_id = current_ids(config)
     wanted = {
         "cuisines": [str(c).lower() for c in (cuisines or [])],
-        "dietary": [str(d).lower() for d in (dietary or [])],
+        "dietary": _plan_dietary(config, chat_id, dietary),
         "avoid": [str(a).lower() for a in (avoid or [])],
         "budget_target": budget_target or {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier),
     }
-    user_id, chat_id = current_ids(config)
     ranked = score_and_rank(_complete_venues(config, chat_id, venues), wanted)
     ranked = plan_store.record_options(chat_id, user_id, ranked, current_plan_ref(config),
                                        lambda pid: bind_plan(config, pid))  # adds `option_id` to each venue
@@ -541,7 +581,7 @@ def scout_venues(
         want = to_clock(time_of_day) if time_of_day else plan_time
         party = party_size or plan_party
         wanted = {"cuisines": [str(c).lower() for c in (cuisines or [])],
-                  "dietary": [str(d).lower() for d in (dietary or [])],
+                  "dietary": _plan_dietary(config, chat_id, dietary),
                   "avoid": [str(a).lower() for a in (avoid or [])],
                   "budget_target": {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier)}
         found = venue_scout.scout(results, wanted, day, party, want)

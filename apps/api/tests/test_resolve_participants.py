@@ -74,7 +74,7 @@ def test_group_chat_defaults_to_its_group():
 
 def test_stranger_sharing_a_members_name_is_a_guest():
     r = run("user_001", chat_id="jordan_chat", people_text="Jordan", person_names=["Jordan"],
-            guest_preferences=[{"name": "Jordan", "dietary": ["vegan"]}])
+            guest_preferences=[{"name": "Jordan", "dietary": ["vegan"]}], food_outing=True)       # a meal (4b)
     assert "vegan" in r["dietary_must_accommodate"]
     assert r["unknown_participants"] == []
     assert "user_010" not in r["member_ids"]  # Jordan Lee is not Alberto's friend

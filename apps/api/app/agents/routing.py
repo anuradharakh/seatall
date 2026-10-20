@@ -468,7 +468,8 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
 
 def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:
     """What an agent run needs from routing. Shadow: label in the background and return None (no delay, no
-    prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt. Off: nothing."""
+    prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt (plus "occasion" and
+    "food", the activity's yes / maybe / no from the outing sheet, when known). Off: nothing."""
     m = mode()
     if m == "off":
         return None
@@ -477,6 +478,8 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
         return None
     f = route(chat_id, plan_id, user_id, message)
     line, secs = plan_line(f), sections(f)
+    # does the activity involve eating (the outing sheet's food column): dietary needs come up only for "yes"
+    food = f.current.facts.get("food") if f.status in ("clear", "kept") and f.current is not None else None
     out = {"line": line, "sections": secs, "restaurants": f.restaurants,
-           **({"occasion": f.occasion.name} if f.occasion is not None else {})}
-    return out if (line or secs or f.restaurants != FULL or f.occasion is not None) else None
+           **({"occasion": f.occasion.name} if f.occasion is not None else {}), **({"food": food} if food else {})}
+    return out if (line or secs or f.restaurants != FULL or f.occasion is not None or food) else None

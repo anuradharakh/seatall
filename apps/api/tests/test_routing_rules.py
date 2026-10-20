@@ -267,3 +267,11 @@ def test_only_the_category_known_carries_on_like_unclear():
     first = routing.plan_line(f(d("any_food_and_drinks", 0.9)))
     assert first.startswith("Outing: Food & Drinks") and "activity not said" in first and routing.CARRY_ON in first
     assert routing.ASKED_ONCE in routing.plan_line(f(d("any_food_and_drinks", 0.9), asked=True))   # never twice
+
+
+def test_every_activity_says_whether_it_involves_food():
+    from app.registry import outings
+    acts = {k: a.facts.get("food") for k, a in outings.load().items()}
+    assert len(acts) == 32 and set(acts.values()) == {"yes", "maybe", "no"}
+    assert acts["restaurant_meal"] == "yes" and acts["everyone_brings_cooks_potluck_bbq_cook_together"] == "yes"
+    assert acts["museum_gallery_exhibit"] == "no" and acts["bar"] == "maybe"

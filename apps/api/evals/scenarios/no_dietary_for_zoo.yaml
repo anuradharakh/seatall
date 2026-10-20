@@ -7,6 +7,7 @@ tags: [preferences]
 messages:
   - {from: beste, text: "@SeatAll Lincoln Park Zoo on Saturday afternoon?"}
 expect:
-  - tool_args: {resolve_participants: {food_outing: false}}
-    tools_called: [resolve_participants]
+  # The code decides whether it's food (4b: the model's food_outing, else the outing sheet), so the model no longer
+  # has to pass food_outing=false: what matters is the reply.
+  - tools_called: [resolve_participants]
     reply_must_not_contain: [vegan, vegetarian, gluten]
