@@ -18,7 +18,32 @@ The CIMD is hosted on GitHub Pages from the public repo `alberto-avila/luma-mcp-
 private repo (like this one) needs a paid plan, which is why it lives there. Its `client_id` must
 be exactly that URL. If you change the callback port, change `redirect_uris` there too.
 
-## Status: EV1 + EV3
+## Status: EV1 + EV3 + EV2
+
+### EV2: sign in once (`scripts/authorize.py`)
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.authorize                # browser: sign in as SeatAll, Authorize
+.\.venv\Scripts\python.exe -m scripts.authorize --no-browser   # prints the link for a private window
+.\.venv\Scripts\python.exe -m scripts.authorize --status       # signed in? (never prints the token)
+.\.venv\Scripts\python.exe -m scripts.authorize --sign-out
+```
+
+**How it works:**
+- **Which account gets the token.** Luma gives it to whichever account the browser is signed in
+  to. `authorize` always starts fresh, then prints the name of the account it got; check that it
+  says SeatAll.
+- **Where it's kept.** The sign-in is saved under `LUMA_TOKEN_DIR`, by default
+  `apps/luma_events/.luma_tokens/`, which is git-ignored.
+- **After that, no browser.** Everything connects without one (`connect()`, `capture.py`, and
+  later the API). FastMCP renews the 24 h access token with the refresh token and saves it again.
+- **When it can't sign in.** If renewing fails or nothing is saved, `connect()` raises
+  `LumaNotAuthorized` ("run scripts.authorize"). It never opens a browser and never hangs.
+  Network failures raise `LumaUnavailable`.
+- **Read-only.** Only `search_events` and `get_self` (the name check) can be called. Any other
+  tool raises `PermissionError` before it reaches Luma.
+- **Keep the token private.** It can act as the SeatAll Luma account. Before Cloud Run it moves
+  to Postgres, encrypted like the Google Calendar tokens.
 
 ### EV3: normalize (`app/normalize.py`, `app/schemas.py`)
 
@@ -51,12 +76,13 @@ approval_required
 cd apps/luma_events
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m scripts.capture        # browser opens: sign in to Luma, Authorize
+.\.venv\Scripts\python.exe -m scripts.authorize      # once (EV2)
+.\.venv\Scripts\python.exe -m scripts.capture        # uses the saved sign-in
 ```
 
 This writes `tests/fixtures/luma_tools.json` and `tests/fixtures/luma_search_<query>.json` (the
-arguments sent and the raw result). It also prints whether the token has a refresh token. Look
-the files over before committing them: they should hold public event data only.
+arguments sent and the raw result). Look the files over before committing them: they should hold
+public event data only.
 
 ### What Luma returns (captured 2026-10-21)
 
@@ -78,4 +104,4 @@ the files over before committing them: they should hold public event data only.
 - **The token** comes with a refresh token and lasts 24 h (`expires_in=86400`).
 - **The token is not read-only.** `scope` is empty, so it can call every tool the account can
   (create_event, invite_guests, create_blast, …). The service calls only a fixed allowlist
-  (`search_events`, later `get_event`). Use a dedicated SeatAll Luma account, not a personal one.
+  (`luma_client.ALLOWED_TOOLS`). Use a dedicated SeatAll Luma account, not a personal one.

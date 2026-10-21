@@ -17,6 +17,7 @@ DEFAULT_MCP_URL = "https://mcp.luma.com"
 DEFAULT_CLIENT_METADATA_URL = "https://alberto-avila.github.io/luma-mcp-client/oauth/luma-client.json"
 DEFAULT_CALLBACK_PORT = 8765
 DEFAULT_CITY = "Chicago"
+DEFAULT_TOKEN_DIR = Path(__file__).resolve().parent.parent / ".luma_tokens"   # git-ignored
 
 
 def mcp_url() -> str:
@@ -29,3 +30,8 @@ def client_metadata_url() -> str:
 
 def callback_port() -> int:
     return int(os.getenv("LUMA_CALLBACK_PORT", str(DEFAULT_CALLBACK_PORT)))
+
+
+def token_dir() -> Path:
+    """Where the SeatAll Luma account's sign-in is saved. It can act as that account: keep it private."""
+    return Path(os.getenv("LUMA_TOKEN_DIR") or DEFAULT_TOKEN_DIR)
