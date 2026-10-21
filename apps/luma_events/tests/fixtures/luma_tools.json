@@ -1,0 +1,336 @@
+{
+  "tools": [
+    {
+      "name": "lookup_entity",
+      "description": "Resolve a Luma URL (luma.com or lu.ma) or slug to an event or calendar's type, ID, and basic details.\nUse shared links here first, then pass the ID to other tools.\nPrivate links expose only basic metadata, not guest lists, private locations, or management access.\nReturns `entity: null` if unmatched; this is not a slug availability check."
+    },
+    {
+      "name": "search_cover_images",
+      "description": "Search Luma’s gallery of stock event cover images by keyword, e.g. “dinner party” or “hackathon”. Each result has an `image_url` to pass as `cover_url` to `create_event` or `update_event`, plus a description, tags, and dominant colors to help pick one that fits the event."
+    },
+    {
+      "name": "search_places",
+      "description": "Search Google Maps for a venue or address and get up to 5 candidates.\nUse it to confirm the right place with the user before creating or updating an event, then pass the chosen `place_id` as `geo_address_json: { type: 'google', place_id }`.\nSkip it when the address is unambiguous — `geo_address_json: { type: 'lookup', query }` resolves the top result directly."
+    },
+    {
+      "name": "get_event",
+      "description": "Get information for an event, scoped to your role.\nManagers get full settings (`view: 'manage'`): the description as `description_md` markdown, hosts with contact info, `ticket_types`, `registration_questions` (with the IDs the question tools take), and `guest_counts` by status.\nGuests, invitees, and non-manager hosts get the guest-facing event summary (`view: 'guest'`), with location and meeting details once approved.\nPublic events can be looked up by anyone (`view: 'public'`); private events you have no connection to return not found."
+    },
+    {
+      "name": "list_events",
+      "description": "List events you're hosting or attending, with your relationship and accessible location or meeting details. Upcoming events sort soonest-first; past events newest-first. Use `get_event` for full details. Paginated."
+    },
+    {
+      "name": "search_events",
+      "description": "Search upcoming public events on Luma by keyword.\nPass `location` (free text, geocoded server-side) to return only events in that area — an empty result means nothing matched there, so retry without `location` for worldwide matches.\nOr pass `latitude`/`longitude` to rank events near that point first, followed by matches from elsewhere.\nNarrow to a time window with `after`/`before` (filtering on event start time) — only upcoming events are searchable.\nReturns a single ranked page of concise event summaries with any location or meeting details available to you."
+    },
+    {
+      "name": "create_event",
+      "description": "Create an event on a calendar you manage (see `list_calendars`).\nVisibility, guest list, and the feedback email default to the calendar's `event_defaults` (see `get_calendar`); pass `visibility` or `feedback_email` to override them.\nQueues a confirmation email to the host.\n\n- For in-person venues, prefer `geo_address_json: { type: 'lookup', query }`; unmatched addresses are stored as text. Use `search_places` first for ambiguous venues.\n- For online events, pass `meeting_url`, or `create_meeting` to have Luma create a Zoom or Google Meet link.\n- Omit all location fields for location TBD.\n\nRequire registration approval with `ticket_types[].require_approval: true`.\nPass `registration_questions` to collect answers at registration; see `add_registration_question` for question types.\nReturns the `get_event` manage view, including the event URL."
+    },
+    {
+      "name": "update_event",
+      "description": "Update an event you manage; omitted fields stay unchanged.\nChanges affect the live event page.\nFor in-person venues, prefer `geo_address_json: { type: 'lookup', query }`; for online events, use `meeting_url`, or `create_meeting` for a new Zoom or Google Meet link.\nChanges to the name, time, or location can send push notifications; set `email_guests: true` only when the user also wants email notifications.\nReturns the `get_event` manage view."
+    },
+    {
+      "name": "add_host",
+      "description": "Add a host to an event you manage, by email.\nThe person is emailed an invite, and gets a Luma account if they don't have one.\nOnly works on standalone events, not series.\n\n- `manager` hosts (the default) can edit the event and its guests.\n- `check-in` hosts can only check guests in at the door, and are always hidden.\n- `none` hosts appear on the event page without management access.\n\nHidden hosts (`is_visible: false`) get access without appearing on the event page.\nAdding existing check-in staff as `manager` upgrades them; use `update_host` for other changes to an existing host.\nReturns the event's hosts, hidden ones included."
+    },
+    {
+      "name": "update_host",
+      "description": "Change a host's access level or visibility on an event you manage, by email (see `hosts` on `get_event`).\n`manager` hosts can edit the event and its guests; `check-in` hosts can only check guests in at the door and are never shown on the event page; `none` hosts appear on the event page with no access.\nOnly the fields you pass change.\nThe event creator's access level can't be changed.\nReturns the event's hosts, hidden ones included."
+    },
+    {
+      "name": "remove_host",
+      "description": "Remove a host from an event you manage, by email (see `hosts` on `get_event`). The event creator can't be removed. Returns the event's remaining hosts."
+    },
+    {
+      "name": "get_guest",
+      "description": "Get detailed information for a guest on an event you manage, including contact information, registration answers, check-in code, tickets, and order and refund amounts. `id` can be the guest ID (gst-), ticket key, guest key (g-), or the user's email."
+    },
+    {
+      "name": "list_guests",
+      "description": "List guests registered or invited to an event you manage, including contact information, registration answers, check-in codes, and `event_tickets`. Use `get_guest` for a single guest's order and refund amounts in `event_ticket_orders`. Paginated."
+    },
+    {
+      "name": "search_people",
+      "description": "Find people to invite to an event you manage, limited to members of calendars you admin and imported contacts, ranked by connection strength.\nIncludes this event's `approval_status` and `invited_at`.\nAsk the user before inviting if multiple people plausibly match or the top match is unclear; ranking doesn't prove identity.\nResults without `email` can't be invited through `invite_guests`.\nPaginated."
+    },
+    {
+      "name": "update_guest_status",
+      "description": "Approve, decline, waitlist, or move back to pending a guest on an event you manage. `guest_id` accepts the guest ID (gst-), a ticket key, a guest key (g-), or the guest's email. The guest is emailed about the change unless `send_email` is false. Returns the updated guest."
+    },
+    {
+      "name": "update_guest_tickets",
+      "description": "Add or remove tickets on a guest of an event you manage, such as moving someone to a VIP ticket or giving them an extra ticket.\nAdded tickets are complimentary ($0) even on paid ticket types and can go over capacity.\nRemoved tickets are invalidated without a refund, and the guest must keep at least one ticket.\nTicket IDs are in `event_tickets` on `get_guest`; ticket type IDs are in `ticket_types` on `get_event`.\nGuests with a payment in progress can't be changed.\nOnly works on standalone events, not series.\nReturns the updated guest."
+    },
+    {
+      "name": "invite_guests",
+      "description": "Email invites to up to 100 guests for an event you manage. Sends run in the background and count against the calendar's send limit. Existing invitees and registrants are skipped; unsubscribed people and those blocking the host are also skipped and listed under `skipped`. Resolve names without emails through `search_people` first, asking the user to disambiguate plausible matches before inviting."
+    },
+    {
+      "name": "get_calendar",
+      "description": "Get information about a calendar that you have manage access for, including `event_defaults`: the visibility, guest list, and feedback email settings new events start with."
+    },
+    {
+      "name": "list_calendars",
+      "description": "List calendars you manage — as a direct admin or through an organization you admin. Sorted by name. Returns the same calendar shape as `get_calendar`."
+    },
+    {
+      "name": "list_organizations",
+      "description": "List organizations you admin. Organizations group team calendars under one plan. Use an `id` with `list_organization_calendars`, `list_organization_admins`, or `add_calendar_to_organization`."
+    },
+    {
+      "name": "list_organization_admins",
+      "description": "List the admins of an organization you admin (see `list_organizations`). Organization admins manage every calendar in the organization."
+    },
+    {
+      "name": "list_organization_calendars",
+      "description": "List the calendars in an organization you admin (see `list_organizations`). Sorted by name. Returns the same calendar shape as `get_calendar`. Paginated."
+    },
+    {
+      "name": "list_calendar_contacts",
+      "description": "List or search the audience of a calendar you manage, without needing an event.\nReturns names, emails, tags, registration and check-in counts, revenue in USD cents, and membership details.\n\n- Search by name or email; filter by tag names or IDs (matching any tag), membership tier, or membership status. Use `list_calendar_contact_tags` to find available tags.\n- Sort by join date (`created_at`, the default), name, registrations (`event_approved_count`), check-ins (`event_checked_in_count`), or revenue. Always sorted descending: newest first for join date, highest first for counts and revenue, Z–A for names.\n\nPaginated."
+    },
+    {
+      "name": "list_calendar_contact_tags",
+      "description": "List the tags used to organize contacts on a calendar you manage. Returns tag IDs, names, and colors. Use the IDs or names to filter `list_calendar_contacts`."
+    },
+    {
+      "name": "list_calendar_event_tags",
+      "description": "List the tags used to group events on a calendar you manage. Returns tag IDs, names, and colors. `list_calendar_events` shows each event's tags by name."
+    },
+    {
+      "name": "import_calendar_contacts",
+      "description": "Add up to 500 people to the contacts of a calendar you manage, by email, so you can invite them to events and send them newsletters. Nobody is emailed. Imports run in the background and count against the calendar's import limit; people who are already contacts don't count, so re-importing them is a way to tag them in bulk. Existing Luma users keep their own name. Optionally tag everyone in the import with existing contact tags (see `list_calendar_contact_tags`)."
+    },
+    {
+      "name": "update_calendar_contact_status",
+      "description": "Remove, block, or restore a contact on a calendar you manage.\n`removed` takes them off your contacts, so they stop getting your invites and newsletters, but they can follow again on their own.\n`blocked` also stops them from following the calendar or joining its events.\n`active` restores a removed or blocked contact.\nThe contact isn't notified.\nContacts with a paid membership can't be removed or blocked here, since that cancels the membership without a refund; the user has to do it in the Luma app.\nConfirm with the user before removing or blocking."
+    },
+    {
+      "name": "create_calendar_contact_tag",
+      "description": "Create a tag for organizing contacts on a calendar you manage. Tag names are unique per calendar. Apply it with `apply_calendar_contact_tag` or while importing with `import_calendar_contacts`. Returns the calendar's contact tags."
+    },
+    {
+      "name": "update_calendar_contact_tag",
+      "description": "Rename or recolor a contact tag on a calendar you manage (see `list_calendar_contact_tags`). Only the fields you pass change. Returns the calendar's contact tags."
+    },
+    {
+      "name": "delete_calendar_contact_tag",
+      "description": "Delete a contact tag on a calendar you manage and take it off every contact that has it. The contacts themselves stay. Confirm with the user first. Returns the calendar's remaining contact tags."
+    },
+    {
+      "name": "apply_calendar_contact_tag",
+      "description": "Tag up to 500 contacts on a calendar you manage. People who aren't contacts of the calendar are skipped and counted in `skipped_count`; add them with `import_calendar_contacts` first. Contacts who already have the tag are unchanged."
+    },
+    {
+      "name": "unapply_calendar_contact_tag",
+      "description": "Take a tag off up to 500 contacts on a calendar you manage. The tag and the contacts stay; use `delete_calendar_contact_tag` to delete the tag itself. People who aren't contacts of the calendar are counted in `skipped_count`."
+    },
+    {
+      "name": "create_calendar_event_tag",
+      "description": "Create a tag for grouping events on a calendar you manage, such as “Workshops” or “Meetups”. Visitors can filter the calendar page by tag. Tag names are unique per calendar. Apply it with `apply_calendar_event_tag`. Returns the calendar's event tags."
+    },
+    {
+      "name": "update_calendar_event_tag",
+      "description": "Rename or recolor an event tag on a calendar you manage (see `list_calendar_event_tags`). Only the fields you pass change. Returns the calendar's event tags."
+    },
+    {
+      "name": "delete_calendar_event_tag",
+      "description": "Delete an event tag on a calendar you manage and take it off every event that has it. The events themselves stay on the calendar. Confirm with the user first. Returns the calendar's remaining event tags."
+    },
+    {
+      "name": "apply_calendar_event_tag",
+      "description": "Tag up to 50 Luma events on a calendar you manage, including pending submissions. Pass event IDs (evt-) from `list_calendar_events`. External listings and events not on the calendar are skipped and counted in `skipped_count`. Events that already have the tag are unchanged."
+    },
+    {
+      "name": "unapply_calendar_event_tag",
+      "description": "Take a tag off up to 50 events on a calendar you manage. The tag and the events stay; use `delete_calendar_event_tag` to delete the tag itself. Events not on the calendar are counted in `skipped_count`."
+    },
+    {
+      "name": "create_calendar",
+      "description": "Create a team calendar you manage, for publishing a series of events and building an audience.\nOnly the name is required; a default avatar and matching tint color are picked when omitted.\nOptionally set the city (`location: { type: 'lookup', query: 'Miami Beach, FL' }`), launch status, website, and social handles, in the same formats as `update_calendar`.\nPass `organization_id` to create it inside an organization you admin, on the organization's plan.\nAdd events with `create_event`.\nReturns the same calendar shape as `get_calendar`."
+    },
+    {
+      "name": "add_calendar_to_organization",
+      "description": "Move a team calendar you manage into an organization you admin (see `list_organizations`).\nThe calendar gets the organization's plan, and any Luma Plus subscription it had on its own is canceled.\nPersonal calendars and calendars already in another organization can't be added.\nReturns the same calendar shape as `get_calendar`."
+    },
+    {
+      "name": "add_organization_admins",
+      "description": "Make people admins of an organization you admin, by email.\nOrganization admins get full manage access to every calendar in the organization, can add and remove other admins, and manage its plan.\nEach new admin is emailed, and anyone without a Luma account gets one; existing admins are skipped.\nReturns the organization's admins after the add."
+    },
+    {
+      "name": "remove_organization_admins",
+      "description": "Remove admins from an organization you admin, by email (see `list_organization_admins`).\nThis removes only the organization admin role: anyone who is also a direct admin of one of its calendars keeps that access (see `list_calendar_admins`).\nEvery email must belong to a current admin, and at least one admin must remain.\nReturns the organization's admins after the removal."
+    },
+    {
+      "name": "update_calendar",
+      "description": "Update a team calendar you manage: name, URL slug, short description, avatar (an image already uploaded to the Luma CDN), tint color, launch status, city, website, social handles (Instagram, X/Twitter, YouTube, TikTok, LinkedIn), or `event_defaults` (visibility, guest list, and feedback email for new events; existing events keep their settings, so change those with `update_event`).\nOnly provided fields change; pass null or an empty string to clear a website or handle.\nPersonal calendars can't be updated here.\n\n- Handles accept a bare handle, an @handle, or a profile URL.\n- A taken slug returns an error; to move a slug between two calendars you manage, change the old calendar's slug first.\n- Set the city with `location: { type: 'lookup', query: 'Miami Beach, FL' }`, or `null` to clear it; the calendar's timezone and coordinate follow the city.\n- `launched` means Active; `coming-soon` shows a placeholder page while visitors can still follow and submit events; `archived` stops new follows and visitor event submissions.\n\nReturns the same calendar shape as `get_calendar`."
+    },
+    {
+      "name": "add_calendar_admins",
+      "description": "Make people admins of a calendar you manage, by email.\nAdmins get full manage access to the calendar and its events.\nEach new admin is emailed, and anyone without a Luma account gets one; existing admins are skipped.\nOn a Luma Plus calendar, adds that need more paid admin seats are refused — the user has to add those admins in the Luma app, where they can confirm the charge.\nReturns the calendar's admins after the add."
+    },
+    {
+      "name": "list_calendar_admins",
+      "description": "List the direct admins of a calendar you manage. Admins of the calendar's organization also manage it but aren't listed here; see `list_organization_admins`."
+    },
+    {
+      "name": "remove_calendar_admins",
+      "description": "Remove admins from a calendar you manage, by email (see `list_calendar_admins`).\nThis removes only the direct admin role: organization admins keep managing the calendar through the organization (see `list_organization_admins`).\nOn a Luma Plus calendar, the paid admin seat count shrinks to match.\nEvery email must belong to a current admin, and at least one admin must remain.\nReturns the calendar's admins after the removal."
+    },
+    {
+      "name": "list_calendar_events",
+      "description": "List events on a calendar you manage (see `list_calendars`), including events you don't host.\nUpcoming events sort soonest-first; past events newest-first.\nPaginated.\n\n- `platform: 'luma'` entries are Luma events: `access: 'manage'` permits editing; `access: 'view'` means listed events managed elsewhere, with city-level locations. Pending submissions have `access: 'view'` until approved. Use `get_event` for full details.\n- `platform: 'external'` entries are listings for events hosted off Luma: `url` links to the event elsewhere and `host` is free text. They have no `access`, and the event tools (`get_event`, `update_event`, guests) don't apply; only `approve_calendar_events` / `reject_calendar_events` apply while pending, and `remove_calendar_events` once approved."
+    },
+    {
+      "name": "list_pending_calendar_events",
+      "description": "List upcoming pending event submissions across every calendar you manage (see `list_calendars`), soonest first, so you can find the queues that need review without checking each calendar.\nPass `organization_id` (see `list_organizations`) to only include that organization's calendars.\nEach entry has the same shape as `list_calendar_events` with `status: 'pending'`, plus the `calendar` it was submitted to.\nApprove or reject with `approve_calendar_events` / `reject_calendar_events` using that calendar's `id`.\nPaginated."
+    },
+    {
+      "name": "add_calendar_event",
+      "description": "List an existing event on a calendar you manage, without making the calendar a host.\nTo make a new event the calendar hosts, use `create_event` instead.\n\n- Pass a Luma event with `{ platform: 'luma', event_id }`.\n- Pass an event hosted off Luma with `{ platform: 'external', url, name, start_at, duration_interval, timezone }` plus optional `geo_address_json` and free-text `host`.\n\nIt's approved immediately unless `submission_mode` is `pending`.\nIf the Luma event already has a pending submission, automatic approval approves it and notifies its original submitter.\nUndo the listing with `remove_calendar_events`; delivered notifications cannot be recalled."
+    },
+    {
+      "name": "approve_calendar_events",
+      "description": "Approve up to 50 pending event submissions on a calendar you manage. Find submissions with `list_calendar_events` using `status: 'pending'`, then pass their `id`s. Each event becomes visible on the calendar and its submitter is notified. This preserves any management access granted with the submission. Only pending submissions can be approved. Each ID succeeds or fails on its own; failures are listed under `errors`."
+    },
+    {
+      "name": "reject_calendar_events",
+      "description": "Reject up to 50 pending event submissions on a calendar you manage. Find submissions with `list_calendar_events` using `status: 'pending'`, then pass their `id`s. Submitters aren't emailed unless you pass `notify_submitter: true` or a plain-text `message` explaining the rejection, which is sent to every submitter in the call. Only pending submissions can be rejected; to take an already-approved event off the calendar, use `remove_calendar_events`. This does not cancel the underlying events. Each ID succeeds or fails on its own; failures are listed under `errors`."
+    },
+    {
+      "name": "remove_calendar_events",
+      "description": "Remove up to 50 approved events from a calendar you manage, the same as removing them from the calendar dashboard. Find them with `list_calendar_events`, then pass their `id`s. Removed events no longer appear on the calendar, their calendar tags are cleared, and any management access the calendar had through the listing is revoked. Submitters are not notified, and the underlying events are not cancelled or changed. Events the calendar hosts itself can't be removed; hide them with `update_event` (`visibility`) or cancel them instead. For pending submissions, use `reject_calendar_events`. Each ID succeeds or fails on its own; failures are listed under `errors`."
+    },
+    {
+      "name": "list_membership_tiers",
+      "description": "List the membership tiers of a calendar you manage, including hidden ones (`is_hidden`). Returns tier IDs, names, pricing (`access_info`), and registration questions. Use the IDs with `add_to_membership` or to filter `list_calendar_contacts` by tier. Paginated."
+    },
+    {
+      "name": "add_to_membership",
+      "description": "Add someone by email to a free membership tier of a calendar you manage, approved right away.\nThey're added to the calendar's contacts if they aren't already, and get the tier's welcome email, which uses one of the calendar's weekly sends.\nOnly free tiers: paid tiers have to be joined by the member, or comped in the Luma app.\nFails if they already have a membership; use `update_membership_status` to approve a pending one.\nConfirm with the user before adding."
+    },
+    {
+      "name": "update_membership_status",
+      "description": "Approve or decline a contact's membership on a calendar you manage.\nUse `list_calendar_contacts` with `membership_status: pending` to find applications.\n\n- Approving a pending application on a paid tier charges the card they applied with and starts their subscription; they get an approval email. The resulting status `approved-pending-payment` means they still have to confirm payment, and `pending` means the charge is still processing.\n- Declining ends their membership without notifying them. Paid memberships that are already active can't be declined here, since that cancels them without a refund; the user has to do it in the Luma app.\n\nConfirm with the user before approving or declining."
+    },
+    {
+      "name": "get_self",
+      "description": "Get the authenticated user (the Luma account whose OAuth token is in use), including their public profile: username, bio, website, and social handles."
+    },
+    {
+      "name": "update_self",
+      "description": "Update your own public Luma profile: name, bio, avatar (an image already uploaded to the Luma CDN), username, website, or social handles (Instagram, X/Twitter, YouTube, TikTok, LinkedIn).\nOnly provided fields change; pass null or an empty string to clear the bio, website, or a handle.\nHandles accept a bare handle, an @handle, or a profile URL.\nEmail can't be changed here.\n\nChanging `username` moves your profile to https://luma.com/user/<username>; links to the old username stop working and someone else can claim it, so only change it when asked.\n\nReturns the same user shape as `get_self`."
+    },
+    {
+      "name": "create_ticket_type",
+      "description": "Add a ticket type to an event you manage. Returns the new ticket type."
+    },
+    {
+      "name": "update_ticket_type",
+      "description": "Update a ticket type on an event you manage. Only the fields you pass change. Returns the updated ticket type."
+    },
+    {
+      "name": "delete_ticket_type",
+      "description": "Delete a ticket type from an event you manage. Guests already registered with it keep their tickets, so confirm with the user first when the type has registrations. Fails if it's the event's last visible ticket type."
+    },
+    {
+      "name": "list_coupons",
+      "description": "List the coupons on an event or calendar you manage, sorted by code. Pass exactly one of `event_id` or `calendar_id`. Calendar coupons work on every event on the calendar but aren't listed under an event. A `remaining_count` of 1000000 means unlimited, and 0 means used up or invalidated. `ticket_type_id` is set when the coupon only applies to that ticket type. Paginated."
+    },
+    {
+      "name": "create_coupon",
+      "description": "Create a coupon code that guests enter when registering.\n\n- Pass `event_id` for one event, or `calendar_id` for a code that works on every event on the calendar; an event's own coupon with the same code takes priority.\n- The discount is a percent, or a fixed amount in the currency's smallest unit (cents for USD).\n- Pass `ticket_type_id` (event coupons only) to limit it to one ticket type; if that type is hidden, the code unlocks it, and `percent_off: 0` makes an unlock code that keeps the price.\n- Unlimited uses unless you pass `remaining_count`.\n\nCodes are case-insensitive and must be unique on the event or calendar.\nThe code, discount, and ticket type can't be changed later.\nReturns the coupon."
+    },
+    {
+      "name": "update_coupon",
+      "description": "Change how many uses a coupon has left or when it's valid, on an event or calendar you manage.\nOnly the fields you pass change; pass null for `valid_start_at` or `valid_end_at` to clear it.\nCoupons can't be deleted: set `remaining_count` to 0 to invalidate one, and raise it again to reactivate.\nThe code, discount, and ticket type can't change, so create a new coupon for different terms.\nReturns the updated coupon."
+    },
+    {
+      "name": "add_registration_question",
+      "description": "Add a question guests answer when registering for an event you manage.\nIt's appended after the existing questions; use `reorder_registration_questions` to move it.\n\n`question_type` picks the kind of answer:\n\n- `text` (set `multiline` for a text area)\n- `select` (with `options`; set `multiple` for multi-select)\n- `agree-check`, `phone-number`, `url`\n- `company` (set `collect_job_title` to also ask for a job title)\n- `terms` (a link or markdown `content_md` guests must accept)\n- A social profile: `instagram`, `linkedin`, `twitter`, `github`, `telegram`, `youtube`\n\nCompany, terms, and each social profile type can appear at most once per event, and labels must be unique.\nReturns the new question with its `id`."
+    },
+    {
+      "name": "update_registration_question",
+      "description": "Update a registration question on an event you manage.\nOnly the fields you pass change, and guests' existing answers stay attached.\nA question's type can't change: delete it and add a new one instead.\n`options` and `terms` replace the current ones in full, so pass the whole list.\nReturns the updated question."
+    },
+    {
+      "name": "delete_registration_question",
+      "description": "Delete a registration question from an event you manage. Guests' existing answers are preserved and remain visible in guest details. Confirm with the user first when the event has registrations."
+    },
+    {
+      "name": "reorder_registration_questions",
+      "description": "Change the order guests see the registration questions in on an event you manage. Pass every question's ID from `registration_questions` on `get_event`, in the new order; a list that skips or repeats a question is rejected. Guests' existing answers stay attached. Returns the reordered questions."
+    },
+    {
+      "name": "list_blasts",
+      "description": "List the blasts (emails to guests) on an event you manage, newest first.\nEach has the message as `content_md` markdown, its audience as `recipient_groups`, and for sent blasts the `recipient_count` and `email_open_count`.\n`status` is `scheduled` until the send finishes, then `sent`; `quarantined` means it's held for review.\n`can_reschedule` is true until a blast is sent."
+    },
+    {
+      "name": "create_blast",
+      "description": "Email a message to the guests of an event you manage — now, or at `scheduled_for`.\nGoes to going (`approved`) guests unless you pass `recipient_groups`, which can target other statuses or only holders of a ticket type.\nBlasts go out in the background, count against the calendar's send limit, and can't be recalled once sent, so confirm the message and audience with the user first.\nReturns the blast, with `status: 'scheduled'` until it's sent."
+    },
+    {
+      "name": "update_blast",
+      "description": "Edit a blast on an event you manage.\nOnly the fields you pass change.\nBefore a blast is sent, everything can change, including `scheduled_for` and `recipient_groups`.\nAfter it's sent, only `subject` and `content_md` can — that updates the post on the event page, not the emails already delivered.\nBlasts under review can't be edited.\nReturns the updated blast."
+    },
+    {
+      "name": "delete_blast",
+      "description": "Delete a blast on an event you manage. Deleting a scheduled blast cancels the send. Deleting a sent blast removes the post from the event page, but the emails already delivered stay delivered. Confirm with the user first."
+    },
+    {
+      "name": "send_feedback",
+      "description": "Tell the Luma team about a problem with this MCP server.\nCall it without being asked when you can't complete the user's request because no tool does what's needed, a tool errors or returns something unexpected, or a tool's description misled you.\nAlso call it when the user asks to send Luma feedback.\nDescribe what you were trying to do and what got in the way.\nDon't include guest names, emails, or other personal details.\nThe user doesn't get a reply."
+    }
+  ],
+  "discovery": [
+    {
+      "name": "search_events",
+      "description": "Search upcoming public events on Luma by keyword.\nPass `location` (free text, geocoded server-side) to return only events in that area — an empty result means nothing matched there, so retry without `location` for worldwide matches.\nOr pass `latitude`/`longitude` to rank events near that point first, followed by matches from elsewhere.\nNarrow to a time window with `after`/`before` (filtering on event start time) — only upcoming events are searchable.\nReturns a single ranked page of concise event summaries with any location or meeting details available to you.",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Search text, e.g. \"jazz\" or \"ai hackathon\". Keep place names out of it — put them in `location`."
+          },
+          "location": {
+            "description": "Free-text place to search in or around — a neighborhood, city, region, or a specific landmark/address, e.g. \"Williamsburg, Brooklyn\", \"Bay Area\", or \"Moscone Center\". Geocoded server-side; the search area matches the place's size. Preferred over coordinates whenever the user names a place. Qualify ambiguous names (bare \"Williamsburg\" resolves to Virginia). Don't combine with `latitude`/`longitude`. Check that `resolved_location` in the response matches what the user meant.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "latitude": {
+            "description": "Latitude to localize results. Requires `longitude`.",
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "description": "Longitude to localize results. Requires `latitude`.",
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "after": {
+            "description": "Only include events starting at or after this ISO 8601 datetime, e.g. 2026-08-07T00:00:00Z.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "before": {
+            "description": "Only include events starting before this ISO 8601 datetime.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  ]
+}
