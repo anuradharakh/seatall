@@ -3,10 +3,9 @@
     python -m scripts.capture                       # jazz, food, tech in Chicago, next 14 days
     python -m scripts.capture --query "comedy" --query "wine" --city Chicago --days 30
 
-Opens a browser to sign in to Luma (the SeatAll account), then writes to tests/fixtures/:
+Uses the saved sign-in (run `python -m scripts.authorize` first), then writes to tests/fixtures/:
   luma_tools.json           every tool's name and description, plus the discovery tools' input schemas
   luma_search_<query>.json  the arguments sent and the raw search_events result
-and prints whether Luma's token has a refresh token and when it expires (never the token itself).
 
 Look over the files before committing them: they should hold public event data only.
 """
@@ -19,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app import config
+from app.errors import LumaNotAuthorized, LumaUnavailable
 from app.luma_client import SEARCH_TOOL, connect, discovery_tools, search_args, search_events
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
@@ -39,7 +39,7 @@ def _slug(text: str) -> str:
 async def capture(queries: list[str], city: str, days: int) -> None:
     today = datetime.now(timezone.utc).date()
     end = today + timedelta(days=days)
-    async with connect() as (client, auth):
+    async with connect() as (client, _):
         tools = await client.list_tools()
         discovery = discovery_tools(tools)
         print("Luma tools:", ", ".join(t.name for t in tools))
@@ -65,13 +65,6 @@ async def capture(queries: list[str], city: str, days: int) -> None:
             })
             print(f"{query!r}: {'ERROR' if result.is_error else 'ok'} -> {path.name}")
 
-        token = await auth.token_storage_adapter.get_tokens()
-        if token is None:
-            print("Token: none stored")
-        else:
-            print(f"Token: refresh token {'yes' if token.refresh_token else 'no'}, "
-                  f"expires_in={token.expires_in}, scope={token.scope}")
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -82,7 +75,10 @@ def main() -> None:
     if args.days < 1:
         parser.error("--days must be positive")
     queries = [q.strip() for q in (args.query or DEFAULT_QUERIES) if q.strip()]
-    asyncio.run(capture(queries, args.city, args.days))
+    try:
+        asyncio.run(capture(queries, args.city, args.days))
+    except (LumaNotAuthorized, LumaUnavailable) as exc:
+        raise SystemExit(str(exc)) from None
 
 
 if __name__ == "__main__":
