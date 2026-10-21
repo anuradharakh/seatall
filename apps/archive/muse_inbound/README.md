@@ -1,14 +1,18 @@
 # SeatAll Social Event Inbox (Muse → SeatAll, PACT provider POC)
 
+> **Archived.** SeatAll uses [`apps/muse_webhook`](../../muse_webhook) for Muse.
+> This POC is kept in case Muse adds PACT support. See
+> [`apps/archive/README.md`](../README.md) for why it's parked and what would bring it back.
+
 Standalone FastAPI service where **SeatAll is the PACT provider and Meta Muse
 is the caller**. A user tells Muse "send SeatAll the events I've been looking
 at"; Muse calls our A2A interface with those events written as plain text.
 We authenticate Muse, pull the events out of the prose, store them for that
 user, and reply with a signed PACT receipt.
 
-This is the reverse of `apps/muse_a2a`, where SeatAll pulls from Muse. That
+This is the reverse of `apps/archive/muse_a2a`, where SeatAll pulls from Muse. That
 direction has no basis in a published spec. This one follows PACT's
-published direction. Nothing in `apps/muse_a2a` or any other app is changed
+published direction. Nothing in `apps/archive/muse_a2a` or any other app is changed
 or imported.
 
 It runs on **port `8096`**. By default it is fully offline: Muse is
@@ -18,7 +22,7 @@ called. It is read-only toward the user: it receives and stores, nothing else.
 ## Quick start
 
 ```bash
-cd apps/muse_inbound
+cd apps/archive/muse_inbound
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
@@ -202,7 +206,7 @@ simulator, including every `--tamper` mode.
 ## Files
 
 ```text
-apps/muse_inbound/
+apps/archive/muse_inbound/
 ├── main.py                  FastAPI app: Agent Card, JWKS, message:send, tasks, debug
 ├── muse_sim.py              CLI that plays Muse (signs a PA JWT, sends text)
 ├── app/

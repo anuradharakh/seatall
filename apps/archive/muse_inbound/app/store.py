@@ -1,4 +1,4 @@
-"""Lightweight JSON-file store (copied from apps/muse_a2a and adapted).
+"""Lightweight JSON-file store (copied from apps/archive/muse_a2a and adapted).
 
 Document layout::
 

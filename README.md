@@ -112,6 +112,8 @@ apps/api            FastAPI app, agent, tools, persistence, migrations, seed, te
 apps/mobile         Expo app (served as a web app)
 apps/fake_booking   Demo booking provider (separate service, own venv)
 apps/mcp            Archived: don't touch
+apps/muse_webhook   Webhook that a user's Meta Muse agent POSTs events to (own venv)
+apps/archive        Parked POCs kept for later (the two PACT Muse integrations); see its README
 docs/               Design docs and the build plan (start at docs/README.md)
 Makefile            Everything you run day to day (`make help`)
 ```

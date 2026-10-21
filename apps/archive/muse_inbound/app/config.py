@@ -25,7 +25,7 @@ class InternalUser:
     display_name: str
 
 
-# Same IDs as apps/api/app/data/mock_users.py and apps/muse_a2a.
+# Same IDs as apps/api/app/data/mock_users.py and apps/archive/muse_a2a.
 INTERNAL_USERS = (
     InternalUser("user_001", "Alberto"),
     InternalUser("user_002", "Beste"),

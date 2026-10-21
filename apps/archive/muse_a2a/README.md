@@ -1,5 +1,9 @@
 # Social Event Indexer Agent (Meta Muse A2A POC)
 
+> **Archived.** SeatAll uses [`apps/muse_webhook`](../../muse_webhook) for Muse.
+> This POC is kept in case Muse adds PACT support. See
+> [`apps/archive/README.md`](../README.md) for why it's parked and what would bring it back.
+
 Standalone FastAPI service that acts as SeatAll's **business agent** in an
 Agent-to-Agent (A2A) exchange with a user's **Meta Muse** personal agent. With
 the user's PACT consent, it asks Muse for upcoming local tech, AI, and music
@@ -35,7 +39,7 @@ Step 4 is a debug route and a CLI script that trigger Step 3 on demand.
 ## Quick start
 
 ```bash
-cd apps/muse_a2a
+cd apps/archive/muse_a2a
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
@@ -208,7 +212,7 @@ network access is needed.
 ## Files
 
 ```text
-apps/muse_a2a/
+apps/archive/muse_a2a/
 ├── main.py              FastAPI app: manifest, connect, debug/trigger routes
 ├── trigger.py           CLI for Step 4
 ├── app/

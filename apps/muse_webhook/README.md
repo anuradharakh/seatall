@@ -56,7 +56,7 @@ turned off because the server is public.
 
 - **Plain text**, such as "Here are events Alberto saved: AI Builders Night
   at West Loop Innovation Hub, Oct 15, 6:30 PM ...". Events are pulled out
-  with the regex extractor copied from `apps/muse_inbound`.
+  with the regex extractor copied from `apps/archive/muse_inbound`.
 - **JSON with text** in `text`, `message`, `content`, `body`, `prompt`, or
   `summary` (at any depth): handled the same way.
 - **JSON with `events`**: a list of objects with `title` (required),
@@ -103,6 +103,6 @@ apps/muse_webhook/
 │   ├── config.py     settings, test users, token generation
 │   ├── payload.py    turns any body into events
 │   ├── store.py      JSON store and delivery log
-│   └── extraction/   regex extractor (copied from apps/muse_inbound)
+│   └── extraction/   regex extractor (copied from apps/archive/muse_inbound)
 └── tests/
 ```
