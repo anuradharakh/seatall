@@ -71,8 +71,8 @@ def _time_context(user_tz: str, venue_tz: str) -> str:
         )
         lines.append(
             f"- A DAY WORD (\"today\", \"tomorrow\", \"this Friday\", \"next Thursday\") "
-            f"means the day on the USER'S calendar ({user_tz}) — resolve it from the "
-            f"user's date above, not the venue's."
+            f"means the day on the USER'S calendar ({user_tz}), not the venue's: the "
+            f"server works it out on their calendar."
         )
         if not clock.same_calendar_day(user_tz, venue_tz):
             lines.append(
@@ -91,11 +91,18 @@ def _time_context(user_tz: str, venue_tz: str) -> str:
             f"so times need no conversion. Clock times mean venue local time."
         )
 
+    lines.append(
+        "- Days: pass a day to the tools as the person said it (\"Friday\", \"next Friday\", \"tomorrow\", "
+        "\"the 24th\"), or as YYYY-MM-DD; the server works out the date, and tells you when one is ambiguous (ask "
+        "them once). When you say a day back, give its date (\"Friday, Oct 23\")."
+    )
     return "\n".join(lines)
 
 
-def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", routing: dict | None = None) -> str:
-    """The system prompt for one turn, with that turn's clocks resolved and the plan's real state.
+def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", routing: dict | None = None,
+                        message: str | None = None) -> str:
+    """The system prompt for one turn, with that turn's clocks resolved and the plan's real state. `message` is the
+    person's own message: the day it names is worked out here, in code, and stated in the Today section.
 
     `routing` (live routing mode only, app/agents/routing.py) adds the outing's strategy sections and its lines
     (what, where, occasion) before the plan block, and may leave (part of) the restaurant flow out ("restaurants": "search" or "none").
@@ -104,4 +111,9 @@ def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", rou
     prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(routing.get("sections"), routing.get("restaurants", "full"))])
     if routing.get("line"):
         prompt += "\n\n# The outing\n- " + routing["line"]
-    return prompt + ("\n\n" + plan_context if plan_context else "")
+    prompt += "\n\n" + plan_context if plan_context else ""
+    # Last, after the plan block (which changes every turn anyway), so the long unchanging start of the prompt can
+    # still be cached: the day this message names, worked out in code, so the model never does the arithmetic.
+    from app.services.time_text import explain_day
+    said = explain_day(message, clock.today_in(user_tz)) if message else None
+    return prompt + (f"\n\n# The day in this message\n- {said}" if said else "")

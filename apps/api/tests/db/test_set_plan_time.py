@@ -154,3 +154,56 @@ def test_a_group_chat_with_no_plan_says_whose_chat_it_is(seeded):
     assert "don't ask who's joining" in line
     assert plan_context._group_chat_line("private-no-plan") == ""                      # a private chat: nothing
     assert "group's chat" not in plan_context.build("private-no-plan", None, BESTE)
+
+
+def _monday_noon():
+    from datetime import datetime
+    return datetime(2026, 10, 19, 17, 0, tzinfo=ZoneInfo("UTC"))                    # Mon Oct 19, noon in Chicago
+
+
+def test_an_ambiguous_next_friday_is_asked_about_even_when_the_model_picked_a_date(seeded):
+    # scenario traces: "next Friday" became Oct 23 in one run and Oct 30 in another (the model did the arithmetic)
+    from app.services import clock
+    chat = "days-1"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    from app.persistence.messages import save_message
+    save_message(chat, ANU, "dinner next friday at 8pm")                            # the chat, as the app saves it
+    with clock.frozen(_monday_noon()):
+        out = tools.set_plan_time.func(time_of_day="8pm", date="2026-10-23", config=cfg(chat, said="dinner next friday at 8pm"))
+        assert out["done"] is False and out["ambiguous_day"] == ["2026-10-23", "2026-10-30"]
+        assert "Fri Oct 23 or Fri Oct 30" in out["message"] and "the 23rd, or the 30th" in out["message"]
+        assert plan_of(chat)[0] is None                                              # nothing saved on a guess
+        save_message(chat, ANU, "the 30th")
+        done = tools.set_plan_time.func(time_of_day="8pm", date="the 30th", config=cfg(chat, said="the 30th"))
+    # the answer only picks the day; the 8pm is still the person's own, from their previous message
+    assert done["done"] is True and plan_of(chat)[0].date().isoformat() == "2026-10-30"
+    assert plan_of(chat)[0].strftime("%H:%M") == "20:00"
+
+
+def test_a_day_only_answer_never_borrows_someone_elses_time(seeded):
+    # a group chat: other people's messages are in the same conversation, and only the sender's own words count
+    from app.persistence.messages import save_message
+    from app.services import clock
+    chat = str(sid("group-chat", "dinner_duo"))
+    save_message(chat, str(sid("user", "alberto")), "how about 9pm")
+    with clock.frozen(_monday_noon()):
+        out = tools.set_plan_time.func(time_of_day="9pm", date="the 30th", config=cfg(chat, BESTE, said="the 30th"))
+    assert out["done"] is False and "didn't say a time" in out["message"]
+
+
+def test_the_persons_day_words_are_worked_out_in_code(seeded):
+    from app.services import clock
+    chat = "days-2"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    with clock.frozen(_monday_noon()):
+        out = tools.set_plan_time.func(time_of_day="8pm", date="friday", config=cfg(chat, said="dinner friday at 8pm"))
+    assert out["done"] is True and plan_of(chat)[0].date().isoformat() == "2026-10-23"
+
+
+def test_a_day_nobody_can_tell_is_refused_not_guessed(seeded):
+    from app.services import clock
+    chat = "days-3"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    with clock.frozen(_monday_noon()):
+        out = tools.set_plan_time.func(time_of_day="8pm", date="sometime next week", config=cfg(chat, said="next week at 8pm"))
+    assert out["done"] is False and "can't tell which day" in out["message"] and plan_of(chat)[0] is None

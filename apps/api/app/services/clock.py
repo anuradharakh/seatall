@@ -54,8 +54,10 @@ def normalize_tz(tz_name, fallback: str = VENUE_TZ) -> str:
 
 
 def now_in(tz_name: str) -> datetime:
-    """The current moment, read on `tz_name`'s clock."""
-    return datetime.now(tz=zone(normalize_tz(tz_name)))
+    """The current moment, read on `tz_name`'s clock. Real time, except inside `frozen()` (tests), so a test's
+    "today" is the same for the prompt and for the day words a tool works out."""
+    tz = zone(normalize_tz(tz_name))
+    return _frozen.astimezone(tz) if _frozen is not None else datetime.now(tz=tz)
 
 
 def today_in(tz_name: str) -> date:

@@ -530,6 +530,11 @@ def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[S
         got = [args for name, args in step.tools if name == t]
         ok = any(all(a.get(k) == v for k, v in want.items()) for a in got)
         add(f"tool_args: {t} {want}", ok, f"called with {got or 'never called'}")
+    for phrase in e.reply_must_contain:
+        # a bare day of the month ("1") must be a whole day ("1", "1st"), not any digit in the reply
+        pattern = rf"\b{phrase}(st|nd|rd|th)?\b" if phrase.isdigit() else re.escape(phrase)
+        add(f"reply_must_contain: {phrase!r}", bool(re.search(pattern, step.reply, re.I)),
+            f"the reply doesn't say {phrase!r}")
     for phrase in e.reply_must_not_contain:
         found = re.search(re.escape(phrase), step.reply, re.I)
         add(f"reply_must_not_contain: {phrase!r}", not found, f"the reply says {phrase!r}")
@@ -622,12 +627,17 @@ def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Ch
                 got = facts["start_local"]
                 ok = got is not None and got[1] == clock and (day is None or got[0] == day.lower())
                 add(f"db.plan.start_local: {p.start_local}", ok, f"starts {' '.join(got) if got else 'not set'}")
+            if p.has_time is not None:
+                got = facts["start_local"]
+                add(f"db.plan.has_time: {p.has_time}", (got is not None) == p.has_time,
+                    f"starts {' '.join(got)}" if got else "no time set")
             if p.options is not None:
                 add(f"db.plan.options: {p.options}", len(facts["options"]) == p.options, f"{len(facts['options'])} options")
             if p.option_names is not None:
                 add(f"db.plan.option_names: {p.option_names}", sorted(facts["options"]) == sorted(p.option_names),
                     f"options are {facts['options']}")
-        elif any(v is not None for v in (p.status, p.organizer, p.start_local, p.options, p.option_names)):
+        elif any(v is not None for v in (p.status, p.organizer, p.start_local, p.options, p.option_names)) or p.has_time:
+            # (has_time: false holds with no plan at all: nothing was saved on a guess)
             add("db.plan", False, "there is no plan")
     for h, want in d.rsvp.items():
         got = (facts or {}).get("rsvp", {}).get(h)
@@ -655,10 +665,37 @@ def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Ch
     return out
 
 
+def fill_day_words(s: eval_validate.Scenario, today=None) -> tuple[eval_validate.Scenario, str | None]:
+    """Fill {weekday_ahead}, {day_this} and {day_next} from the day it runs (eval_validate.DAY_WORDS), so "next
+    {weekday_ahead}" is ambiguous whatever the date. Returns the scenario, and why it is skipped (on a Sunday)."""
+    from datetime import timedelta
+    from app.services import clock
+    uses = any("{weekday_ahead}" in (getattr(m, "text", "") or "") for m in s.messages)
+    if not uses:
+        return s, None
+    today = today or clock.today_in(s.setup.user_timezone)
+    if today.weekday() == 6:
+        return s, "skipped: on a Sunday no weekday is still ahead this week, so nothing is ambiguous"
+    ahead = today + timedelta(days=1)
+    words = {"weekday_ahead": ahead.strftime("%A"), "day_this": str(ahead.day), "day_next": str((ahead + timedelta(days=7)).day)}
+
+    def fill(text: str) -> str:
+        for k, v in words.items():
+            text = text.replace("{" + k + "}", v)
+        return text
+    messages = [m.model_copy(update={"text": fill(m.text)}) if isinstance(m, eval_validate.Message) else m
+                for m in s.messages]
+    expect = [e.model_copy(update={"reply_must_contain": [fill(x) for x in e.reply_must_contain]}) for e in s.expect]
+    return s.model_copy(update={"messages": messages, "expect": expect}), None
+
+
 def run_scenario(path: Path, mp) -> Result:
     s, errors = eval_validate.validate_file(path)
     if errors:
         return Result(path.stem, [], [], error="invalid scenario: " + "; ".join(errors))
+    s, skipped = fill_day_words(s)
+    if skipped:
+        return Result(s.id, [], [], s.known_failure, error=skipped, routing_mode=routing_mode(s))
     mode, since = routing_mode(s), _last_decision_id()
     try:
         ctx, steps, checks = play(s, mp)

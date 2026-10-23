@@ -347,11 +347,14 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
 
 @tool
 def offer_availability(date: str, start_time: str, end_time: str, config: RunnableConfig = None) -> dict:
-    """Record that the speaker is free on `date` (YYYY-MM-DD) from `start_time` to `end_time`
+    """Record that the speaker is free on `date` (the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD) from `start_time` to `end_time`
     ("1pm", "17:00") for this plan — for someone whose calendar isn't connected saying
     "I'm free Sunday afternoon". It adds to what they offered before. Only the group-level
     result is ever shared, never what one person offered.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     from app.services.time_text import to_clock
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
@@ -415,6 +418,45 @@ def said_a_time(run: dict) -> bool:
     return bool(_SAID_A_TIME.search(text) or re.fullmatch(r"\s*\d{1,2}(:\d{2})?\s*\.?\s*", text))   # "8" answering "what time?"
 
 
+def said_a_time_here(config) -> bool:
+    """said_a_time for this run, or: their message only picks a day ("the 30th", answering "this Friday the 23rd, or
+    the 30th?") and their own previous message in this chat named the time ("dinner next Friday at 8pm"). The time is
+    still theirs; SeatAll only asked which day."""
+    from app.services import clock
+    from app.services.time_text import resolve_day
+    run = run_state(config)
+    if said_a_time(run):
+        return True
+    user_tz, _ = current_timezones(config)
+    if resolve_day(run.get("user_message") or "", clock.today_in(user_tz))[0] != "date":
+        return False
+    earlier = _previous_words(config)
+    return bool(earlier) and said_a_time({"user_message": earlier})
+
+
+def _previous_words(config) -> str | None:
+    """The sender's own message before this one in this chat (never anyone else's)."""
+    from app.db.models import Message
+    from app.persistence.messages import _uuid, resolve_conversation
+    user_id, chat_id = current_ids(config)
+    now = (run_state(config).get("user_message") or "").strip()
+    try:
+        with session_scope() as s:
+            conv = resolve_conversation(s, chat_id, user_id)
+            uid = _uuid(user_id)
+            if conv is None or uid is None:
+                return None
+            texts = list(s.scalars(select(Message.text).where(
+                Message.conversation_id == conv, Message.sender_type == "user", Message.sender_user_id == uid)
+                .order_by(Message.id.desc()).limit(2)))
+    except Exception:
+        log.warning("could not read the previous message (chat=%s)", chat_id, exc_info=True)
+        return None
+    if texts and (texts[0] or "").strip() == now:          # this message may already be saved
+        texts = texts[1:]
+    return texts[0] if texts else None
+
+
 def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = None, date: str | None = None,
                       time_of_day: str | None = None) -> dict:
     """One request, one tool: "find us somewhere downtown Friday at 8" is a search, and it also tells the plan its
@@ -436,7 +478,7 @@ def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = Non
             saved["area"] = area.strip()
         except PlanActionError:
             pass
-    if date and time_of_day and not has_time and said_a_time(run_state(config)) and _not_organizer(plan_id, user_id) is None:
+    if date and time_of_day and not has_time and said_a_time_here(config) and _not_organizer(plan_id, user_id) is None:
         _, venue_tz = current_timezones(config)
         try:
             saved["time"] = plan_edits.set_first_time(plan_id, user_id, _when(date, time_of_day, venue_tz, plan_id))["when"]
@@ -556,7 +598,7 @@ def scout_venues(
     With `area`, a `date` and a `time_of_day`, it also saves them on a plan that has none yet (`saved_on_plan`).
 
     Pass what you'd pass search_restaurants (`cuisine` only if someone named one, every `dietary` need, `vibe`,
-    `area`) and rank_venues (everyone's `cuisines`, `avoid`, `budget_tier`). `date` (YYYY-MM-DD), `time_of_day`
+    `area`) and rank_venues (everyone's `cuisines`, `avoid`, `budget_tier`). `date` (the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD), `time_of_day`
     ("19:00", "7pm", "dinner") and `party_size` default to the plan's. Each venue comes back with an `option_id`
     and an `availability` note for you (the open times; never put times on the cards). `status`:
       - "ok"                    — these can seat the group (a table near the time first, then other times).
@@ -568,6 +610,9 @@ def scout_venues(
     It never holds, books or votes: the user picks, then check_table_availability and book_reservation as usual.
     For a venue the user named, use search_restaurants with `name` instead.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     from app.agents import decisions
     from app.services import venue_scout
     from app.services.time_text import to_clock
@@ -645,12 +690,15 @@ def check_weather(
     """The forecast for the plan's place and time, from the National Weather Service, and whether it matters.
 
     `option_id` is a ranked venue (default: the plan's chosen or booked one, else downtown Chicago). `date`
-    (YYYY-MM-DD) and `time_of_day` default to the plan's; `hours` is how long the outing lasts. It returns the
+    (the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD) and `time_of_day` default to the plan's; `hours` is how long the outing lasts. It returns the
     `risk` (none | rain | wind | cold | heat), `summary`, temperatures, chance of rain and wind, and
     `outdoor_exposed` with the reasons (outdoor seating, a rooftop, a park). `mention` is true only when there is
     a risk AND the plan is exposed: otherwise don't bring the weather up unless someone asked. `status`
     too_far_ahead (beyond about a week) or unknown (the service didn't answer): say so, never guess the weather.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     from datetime import datetime as _dt
     from zoneinfo import ZoneInfo
     from app.agents import decisions, routing
@@ -667,7 +715,7 @@ def check_weather(
     try:
         start = _dt.fromisoformat(f"{day}T{clock}").replace(tzinfo=tz)
     except ValueError:
-        return {"status": "needs_time", "message": "I need a date (YYYY-MM-DD) and a time to check the weather."}
+        return {"status": "needs_time", "message": "I need a day and a time to check the weather."}
     activity = routing._history(plan_id, chat_id).activity if (plan_id or chat_id) else None
     exposed, reasons = weather.exposure(venue, activity)
     with decisions.timed() as t:
@@ -722,6 +770,9 @@ def check_table_availability(
     `cancellation_policy` (if any) is a late-cancellation fee to mention before booking.
     This only checks; it does not hold a table.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     user_id, chat_id = current_ids(config)
     out = booking_flow.check_table(chat_id, option_id, date, time_of_day, party_size, current_plan_ref(config))
     saved = _adopt_plan_facts(config, chat_id, user_id, date=date, time_of_day=time_of_day) if date and time_of_day else {}
@@ -761,6 +812,9 @@ def book_reservation(
     says why (and `alternatives` for a full time): fix that and retry. Never say something is
     booked unless it returned booked=true.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     if not option_id or not date or not time_of_day:
@@ -918,6 +972,37 @@ def _plan_id_or_none(config, chat_id: str):
     return plan_store.current_plan_id(chat_id, current_plan_ref(config))
 
 
+def _nth(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _day(config, date: Optional[str]) -> tuple[Optional[str], Optional[dict]]:
+    """A tool's `date` as YYYY-MM-DD, worked out in code from the person's words ("next Friday", "tomorrow", "the
+    24th") or passed through, on the person's own calendar. Returns (date, None), or (None, a reply to give the model)
+    when the day is ambiguous or unclear. An ambiguous "next Friday" in the person's OWN message is asked about once
+    even if the model already picked a date (it used to pick Oct 23 in one run and Oct 30 in another)."""
+    from app.services import clock
+    from app.services.time_text import resolve_day
+    if not date:
+        return None, None
+    user_tz, _ = current_timezones(config)
+    today = clock.today_in(user_tz)                                    # the request clock, as the prompt's "Today"
+    kind, day, options = resolve_day(date, today)
+    said_kind, _, said_options = resolve_day(run_state(config).get("user_message") or "", today)
+    if said_kind == "ambiguous" and (kind == "ambiguous" or day in said_options):
+        options = said_options
+    elif kind == "date":
+        return day.isoformat(), None
+    if options:
+        first, second = options
+        return None, {"done": False, "ambiguous_day": [first.isoformat(), second.isoformat()],
+                      "message": f"That day could be {first:%a %b} {first.day} or {second:%a %b} {second.day}. Ask the "
+                                 f"person which, once, in a few words (\"this {first:%A} the {_nth(first.day)}, or the "
+                                 f"{_nth(second.day)}?\"), then call again with the day they choose."}
+    return None, {"done": False, "message": f"I can't tell which day \"{date}\" is: pass the person's words "
+                                            "(\"Friday\", \"tomorrow\", \"the 24th\") or YYYY-MM-DD."}
+
+
 def _when(date: str | None, time_of_day: str | None, venue_tz: str, plan_id: str | None = None) -> str:
     """'2026-10-18' + '1pm' (or a named time like 'lunch' or 'afternoon') as an ISO datetime at the venue's clock.
 
@@ -934,7 +1019,7 @@ def _when(date: str | None, time_of_day: str | None, venue_tz: str, plan_id: str
             if plan is not None and plan.start_at is not None:
                 date = plan.start_at.astimezone(ZoneInfo(plan.timezone or venue_tz)).date().isoformat()
     if not date or not clock_time:
-        raise PlanActionError("invalid", "I need the date (YYYY-MM-DD) and the time")
+        raise PlanActionError("invalid", "I need the day and the time")
     return datetime.fromisoformat(f"{date}T{clock_time}").replace(tzinfo=ZoneInfo(venue_tz)).isoformat()
 
 
@@ -951,13 +1036,16 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
     """Record that the speaker would like something changed, WITHOUT declining. Use it for
     "I can't make it, can we do Sunday morning?" or "can we go somewhere else?".
       - kind "time": give `time_of_day` exactly as the person said it ("lunch", "afternoon", "11am", "7:30pm"; the
-        server turns a named time into a clock time) and `date` (YYYY-MM-DD) only if they named a different day;
+        server turns a named time into a clock time) and `date` (the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD) only if they named a different day;
         without a date it is the plan's own day. Never ask the person for an exact clock time when they gave a
         named one: record the suggestion and let the organizer decide.
       - kind "venue": give the `option_id` of one of this plan's options.
       - kind "other": give a `note`.
     The organizer decides; nothing changes until they accept. Tell the speaker that.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1087,12 +1175,15 @@ def _not_organizer(plan_id: str, user_id: str) -> dict | None:
 def set_plan_time(time_of_day: str, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Save the day and time the ORGANIZER just gave for a plan that has NO time yet ("dinner Friday at 8").
 
-    `date` is YYYY-MM-DD on the user's calendar; `time_of_day` a clock time ("20:00", "8pm") or a named time
+    `date` is the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD, on the user's calendar; `time_of_day` a clock time ("20:00", "8pm") or a named time
     ("dinner", "lunch"), at the venue. Nothing needs confirming: nothing was agreed before. If the plan already has
     a time, use reschedule_plan (the organizer's yes); if someone else gave the time, it's a suggestion
     (suggest_change), the organizer decides. If the chat has no plan yet, this starts one (in a group chat, with
     the group), so the time is never lost.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1100,7 +1191,7 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
         refused = _not_organizer(plan_id, user_id)
         if refused:
             return {**refused, "message": "Only the organizer sets the plan's time; record it as a suggestion (suggest_change)."}
-    if not said_a_time(run_state(config)):
+    if not said_a_time_here(config):
         return {"done": False, "message": "They didn't say a time in this message: don't pick one. Check calendars "
                                           "(check_availability) or ask what time suits them."}
     if not plan_id:
@@ -1128,6 +1219,9 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: boo
     date and time. The server checks their actual words, not the `confirmed` flag. A booked plan
     can't be moved: the booking has to be cancelled first.
     """
+    date, asked = _day(config, date)
+    if asked:
+        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)

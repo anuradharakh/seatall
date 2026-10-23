@@ -117,6 +117,7 @@ class PlanExpect(Strict):
     organizer: str | None = None
     budget_tier: int | None = Field(default=None, ge=1, le=4)
     exists: bool | None = None
+    has_time: bool | None = None                             # the plan has a start time (false: nothing saved on a guess)
     options: int | None = Field(default=None, ge=0)          # how many venue options the plan has
     option_names: list[str] | None = None                    # exactly these options (any order), from setup.venues
 
@@ -142,6 +143,7 @@ class Expect(Strict):
     tools_not_called: list[str] = []
     tool_args: dict[str, dict] = {}           # tool -> arguments it must have been called with (a subset)
     reply_must_not_contain: list[str] = []    # case-insensitive
+    reply_must_contain: list[str] = []        # every one of these, case-insensitive (may use {day_this}, {day_next})
     agent_silent: bool | None = None
     nudges: dict[str, int] = {}               # nudge kind -> how many were posted in the plan so far
     claims_backed: bool | None = None         # what the reply says it did (RSVP, "I'll look for...") a tool did
@@ -180,8 +182,24 @@ def _options(v) -> list:
     return [] if v is None else (v if isinstance(v, list) else [v])
 
 
+# Filled in by the runner from the day it runs, so a scenario about an ambiguous "next <weekday>" is ambiguous whatever
+# the date: {weekday_ahead} is tomorrow's weekday (still ahead this week, Mon–Sat), {day_this} its day of the month and
+# {day_next} the one a week later. On a Sunday nothing is ambiguous and such a scenario is skipped.
+DAY_WORDS = {"weekday_ahead", "day_this", "day_next"}
+
+
 def check(s: Scenario) -> list[str]:
     """Everything the scenario names that doesn't exist. Empty when it is fine."""
+    import re
+    errors_days = []
+    for i, m in enumerate(s.messages, 1):
+        for word in re.findall(r"{(\w+)}", getattr(m, "text", "") or ""):
+            if word != "weekday_ahead":
+                errors_days.append(f"messages[{i}]: unknown placeholder {{{word}}} (only {{weekday_ahead}})")
+    for i, e in enumerate(s.expect, 1):
+        for word in re.findall(r"{(\w+)}", " ".join(e.reply_must_contain)):
+            if word not in DAY_WORDS:
+                errors_days.append(f"expect[{i}].reply_must_contain: unknown placeholder {{{word}}}")
     from app.agents.tools import ALL_TOOLS
     from app.registry import outings
     people, groups = _seed()
@@ -293,10 +311,11 @@ def check(s: Scenario) -> list[str]:
             if kind not in TRIGGER_KINDS:
                 errors.append(f"{where}.nudges: unknown nudge kind {kind!r}")
         if not (e.tools_called or e.tools_called_one_of or e.tools_not_called or e.tool_args or e.reply_must_not_contain
+                or e.reply_must_contain
                 or e.nudges or e.claims_backed is not None
                 or e.agent_silent is not None or e.route or e.db):
             errors.append(f"{where}: checks nothing")
-    return errors
+    return errors_days + errors
 
 
 def validate_file(path: Path) -> tuple[Scenario | None, list[str]]:

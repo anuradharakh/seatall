@@ -90,3 +90,16 @@ def test_the_first_set_is_complete():
     assert {"weather_rain_nudges_once"} <= ids                                                # S24e
     failing = {p.stem for p in eval_validate.SCENARIOS.glob("*.yaml") if eval_validate.validate_file(p)[0].known_failure}
     assert failing == set()                                     # the dietary privacy bug is fixed
+
+
+def test_day_placeholders_make_next_weekday_ambiguous_on_any_day_but_sunday():
+    from datetime import date
+    import scripts.scenario_runner as sr
+    s, errors = sr.eval_validate.validate_file(sr.eval_validate.SCENARIOS / "next_weekday_is_asked_about.yaml")
+    assert not errors
+    filled, skipped = sr.fill_day_words(s, date(2026, 10, 23))                          # a Friday
+    assert skipped is None and filled.messages[0].text == "Dinner with Anu next Saturday at 7pm"
+    assert filled.expect[0].reply_must_contain == ["24", "31"]
+    from app.services.time_text import resolve_day
+    assert resolve_day(filled.messages[0].text, date(2026, 10, 23))[0] == "ambiguous"
+    assert sr.fill_day_words(s, date(2026, 10, 25))[1].startswith("skipped: on a Sunday")
