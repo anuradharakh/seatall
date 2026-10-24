@@ -8,6 +8,7 @@ apps/api/seed/accounts.local.json
 # Python
 __pycache__/
 *.pyc
+.ipynb_checkpoints/
 
 # Local-only encryption key for dev (calendar refresh tokens); production uses Cloud KMS
 apps/api/.local_encryption_key
@@ -56,6 +57,18 @@ yarn-error.*
 
 # Misc
 *.orig.*
+
+# Secrets
+*.env
+service-account*.json
+credentials*.json
+
+# Moonshot caches
+apps/moonshot_mood_board/cache/
+apps/moonshot_mood_board/**/*.pkl
+apps/moonshot_mood_board/**/*.pickle
+# Moonshot model scores (local only, Place IDs and scores, deleted when the project ends)
+apps/moonshot_mood_board/eval/results/
 
 # SeatAll MCP local runtime
 mcp/data/

@@ -1,0 +1,7 @@
+# Moonshot has its own venv (apps/moonshot_mood_board/.venv): google-genai 2.x clashes with apps/api's pins.
+google-genai>=2.0
+numpy
+pillow
+requests
+python-dotenv
+pytest

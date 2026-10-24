@@ -1,0 +1,21 @@
+venue_id,place_id,type,expected_vibe
+v01,ChIJ478txi0tDogRne39O3ZKL5U,restaurant,romantic upscale
+v02,ChIJEUAV9zMtDogRJbm6cdw59JE,restaurant,lively date night
+v03,ChIJE8GjKE7TD4gR9CouUZM2Gis,restaurant,upscale scene loud
+v04,ChIJxcnna9EtDogRiD7VMywXfw4,restaurant,hidden moody
+v05,ChIJTUzWgd3TD4gRg7VD1ameT2M,wine_bar,cozy intimate
+v06,ChIJt64NKhjTD4gRURdBELDpnoQ,wine_bar,cozy romantic
+v07,ChIJd_tRbG3TD4gReJpBIg2pUAY,wine_bar,intimate
+v08,ChIJayrh_dgsDogR-vEREMu2Oug,cocktail_bar,relaxed conversational
+v09,ChIJicktJEHTD4gRRdOGcR40Vs0,dive_bar,casual dark
+v10,ChIJcWzJBK4sDogRZYF6rJdvmuA,dive_bar,casual dark
+v11,ChIJ82ZhUP3SD4gR0RKfiNge4lg,neighborhood_bar,casual friendly
+v12,ChIJHeQm7qosDogRBoyLIHx58yQ,pub_sports_bar,casual bright
+v13,ChIJYQNJcNUtDogRpqPwOygh3U4,nightclub,high energy
+v14,ChIJpXrS7iUtDogR6DpHAVQq8hc,nightclub,high energy
+v15,ChIJeYbaOKQsDogRfJrgIMgDNvE,rooftop,lively view
+v16,ChIJXx374a8sDogR2ZjAxYv_Qn8,rooftop,lively view
+v17,ChIJvRGB5-_TD4gRFTjgTa5OkBk,cafe,bright greenery
+v18,ChIJ1VO2IhjTD4gRgx5Di97ECQs,cafe,bright greenery
+v19,ChIJ5ywykizSD4gRX8IVtWSf3OI,live_music,vintage dim
+v20,ChIJp77lDq4sDogRpoHbNJEoye8,live_music,dim upscale
