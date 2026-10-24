@@ -36,4 +36,4 @@ Commands (from this folder): `.venv/bin/python -m pytest tests`, `.venv/bin/pyth
 
 ## Status
 
-Eval set round 1 committed (20 venues x 3 boards, rated by teammates). Scoring code written: venue vector = average of 3 live-fetched Places photos; two scores per board x venue (`profile_match`, `direct_cosine`). Unit tests pass and the photo fetch is verified live, but the embedding run has **not** been run yet (needs Gemini credentials). Next: run it, then compare with the human scores.
+Eval set round 1 committed (20 venues x 3 boards, rated by teammates). Scoring code written: venue vector = average of 3 live-fetched Places photos; two scores per board x venue (`profile_match`, `direct_cosine`). Embedding run done and compared with the stacked ratings of 3 raters (`eval/compare.py`; results and two negative experiments in `README.md`, "Eval results, round 1"): `profile_match` is the better score, and neither a formula change nor 5 new ontology dimensions helped. Venue split for tuning vs holdout is fixed in `eval/split.json`: do not tune on the holdout. Next: more venues and boards, then photo selection.

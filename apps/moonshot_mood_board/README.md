@@ -51,6 +51,25 @@ For this capstone we use the lowest-risk approach that still uses Places photos:
 
 Other sources considered: the Yelp Open Dataset (academic, non-commercial; photos plus Ambience labels, useful to validate the method, but it probably does not cover Chicago and must not feed anything that ships) and structured Places attributes with venue-written text as a photo-free baseline.
 
+## Eval results, round 1 (2026-10-23)
+
+20 venues x 3 boards, 3 raters (Alberto, Beste, Minhae). Venue vector = mean of 3 live-fetched photos; scores from `eval/score_venues.py`, compared with `eval/compare.py`. Spearman vs the mean human score:
+
+| Board | Rater agreement | `profile_match` | `direct_cosine` |
+|---|---|---|---|
+| romantic | 0.69 | 0.39 | 0.67 |
+| nightlife | 0.74 | 0.48 | 0.35 |
+| casual | 0.51 | 0.78 | 0.19 |
+
+Hard negatives: `profile_match` 4/4, `direct_cosine` 3/4 (4 pairs; raters' majority is the truth, a "both" answer is an abstention).
+
+Two experiments, both **negative** (14 tuning venues, 6 held out in `eval/split.json`, seed 7):
+
+- **Formula:** cosine on raw profiles, board-emphasized dimensions only, and venue-pool-normalized variants of `profile_match` did not beat Pearson (mean Spearman 0.61).
+- **Ontology:** five new dimensions (`dance_floor_or_stage`, `crowded_standing_room`, `private_secluded`, `formal_dining`, `loud_music_scene`) moved the mean by at most 0.03 on the tuning set, hurt casual when combined, and did not help the holdout.
+
+Reading: with 14 venues a Spearman difference under about 0.2 is noise, and neither the formula nor the ontology looks like the main limit. Next candidates: more venues (about 40, at least 10 nightlife-style) and more boards, then photo selection (5 photos, skip food-only photos). The ontology file was not changed.
+
 ## What is unfinished or unclear
 
 - **No venue side.** No venue photos, no venue embeddings, no user-to-venue score. This is the core missing piece. `VENUE_CATEGORIES` in the notebook is unused.
