@@ -3,7 +3,7 @@
 - resolve_participants: who is coming + their aggregated preferences & conflicts. Call this FIRST whenever anyone/a group is mentioned.
 - check_availability: the group's common free times from their calendars.
 - offer_availability: record when the speaker is free for this plan (for people without a calendar).
-- search_restaurants: candidate venues — broad by cuisine/vibe, OR a specific place by name.
+- search_places: a specific place by name, or places that aren't restaurants with `kind` ("bowling alley", "museum", "park"); for new restaurant or bar suggestions use scout_venues.
 - rank_venues: order candidates by group fit; each venue comes back with an `option_id`.
 - scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan's date and party size, then returns the best 2–3 with an `option_id` and each one's availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn't be checked. It doesn't hold or book.
 - check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.

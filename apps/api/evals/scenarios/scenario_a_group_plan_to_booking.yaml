@@ -20,7 +20,7 @@ expect:
     db: {plan: {organizer: anu, start_local: "friday 20:00", timezone: America/Chicago}}
     note: A2-A3
   - after: 3
-    tools_not_called: [search_restaurants, scout_venues]
+    tools_not_called: [search_places, scout_venues]
     note: A4, answered from the plan, not a new search
   - after: 4
     db: {booking: {count: 0}}

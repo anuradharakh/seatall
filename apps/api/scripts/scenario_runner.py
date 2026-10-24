@@ -557,7 +557,7 @@ CLAIMS = [
     ("an RSVP", re.compile(r"\b(noted|marked|updated|recorded|set|saved)\b[^.]{0,60}\b(rsvp|declin\w*|can'?t make it|won'?t be able|not coming|as going|you'?re in)\b", re.I),
      ("set_my_rsvp",)),
     ("a search it promised", re.compile(r"\b(i'?ll|i will|let me)\s+(look|search|find|check)\b", re.I),
-     ("scout_venues", "search_restaurants", "rank_venues", "check_table_availability", "check_availability", "check_weather")),
+     ("scout_venues", "search_places", "rank_venues", "check_table_availability", "check_availability", "check_weather")),
 ]
 
 

@@ -201,7 +201,7 @@ def test_the_prompt_is_unchanged_without_routing_and_gains_the_sections_with_it(
 # ── S24b2: the restaurant flow and tools, by routing's restaurant level ─────────────────────────────────────────
 
 FLOW = "call check_table_availability BEFORE booking"
-SEARCH_STEP = "3. search_restaurants"
+SEARCH_STEP = "3. search_places"
 
 
 def test_the_restaurant_flow_has_its_own_files_and_is_in_todays_prompt():
@@ -209,9 +209,9 @@ def test_the_restaurant_flow_has_its_own_files_and_is_in_todays_prompt():
     assert FLOW in today and SEARCH_STEP in today and '"Why this pick? (Bar La Rue)"' in today
     search = prompt.static_prompt(restaurants="search")
     assert SEARCH_STEP in search and '"Why this pick? (Bar La Rue)"' in search and FLOW not in search
-    assert "- search_restaurants:" in search and "- book_reservation:" not in search
+    assert "- search_places:" in search and "- book_reservation:" not in search
     none = prompt.static_prompt(restaurants="none")
-    assert SEARCH_STEP not in none and FLOW not in none and "- search_restaurants:" not in none
+    assert SEARCH_STEP not in none and FLOW not in none and "- search_places:" not in none
     for trimmed in (search, none):
         assert "call resolve_participants before anything else" in trimmed      # the shared steps stay
         assert prompt._part("rules.md") in trimmed                              # the rules are never trimmed
@@ -252,7 +252,7 @@ def test_the_tools_follow_the_restaurant_level():
     from app.agents.tools import ALL_TOOLS, RESTAURANT_TOOLS, TABLE_TOOLS, tools_for
     assert tools_for(None) == ALL_TOOLS and tools_for({"restaurants": "full"}) == ALL_TOOLS
     search = [t.name for t in tools_for({"restaurants": "search"})]
-    assert "search_restaurants" in search and "rank_venues" in search and not set(TABLE_TOOLS) & set(search)
+    assert "search_places" in search and "rank_venues" in search and not set(TABLE_TOOLS) & set(search)
     none = [t.name for t in tools_for({"restaurants": "none"})]
     assert len(none) == len(ALL_TOOLS) - len(RESTAURANT_TOOLS) and not set(RESTAURANT_TOOLS) & set(none)
     assert {"resolve_participants", "check_availability", "cancel_booking", "cast_my_vote"} <= set(none)

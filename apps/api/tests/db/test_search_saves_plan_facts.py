@@ -65,9 +65,9 @@ def test_someone_else_can_set_the_area_but_not_the_time(seeded, provider, places
 def test_a_search_saves_the_area_but_a_named_lookup_does_not(seeded, places):
     chat = "adopt-4"
     record_participants(chat, ANU, None, [ANU, BESTE])
-    named = tools.search_restaurants.func(name="Adopt Alpha", area="Gold Coast", config=cfg(chat))
+    named = tools.search_places.func(name="Adopt Alpha", area="Gold Coast", config=cfg(chat))
     assert "saved_on_plan" not in named and plan_facts(chat)[0] is None
-    out = tools.search_restaurants.func(area="Wicker Park", config=cfg(chat))
+    out = tools.search_places.func(area="Wicker Park", config=cfg(chat))
     assert out["saved_on_plan"] == {"area": "Wicker Park"} and plan_facts(chat)[0] == "Wicker Park"
 
 

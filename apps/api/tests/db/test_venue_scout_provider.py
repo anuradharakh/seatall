@@ -25,7 +25,7 @@ def test_a_dinner_scout_finds_tables_and_never_holds_one(provider):
     assert {v["availability_status"] for v in r.venues} == {"open"} and r.checked == 3
     seven = vs.scout(PLACES, WANTED, DAY, 4, "19:00")       # demo seatings are 17:00, 18:30, 20:00, 21:30
     assert {v["availability_status"] for v in seven.venues} == {"other_times"}
-    assert seven.venues[0]["availability"] == "no table near 19:00; open 17:00, 18:30, 20:00, 21:30"
+    assert seven.venues[0]["availability"] == "no dining table near 19:00; tables open 17:00, 18:30, 20:00, 21:30"
     after = requests.get(provider + "/v1/debug/state", headers={"X-Service-Key": SERVICE_KEY}, timeout=5).json()
     assert after.get("holds") == before.get("holds") and after.get("reservations") == before.get("reservations")
 
@@ -34,7 +34,7 @@ def test_lunch_shows_other_times_because_the_demo_venues_only_have_dinner(provid
     # the demo service has dinner slots only (17:00-21:30); daytime slots are the booking service's next step
     r = vs.scout(PLACES, WANTED, DAY, 4, "12:30")
     assert r.status == "ok" and {v["availability_status"] for v in r.venues} == {"other_times"}
-    assert r.venues[0]["availability"].startswith("no table near 12:30; open 17:")
+    assert r.venues[0]["availability"].startswith("no dining table near 12:30; tables open 17:")
 
 
 def test_the_booking_service_down_is_reported_not_invented(seeded, monkeypatch):

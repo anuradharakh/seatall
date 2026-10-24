@@ -139,7 +139,7 @@ class DbExpect(Strict):
 class Expect(Strict):
     after: int | None = Field(default=None, ge=1)   # after this message (1-based); default: the last one
     tools_called: list[str] = []
-    tools_called_one_of: list[str] = []       # at least one of these (e.g. scout_venues or search_restaurants)
+    tools_called_one_of: list[str] = []       # at least one of these (e.g. scout_venues or search_places)
     tools_not_called: list[str] = []
     tool_args: dict[str, dict] = {}           # tool -> arguments it must have been called with (a subset)
     reply_must_not_contain: list[str] = []    # case-insensitive

@@ -89,7 +89,7 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         if nc:
             return f"Checked calendars ({len(nc)} without one connected)"
         return "Checked everyone's calendars"
-    if name == "search_restaurants":
+    if name == "search_places":
         n = result.get("count", 0)
         return f"Found {n} venue{'' if n == 1 else 's'}" if n else None
     if name == "rank_venues":
@@ -142,7 +142,7 @@ def _places_from_tool(name: str, result: dict) -> list | None:
         return result.get("ranked_venues")
     if name == "scout_venues":
         return result.get("venues") or None
-    if name == "search_restaurants":
+    if name == "search_places":
         return result.get("venues")
     return None
 

@@ -373,15 +373,19 @@ def offer_availability(date: str, start_time: str, end_time: str, config: Runnab
 
 # ── 3. Search venues ─────────────────────────────────────────────────────────
 @tool
-def search_restaurants(
+def search_places(
     name: Optional[str] = None,
     cuisine: Optional[str] = None,
     vibe: Optional[str] = None,
     dietary: Optional[list] = None,
     area: Optional[str] = None,
+    kind: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
-    """Search for candidate restaurants/venues in Chicago (returns up to 5).
+    """Search Google Places in Chicago (returns up to 5), with no table check: a specific place by `name`, or places
+    that aren't restaurants with `kind` ("bowling alley", "museum", "karaoke bar", "park", "comedy club"). For NEW
+    restaurant or bar suggestions use scout_venues instead (it also ranks them and checks tables). Pass the kind of
+    place in `kind`, never in `cuisine` or `vibe` ("bowling" as a cuisine searched "bowling restaurants").
 
     `area` narrows it to a neighborhood ("River North", "South Loop"): pass the plan block's area whenever the
     plan has one, so the places are near where the group wants to be.
@@ -397,7 +401,7 @@ def search_restaurants(
 
     The city is always Chicago for this pilot — you never need to ask or pass it.
     """
-    query = _restaurant_query(name, cuisine, vibe, dietary, area)
+    query = _restaurant_query(name, cuisine, vibe, dietary, area, kind)
     results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
     _remember_searched(config, results)
     user_id, chat_id = current_ids(config)
@@ -487,14 +491,14 @@ def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = Non
     return saved
 
 
-def _restaurant_query(name=None, cuisine=None, vibe=None, dietary=None, area=None) -> str:
+def _restaurant_query(name=None, cuisine=None, vibe=None, dietary=None, area=None, kind=None) -> str:
     """The Places text query: the name for a named venue, else cuisine, vibe and the area. Dietary needs are NOT in
     the query: "vegan friendly" narrowed the results to vegan-focused places, while a vegan eats well at most places
     with vegan options. The ranking scores them instead (consensus: vegetarian options up, steakhouses and BBQ down)."""
     if name:
         return name                     # named-venue lookup: let the name drive the query so Places can match it
     parts = [p for p in (cuisine, vibe) if p]
-    parts.append("restaurants")
+    parts.append((kind or "").strip() or "restaurants")       # "bowling alley", "museum"; restaurants by default
     if area and area.strip():
         parts.append(f"in {area.strip()}")
     return " ".join(parts)
@@ -558,7 +562,7 @@ def rank_venues(
 ) -> dict:
     """Rank candidate venues 0–100 by how well they fit the group's preferences.
 
-    Pass the `venues` from search_restaurants and what the group wants: `cuisines`
+    Pass the `venues` from search_places and what the group wants: `cuisines`
     (everyone's, ranked is fine), `dietary` needs (UNION across the group), things
     to `avoid`, and a budget: `budget_tier` (1–4: the plan block's Budget line when the plan has one, else
     resolve_participants' budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
@@ -597,7 +601,7 @@ def scout_venues(
     venue's `availability`: a table is only there when they say so ("unknown" means it could not be checked).
     With `area`, a `date` and a `time_of_day`, it also saves them on a plan that has none yet (`saved_on_plan`).
 
-    Pass what you'd pass search_restaurants (`cuisine` only if someone named one, every `dietary` need, `vibe`,
+    Pass what you'd pass search_places (`cuisine` only if someone named one, every `dietary` need, `vibe`,
     `area`) and rank_venues (everyone's `cuisines`, `avoid`, `budget_tier`). `date` (the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD), `time_of_day`
     ("19:00", "7pm", "dinner") and `party_size` default to the plan's. Each venue comes back with an `option_id`
     and an `availability` note for you (the open times; never put times on the cards). `status`:
@@ -608,7 +612,7 @@ def scout_venues(
       - "not_checked"           — no date or party size yet: ranked places; ask for them before anyone books.
       - "no_results"            — the search found nothing.
     It never holds, books or votes: the user picks, then check_table_availability and book_reservation as usual.
-    For a venue the user named, use search_restaurants with `name` instead.
+    For a venue the user named, use search_places with `name` instead.
     """
     date, asked = _day(config, date)
     if asked:
@@ -642,7 +646,10 @@ def scout_venues(
                               "day, time or area.",
             "availability_unknown": "The booking system didn't answer: tables were NOT checked. Say so plainly.",
             "not_checked": "No date or party size yet, so tables were not checked: ask before anyone books.",
-            "no_results": "The search found nothing: try a broader search or another area."}.get(found.status)
+            "no_results": "The search found nothing: try a broader search or another area.",
+            "no_tables_to_check": "None of these is a restaurant, so no table was checked and none is free or "
+                                  "full: help them choose, and say they book on the venue's site (search_places "
+                                  "with `kind` finds places that aren't restaurants)."}.get(found.status)
     return {"status": found.status, "date": day, "time": want, "party_size": party, "count": len(venues),
             "venues": venues, "dropped": found.dropped, "checked": found.checked, **({"message": hint} if hint else {}),
             **({"saved_on_plan": saved} if saved else {})}
@@ -1325,7 +1332,7 @@ ALL_TOOLS = [
     resolve_participants,
     check_availability,
     offer_availability,
-    search_restaurants,
+    search_places,
     rank_venues,
     scout_venues,
     check_weather,
@@ -1355,7 +1362,7 @@ ALL_TOOLS = [
 # (an outing out of the house that is not food, where finding places still helps); "none" leaves out all five
 # (a plan at someone's home). Everything else is always bound.
 TABLE_TOOLS = ("scout_venues", "check_table_availability", "book_reservation")     # the scout checks tables too
-RESTAURANT_TOOLS = ("search_restaurants", "rank_venues") + TABLE_TOOLS
+RESTAURANT_TOOLS = ("search_places", "rank_venues") + TABLE_TOOLS
 
 
 def left_out(routing: dict | None) -> tuple[str, ...]:

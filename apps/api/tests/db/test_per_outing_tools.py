@@ -62,10 +62,10 @@ def test_a_potluck_at_home_gets_no_restaurant_tools_and_no_restaurant_flow(env, 
 
 def test_bowling_can_still_find_places_but_not_book_a_table(env, jev, monkeypatch):
     model, usage = run(env, "chat_tools_3", "bowling saturday?", "on", monkeypatch)
-    assert {"search_restaurants", "rank_venues"} <= set(model.bound[-1])
+    assert {"search_places", "rank_venues"} <= set(model.bound[-1])
     assert not set(TABLE_TOOLS) & set(model.bound[-1])                    # incl. the scout: it checks tables
     text = _prompt_text(model)
-    assert "3. search_restaurants" in text and "check_table_availability BEFORE booking" not in text
+    assert "3. search_places" in text and "check_table_availability BEFORE booking" not in text
     assert (usage["tools"], usage["restaurants"]) == (len(ALL_TOOLS) - len(TABLE_TOOLS), "search")
 
 

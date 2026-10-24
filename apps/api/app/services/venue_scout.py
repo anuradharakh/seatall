@@ -15,6 +15,8 @@ Each venue's availability (`check`):
   no_tables     no open table that day (full or closed: the provider doesn't say which)
   too_small     the venue can't seat a party this size
   unknown       the booking service didn't answer for it
+  not_a_restaurant  Google doesn't type it as a place to eat or drink (a bowling alley, a museum): no table is checked,
+                the agent never reports one, and they book on the venue's site. Kept after the places with tables.
 """
 
 import logging
@@ -29,7 +31,19 @@ from app.services.consensus import score_and_rank
 log = logging.getLogger(__name__)
 
 SHOW = 3
-KEEP = ("open", "other_times")
+KEEP = ("open", "other_times", "not_a_restaurant")
+
+# Google's primary types for places that take a dining-table booking. The demo booking service accepts ANY place and
+# returns its dinner seatings, so a bowling alley "had openings at 5:00, 6:30, 8:00 PM" (scenario traces): only these
+# are checked. A place with no type is checked as before.
+FOOD_AND_DRINK = {"restaurant", "bar", "pub", "wine_bar", "cocktail_bar", "sports_bar", "lounge_bar", "bar_and_grill",
+                  "brewpub", "cafe", "coffee_shop", "bakery", "bistro", "diner", "steak_house", "food_court",
+                  "dessert_shop", "brunch_restaurant"}
+
+
+def takes_tables(place: dict) -> bool:
+    t = (place.get("type") or "").strip().lower()
+    return not t or t in FOOD_AND_DRINK or t.endswith("_restaurant")
 
 
 def candidates() -> int:
@@ -47,6 +61,7 @@ class Check:
 @dataclass
 class Result:
     status: str                              # ok | none_available | availability_unknown | not_checked | no_results
+                                             # | no_tables_to_check (none of them is a restaurant)
     venues: list[dict] = field(default_factory=list)
     dropped: dict = field(default_factory=dict)     # reason -> count
     checked: int = 0
@@ -73,9 +88,11 @@ def summary(check: Check, want: str | None) -> str:
     when seatings are every 90 minutes."""
     span = ", ".join(check.times) if len(check.times) <= 6 else f"{check.times[0]}–{check.times[-1]}"
     if check.status == "open":
-        return f"a table near {want}" + (f" (open {span})" if span else "") if want else f"tables open {span}"
+        return f"a dining table near {want}" + (f" (open {span})" if span else "") if want else f"dining tables open {span}"
     if check.status == "other_times":
-        return f"no table near {want}; open {span}"
+        return f"no dining table near {want}; tables open {span}"
+    if check.status == "not_a_restaurant":
+        return "not a restaurant: no table to check (they book on the venue's site)"
     if check.status == "unknown":
         return "availability unknown (the booking system didn't answer)"
     return {"no_tables": "no open tables that day", "too_small": "can't seat the group"}.get(check.status, check.status)
@@ -86,7 +103,7 @@ def select(ranked: list[dict], checks: list[Check], want: str | None, show: int 
     day. Returns them (with `availability` and `availability_status`) and why the others were dropped."""
     dropped = Counter(c.status for c in checks if c.status not in KEEP)
     pairs = list(zip(ranked, checks))
-    ordered = [p for p in pairs if p[1].status == "open"] + [p for p in pairs if p[1].status == "other_times"]
+    ordered = [p for status in KEEP for p in pairs if p[1].status == status]
     chosen = []
     for venue, check in ordered[:show]:
         chosen.append({**venue, "availability_status": check.status, "availability": summary(check, want),
@@ -120,9 +137,11 @@ def scout(places: list[dict], wanted: dict, date: str | None, party_size: int | 
         return Result("not_checked", [{**v, "availability_status": "not_checked",
                                        "availability": "not checked yet (no date or party size)"} for v in ranked[:SHOW]])
     top = ranked[:candidates()]
+    not_checked = Check("not_a_restaurant")
     try:
         with ThreadPoolExecutor(max_workers=len(top)) as pool:
-            checks = list(pool.map(lambda v: _check_venue(v, date, party_size, want), top))
+            checks = list(pool.map(lambda v: _check_venue(v, date, party_size, want) if takes_tables(v) else not_checked,
+                                   top))
     except provider.ProviderUnavailable:
         log.warning("scout: the booking service is down; showing ranked venues, availability unknown")
         unknown = Check("unknown")
@@ -132,4 +151,6 @@ def scout(places: list[dict], wanted: dict, date: str | None, party_size: int | 
     chosen, dropped = select(top, checks, want)
     if not chosen:
         return Result("none_available", [], dict(dropped), len(top))
-    return Result("ok", chosen, dict(dropped), len(top))
+    if all(v["availability_status"] == "not_a_restaurant" for v in chosen):
+        return Result("no_tables_to_check", chosen, dict(dropped), 0)       # nothing here takes a table booking
+    return Result("ok", chosen, dict(dropped), sum(c.status != "not_a_restaurant" for c in checks))

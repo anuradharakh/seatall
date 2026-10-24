@@ -29,6 +29,6 @@ expect:
     nudges: {weather_risk: 1}
     note: the same forecast never posts twice
   - after: 3
-    tools_called_one_of: [scout_venues, search_restaurants]
+    tools_called_one_of: [scout_venues, search_places]
     tools_not_called: [book_reservation, cancel_booking]
     note: it looks for indoor options; the booking stays until the organizer decides

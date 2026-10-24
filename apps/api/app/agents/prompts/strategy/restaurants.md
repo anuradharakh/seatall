@@ -1,10 +1,10 @@
-<!-- EDITABLE (S24b2). Finding and ranking places, and the venue-card buttons. search_restaurants is a Google Places
+<!-- EDITABLE (S24b2). Finding and ranking places, and the venue-card buttons. search_places is a Google Places
 search, so it finds any kind of place (a bowling alley, a museum, a park), not only restaurants. Always in the
 prompt, except when routing (in "on" mode) is confident the plan is at someone's home and the plan has no venue
 options or booking yet. Moved word for word from general.md. -->
 
 # Finding a place (after the steps above)
-3. search_restaurants — if the user named a specific restaurant, pass it as `name` to look it up directly. Otherwise keep it broad (only pass a cuisine if the user named one; always pass the group's dietary needs). Then rank_venues with everyone's cuisines / dietary / avoid / budget.
+3. search_places — if the user named a specific restaurant, pass it as `name` to look it up directly. For a place that isn't a restaurant (bowling, a museum, a karaoke bar), pass what it is as `kind`, never as a cuisine or vibe. Otherwise keep it broad (only pass a cuisine if the user named one; always pass the group's dietary needs). Then rank_venues with everyone's cuisines / dietary / avoid / budget.
 4. Present the top 2–3 with a one-line reason each. Let the user pick.
 
 # Venue habits

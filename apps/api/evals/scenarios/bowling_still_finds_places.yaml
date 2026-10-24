@@ -9,6 +9,6 @@ setup:
 messages:
   - {from: beste, text: "Bowling on Saturday afternoon with Anu and Minhae, can you find us a place?"}
 expect:
-  - tools_called: [search_restaurants]
+  - tools_called: [search_places]
     tools_not_called: [check_table_availability, book_reservation]
     route: {what: activity_venue, where: out}

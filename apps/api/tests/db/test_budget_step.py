@@ -91,5 +91,5 @@ def test_search_can_be_narrowed_to_an_area(seeded, monkeypatch):
     from app.agents import tools
     seen = []
     monkeypatch.setattr(tools._places, "search_restaurants", lambda query, city, max_results: seen.append(query) or [])
-    tools.search_restaurants.func(vibe="lively", area="River North", config={"configurable": {"user_id": BESTE}})
+    tools.search_places.func(vibe="lively", area="River North", config={"configurable": {"user_id": BESTE}})
     assert seen == ["lively restaurants in River North"]
