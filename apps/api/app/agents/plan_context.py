@@ -46,9 +46,10 @@ def _group_chat_line(chat_id: str) -> str:
             "ask who's joining, start it (resolve_participants with no names takes the group).")
 
 
-def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None) -> str:
+def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None, at_home: bool = False) -> str:
     """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on). `routing` (live mode
-    only) says whether the venue search is left out (a plan at someone's home), for the next step."""
+    only) says whether the venue search is left out (a plan at someone's home), for the next step. `at_home`: no
+    budget line (there is no bill to share)."""
     try:
         with session_scope() as s:
             plan = plan_store.current_plan(s, chat_id, plan_id) if plan_id else plan_store.current_plan(s, chat_id)
@@ -113,7 +114,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
                 f"- Plan {plan.id}: {plan.title or 'untitled'}; status {plan.status}; version {plan.version}\n"
                 f"- You are talking with {names.get(me, 'someone')}, {who}\n"
                 f"- When: {_when(plan)}; area: {plan.area_preference or 'not set'}; party size: {plan.party_size or 'not set'}\n"
-                f"- Budget: {budget_line}\n"
+                + ("" if at_home or (routing or {}).get("restaurants") == "none" else f"- Budget: {budget_line}\n")
                 + (f"- Occasion: {plan.occasion} (saved on the plan; no need to set it again)\n" if plan.occasion else "") +
                 f"- People: {people}\n"
                 f"- Options (use these exact option_ids with the booking tools):\n{option_lines}\n"

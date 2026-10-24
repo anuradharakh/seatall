@@ -91,6 +91,7 @@ def resolve_participants(
     member_ids: Optional[list] = None,
     guest_preferences: Optional[list] = None,
     food_outing: Optional[bool] = None,
+    at_home: Optional[bool] = None,
     replace_people: bool = False,
     confirm_invite: bool = False,
     options_after_invite: Optional[str] = None,
@@ -109,6 +110,8 @@ def resolve_participants(
         ("Jordan is vegan") as [{name, cuisines, dietary, avoid, budget_per_person}].
       - food_outing: True for a meal, False for a plan with no food; leave it out when unsure. Dietary needs
         are shown (and asked about) only for a food outing; restaurant searches always include them anyway.
+      - at_home: True for a plan at someone's home (a potluck, a game night, a dinner party): there is no venue
+        and no shared bill, so no budget comes back.
       - replace_people: True ONLY when the person says these are the only people ("just me and Beste").
         Otherwise names are ADDED to whoever is already in the plan; nobody is dropped by omission.
       - confirm_invite: in a private chat, adding someone to an existing plan first returns
@@ -222,6 +225,12 @@ def resolve_participants(
         user_id, member_ids_out, guest_ids, extra_guests=extra, group=group,
         food=food, pending_ids=pending, overrides=overrides, plan_budget=budget_set,
     )
+    if _is_home(config, at_home):
+        # At someone's home everyone brings what they agreed on: no bill, so nothing to say about a budget (the
+        # potluck replies passed on "budgets range from $ to $$$"). The plan block leaves it out too.
+        run_state(config)["at_home"] = True
+        plan.pop("budget", None)
+        plan["conflicts"] = [c for c in plan.get("conflicts") or [] if c.get("type") != "budget"]
     if not food:
         # Only once we know it's food (the outing sheet's "food: yes", or the model said so): a birthday at home or a
         # zoo trip never talks about gluten-free and vegan. Searches still use everyone's needs (_plan_dietary).
@@ -248,10 +257,35 @@ def resolve_participants(
         "guest_ids": guest_ids,
         "member_count": plan["member_count"],  # party size (pending members NOT included)
         "unknown_participants": unknown,       # not on SeatAll / not this user's contacts
-        **plan,
+        **_without_who_declined(plan),
         "privacy": "dietary_must_accommodate and the other needs are the group's, combined: talk about them in "
                    "aggregate and never say which person has which, unless they said it themselves in this chat.",
     }
+
+
+# What a declined field is called when the agent is told not to ask about it
+_TOPICS = {"budget_tier": "budget", "dietary": "dietary needs", "cuisines_like": "favourite cuisines",
+           "cuisines_dislike": "cuisines they avoid", "vibes": "vibe", "home_area": "where they live",
+           "max_travel_minutes": "travel time", "transport": "how they get around", "preferred_times": "usual times"}
+
+
+def _without_who_declined(plan: dict) -> dict:
+    """The profile for the model with WHO declined what removed: it read out "Anu has a specific budget, so we won't
+    ask them about that" (scenario traces). It only needs the topics no one in this plan is asked about; the code
+    already uses the fallback for them. The names stay inside build_plan_profile."""
+    gaps = dict(plan.get("data_gaps") or {})
+    declined = gaps.pop("do_not_ask", None) or []
+    topics = sorted({_TOPICS.get(f, f.replace("_", " ")) for d in declined for f in d.get("fields") or []})
+    if topics:
+        gaps["do_not_ask_about"] = topics
+    return {**plan, "data_gaps": gaps}
+
+
+def _is_home(config, said: Optional[bool]) -> bool:
+    """A plan at someone's home: what the model said, else live routing (its restaurant level is "none" at home)."""
+    if said is not None:
+        return bool(said)
+    return (run_state(config).get("routing") or {}).get("restaurants") == "none"
 
 
 def _is_food(config, said: Optional[bool]) -> bool:

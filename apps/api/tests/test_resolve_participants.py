@@ -1,4 +1,5 @@
 # End-to-end checks of the resolve_participants agent tool (no LLM needed).
+import json
 import sys
 from pathlib import Path
 
@@ -87,8 +88,9 @@ def test_everyone_left_is_solo_and_archived_is_flagged():
 
 def test_declined_member_never_asked_and_non_food_skips_dietary():
     r = run("user_001", people_text="book club", food_outing=False)
-    assert [x["user_id"] for x in r["data_gaps"]["do_not_ask"]] == ["user_011"]
-    assert r["data_gaps"]["ask_dietary_once"] == []
+    # the model gets the topics, never who declined them (it read out "Anu has a specific budget ...")
+    assert "do_not_ask" not in r["data_gaps"] and "budget" in r["data_gaps"]["do_not_ask_about"]
+    assert "user_011" not in json.dumps(r["data_gaps"]) and r["data_gaps"]["ask_dietary_once"] == []
 
 
 def test_empty_assistant_messages_never_go_back_to_the_model():

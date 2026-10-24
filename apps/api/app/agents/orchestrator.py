@@ -70,7 +70,8 @@ def _prompt(state, config: RunnableConfig = None):
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
     save_routing_occasion(run_state(config))            # a plan made by the last tool call gets routing's occasion
     routing = run_state(config).get("routing")          # live routing mode only (S24b); None otherwise
-    block = plan_context.build(chat_id, current_plan_ref(config), user_id, routing)
+    block = plan_context.build(chat_id, current_plan_ref(config), user_id, routing,
+                               at_home=bool(run_state(config).get("at_home")))         # said by resolve_participants
     said = run_state(config).get("user_message")       # the person's own words this turn (their day, worked out in code)
     return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing, said))] + trim(clean_history(list(messages)))
 

@@ -27,6 +27,8 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # S24c: the model gets the topics nobody is asked about, never who declined (it read out "Anu has a specific budget")
+        "- do_not_ask_about: someone in this plan prefers not to share these (budget, dietary needs…). Don't ask anyone in this plan about them, use the fallback silently, and never mention that anyone declined.",
         # S24c: search_places (was search_restaurants) finds a named place or any kind of place (`kind`), the scout new restaurants
         '- search_places: a specific place by name, or places that aren\'t restaurants with `kind` ("bowling alley", "museum", "park"); for new restaurant or bar suggestions use scout_venues.',
         "3. search_places — if the user named a specific restaurant, pass it as `name` to look it up directly. For a place that isn't a restaurant (bowling, a museum, a karaoke bar), pass what it is as `kind`, never as a cuisine or vibe. Otherwise keep it broad (only pass a cuisine if the user named one; always pass the group's dietary needs). Then rank_venues with everyone's cuisines / dietary / avoid / budget.",
@@ -51,6 +53,8 @@ INTENDED = {
         "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
     "removed": [
+        # S24c: do_not_ask named who declined what
+        '- do_not_ask: these people declined to share the listed fields. Never ask about them — use the fallback silently.',
         # S24c: the search described as restaurants only
         '- search_restaurants: candidate venues — broad by cuisine/vibe, OR a specific place by name.',
         "3. search_restaurants — if the user named a specific restaurant, pass it as `name` to look it up directly. Otherwise keep it broad (only pass a cuisine if the user named one; always pass the group's dietary needs). Then rank_venues with everyone's cuisines / dietary / avoid / budget.",

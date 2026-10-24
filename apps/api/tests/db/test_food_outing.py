@@ -38,3 +38,21 @@ def test_ranking_uses_everyones_needs_even_when_the_model_passes_none(seeded):
               {"place_id": "bistro", "name": "Mixed Bistro", "type": "Restaurant", "rating": 4.5, "vegetarian": True}]
     ranked = tools.rank_venues.func(venues=venues, config=cfg(chat, said="find us dinner"))["ranked_venues"]
     assert [v["name"] for v in ranked] == ["Mixed Bistro", "Chicago Cut"]               # Minhae's vegan need, in code
+
+
+def test_a_plan_at_home_has_no_budget(seeded):
+    # potluck traces: "Also, budgets range from $ to $$$": at someone's home everyone brings what they agreed on
+    from app.agents import plan_context
+    out = tools.resolve_participants.func(person_names=["Minhae", "Anu"], at_home=True, config=cfg("home-1"))
+    assert "budget" not in out and not [c for c in out["conflicts"] if c["type"] == "budget"]
+    by_routing = tools.resolve_participants.func(person_names=["Minhae"], config=cfg("home-2", routing={"restaurants": "none"}))
+    assert "budget" not in by_routing
+    out_there = tools.resolve_participants.func(person_names=["Minhae"], config=cfg("home-3"))
+    assert "budget" in out_there                                            # a plan out still has one
+    from sqlalchemy import select
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    with session_scope() as s:
+        pid = str(s.scalar(select(Plan).where(Plan.thread_id == "home-1")).id)
+    assert "- Budget:" not in plan_context.build("home-1", pid, BESTE, None, at_home=True)
+    assert "- Budget:" in plan_context.build("home-1", pid, BESTE, None)
