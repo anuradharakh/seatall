@@ -46,10 +46,12 @@ def _group_chat_line(chat_id: str) -> str:
             "ask who's joining, start it (resolve_participants with no names takes the group).")
 
 
-def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None, at_home: bool = False) -> str:
+def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None, at_home: bool = False,
+          said_when: str | None = None) -> str:
     """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on). `routing` (live mode
     only) says whether the venue search is left out (a plan at someone's home), for the next step. `at_home`: no
-    budget line (there is no bill to share)."""
+    budget line (there is no bill to share). `said_when`: the day and time the person gave in this message, worked out
+    in code ("Sat Oct 24, evening"); it makes the next step "save it" when they are the organizer."""
     try:
         with session_scope() as s:
             plan = plan_store.current_plan(s, chat_id, plan_id) if plan_id else plan_store.current_plan(s, chat_id)
@@ -107,7 +109,8 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
             found_for = [((o.snapshot or {}).get("found_for_area") or "") if "found_for_area" in (o.snapshot or {}) else None
                          for o in options]
             step = plan_status.next_step(plan_status.facts(s, plan), plan.area_preference,
-                                         can_search=(routing or {}).get("restaurants") != "none", found_for=found_for)
+                                         can_search=(routing or {}).get("restaurants") != "none", found_for=found_for,
+                                         organizer_said=said_when if speaker and speaker.is_organizer else None)
 
             return (
                 "# This plan (read from the database just now — authoritative; trust it over anything said earlier)\n"

@@ -220,3 +220,15 @@ def test_a_day_nobody_can_tell_is_refused_not_guessed(seeded):
     with clock.frozen(_monday_noon()):
         out = tools.set_plan_time.func(time_of_day="8pm", date="sometime next week", config=cfg(chat, said="next week at 8pm"))
     assert out["done"] is False and "can't tell which day" in out["message"] and plan_of(chat)[0] is None
+
+
+def test_the_organizers_stated_time_is_the_next_step_and_a_participants_is_not(seeded):
+    from app.agents import plan_context
+    chat = "said-when-1"
+    record_participants(chat, ANU, None, [ANU, BESTE])                                # Anu organizes
+    with session_scope() as s:
+        pid = str(s.scalar(select(Plan).where(Plan.thread_id == chat)).id)
+    organizer = plan_context.build(chat, pid, ANU, said_when="Sat Oct 24, evening")
+    assert "- Next step: no time yet, and the organizer gave one in this message (Sat Oct 24, evening)" in organizer
+    other = plan_context.build(chat, pid, BESTE, said_when="Sat Oct 24, evening")    # a suggestion, not the plan's time
+    assert "- Next step: no time yet: call check_availability" in other

@@ -95,19 +95,23 @@ def _same_area(a: str | None, b: str | None) -> bool:
 
 
 def next_step(f: dict, area: str | None = None, can_search: bool = True,
-              found_for: list[str | None] | None = None) -> str | None:
+              found_for: list[str | None] | None = None, organizer_said: str | None = None) -> str | None:
     """The plan's next step when the data makes it certain (pure), for the plan block: the planning order lived only
     in the prompt, and the scenario traces showed the agent improvising after resolving people (asking the time
     without checking calendars, asking about the activity) and saving an area without searching. None otherwise.
     `can_search` is False when routing leaves the venue search out (a plan at someone's home). `found_for` is the
-    area each option was found for (None when an option predates that record: then nothing is said about it)."""
+    area each option was found for (None when an option predates that record: then nothing is said about it).
+    `organizer_said`: the day and time the ORGANIZER gave in this message, worked out in code ("Sat Oct 24, evening"):
+    the model had to judge that itself, checked calendars first, and never saved "this Saturday evening"."""
     if f["status"] not in plan_store.OPEN or f["booking"] is not None:
         return None
     if not f["when"]:
+        if organizer_said:
+            return (f"no time yet, and the organizer gave one in this message ({organizer_said}): save it with "
+                    "set_plan_time first, then check calendars and mention anyone who may not be free then")
         if f["rsvp"]["invited"] < 2:
             return None                      # who's coming comes first (a private chat may not have said yet)
-        return ("no time yet: call check_availability before asking anyone what time suits them (if the organizer "
-                "just gave a day and time, call set_plan_time instead)")
+        return "no time yet: call check_availability before asking anyone what time suits them"
     if not f["votes"]["options"] and area and can_search:
         return f"a time and an area ({area}) but no places yet: search for places in {area} in this reply"
     if f["votes"]["options"] and area and can_search and found_for and None not in found_for \

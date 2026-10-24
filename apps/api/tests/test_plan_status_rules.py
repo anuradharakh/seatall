@@ -71,7 +71,18 @@ NO_OPTIONS = {"options": [], "voted": 0, "all_voted": False, "leading": []}
 def test_next_step_people_but_no_time_is_the_calendar_check():
     # birthday traces: after resolving people the agent asked "what time?" or "what activity?" without checking calendars
     step = ps.next_step(_facts(when=None, votes=NO_OPTIONS))
-    assert step.startswith("no time yet: call check_availability") and "set_plan_time" in step
+    assert step == "no time yet: call check_availability before asking anyone what time suits them"
+
+
+def test_next_step_when_the_organizer_just_gave_a_day_and_time_is_to_save_it():
+    # test_001 traces: "let's go out this Saturday evening" from the organizer; the model checked calendars first,
+    # saw "not free", and never saved it. The code knows the day and time were said, so the step says so.
+    step = ps.next_step(_facts(when=None, votes=NO_OPTIONS), organizer_said="Sat Oct 24, evening")
+    assert step.startswith("no time yet, and the organizer gave one in this message (Sat Oct 24, evening): save it "
+                           "with set_plan_time first")
+    assert ps.next_step(_facts(when=None, rsvp={"invited": 1}), organizer_said="Sat Oct 24, evening").startswith(
+        "no time yet, and the organizer")                                          # even before anyone else joins
+    assert ps.next_step(_facts(), organizer_said="Sat Oct 24, evening") is None    # the plan already has a time
 
 
 def test_next_step_waits_for_who_is_coming():

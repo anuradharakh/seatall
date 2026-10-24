@@ -57,6 +57,25 @@ def trim(messages: list) -> list:
                          start_on="human", include_system=False, allow_partial=False)
 
 
+def _said_when(message: str | None, user_tz: str) -> str | None:
+    """The day AND time the person gave in this message, worked out in code ("Sat Oct 24, evening"), or None: both
+    are needed (a day alone, or "next Friday" when it's ambiguous, is not a time to save)."""
+    from app.agents.tools import said_a_time
+    from app.services import clock
+    from app.services.time_text import _resolve, to_clock
+    if not message or not said_a_time({"user_message": message}):
+        return None
+    kind, day, _, _ = _resolve(message, clock.today_in(user_tz))
+    if kind != "date":
+        return None
+    import re
+    clock_time = re.search(r"\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\bat \d{1,2}(:\d{2})?\b", message, re.I)   # "8pm" wins
+    named = re.search(r"\b(noon|midnight|breakfast|brunch|lunch|dinner|supper|morning|afternoon|evening|tonight|night)\b",
+                      message, re.I)
+    time = (clock_time or named).group(0) if (clock_time or named) else (to_clock(message) or "")
+    return f"{day:%a %b} {day.day}, {time}".rstrip(", ")
+
+
 def _prompt(state, config: RunnableConfig = None):
     """Build the system prompt fresh for every model call.
 
@@ -71,7 +90,8 @@ def _prompt(state, config: RunnableConfig = None):
     save_routing_occasion(run_state(config))            # a plan made by the last tool call gets routing's occasion
     routing = run_state(config).get("routing")          # live routing mode only (S24b); None otherwise
     block = plan_context.build(chat_id, current_plan_ref(config), user_id, routing,
-                               at_home=bool(run_state(config).get("at_home")))         # said by resolve_participants
+                               at_home=bool(run_state(config).get("at_home")),          # said by resolve_participants
+                               said_when=_said_when(run_state(config).get("user_message"), user_tz))
     said = run_state(config).get("user_message")       # the person's own words this turn (their day, worked out in code)
     return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing, said))] + trim(clean_history(list(messages)))
 
