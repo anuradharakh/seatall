@@ -1,0 +1,13 @@
+rater,pair_id,board_id,link_a,link_b,better_fit_a_or_b
+alberto,p1,nightlife,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJYQNJcNUtDogRpqPwOygh3U4,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJTUzWgd3TD4gRg7VD1ameT2M,a
+alberto,p2,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJicktJEHTD4gRRdOGcR40Vs0,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJt64NKhjTD4gRURdBELDpnoQ,b
+alberto,p3,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJ478txi0tDogRne39O3ZKL5U,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJE8GjKE7TD4gR9CouUZM2Gis,a
+alberto,p4,casual,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJHeQm7qosDogRBoyLIHx58yQ,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJvRGB5-_TD4gRFTjgTa5OkBk,b
+beste,p1,nightlife,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJYQNJcNUtDogRpqPwOygh3U4,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJTUzWgd3TD4gRg7VD1ameT2M,a
+beste,p2,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJicktJEHTD4gRRdOGcR40Vs0,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJt64NKhjTD4gRURdBELDpnoQ,b
+beste,p3,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJ478txi0tDogRne39O3ZKL5U,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJE8GjKE7TD4gR9CouUZM2Gis,both
+beste,p4,casual,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJHeQm7qosDogRBoyLIHx58yQ,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJvRGB5-_TD4gRFTjgTa5OkBk,a
+minhae,p1,nightlife,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJYQNJcNUtDogRpqPwOygh3U4,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJTUzWgd3TD4gRg7VD1ameT2M,a
+minhae,p2,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJicktJEHTD4gRRdOGcR40Vs0,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJt64NKhjTD4gRURdBELDpnoQ,b
+minhae,p3,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJ478txi0tDogRne39O3ZKL5U,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJE8GjKE7TD4gR9CouUZM2Gis,a
+minhae,p4,casual,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJHeQm7qosDogRBoyLIHx58yQ,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJvRGB5-_TD4gRFTjgTa5OkBk,b
