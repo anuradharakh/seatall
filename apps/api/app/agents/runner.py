@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from langgraph.errors import GraphRecursionError
 
+from app.agents import claims
 from app.agents.orchestrator import agent
 from app.persistence import plans as plan_store
 from app.data.directory import USERS
@@ -208,9 +209,6 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "run": run,
     }, "recursion_limit": 2 * MAX_TOOL_CALLS + 1}
 
-    places: list = []
-    shared_chat = None                    # set when this run invited someone into the plan's shared chat
-    reply = ""
     usage = {"model_calls": 0, "counted_calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
              "thinking_tokens": 0, "total_tokens": 0}
     started = time.monotonic()
@@ -218,41 +216,54 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     if persist:
         save_message(group_id, user_id, message)
 
-    chunks = agent.stream(
-        {"messages": [{"role": "user", "content": _with_background(
-            _tag_sender(user_id, group_id, message, shared), background, group_id)}]},
-        config=config,
-        stream_mode="updates",
-    )
-    while True:
-        try:
-            chunk = next(chunks)
-        except StopIteration:
-            break
-        except GraphRecursionError:
-            reply = GAVE_UP
-            break
-        for node, update in chunk.items():
-            for msg in (update or {}).get("messages", []) or []:
-                kind = msg.__class__.__name__
-                if kind == "ToolMessage":
-                    result = _parse_tool_result(msg)
-                    step = _step_for_tool(getattr(msg, "name", ""), result)
-                    if step:
-                        yield "step", {"type": "step", "text": step}
-                    got = _places_from_tool(getattr(msg, "name", ""), result)
-                    if got:
-                        places = got
-                    if getattr(msg, "name", "") == "resolve_participants" and isinstance(result, dict) \
-                            and result.get("invited") and result.get("plan_chat_id"):
-                        shared_chat = {"conversation_id": result["plan_chat_id"], "with": result["invited"]}
-                elif kind == "AIMessage":
-                    _add_usage(usage, msg)
-                    # The final assistant turn has text and no pending tool calls.
-                    if not getattr(msg, "tool_calls", None):
-                        text = _msg_text(msg)
-                        if text.strip():
-                            reply = text
+    state = {"reply": "", "places": [], "shared_chat": None, "called": set()}
+
+    def drain(content: str):
+        """Stream one agent turn: yield its steps, and keep its reply, venue cards and the tools that ran."""
+        state["reply"] = ""
+        chunks = agent.stream({"messages": [{"role": "user", "content": content}]}, config=config, stream_mode="updates")
+        while True:
+            try:
+                chunk = next(chunks)
+            except StopIteration:
+                break
+            except GraphRecursionError:
+                state["reply"] = GAVE_UP
+                break
+            for node, update in chunk.items():
+                for msg in (update or {}).get("messages", []) or []:
+                    kind = msg.__class__.__name__
+                    if kind == "ToolMessage":
+                        name = getattr(msg, "name", "")
+                        state["called"].add(name)
+                        result = _parse_tool_result(msg)
+                        step = _step_for_tool(name, result)
+                        if step:
+                            yield "step", {"type": "step", "text": step}
+                        got = _places_from_tool(name, result)
+                        if got:
+                            state["places"] = got
+                        if name == "resolve_participants" and isinstance(result, dict) \
+                                and result.get("invited") and result.get("plan_chat_id"):
+                            state["shared_chat"] = {"conversation_id": result["plan_chat_id"], "with": result["invited"]}
+                    elif kind == "AIMessage":
+                        _add_usage(usage, msg)
+                        # The final assistant turn has text and no pending tool calls.
+                        if not getattr(msg, "tool_calls", None):
+                            text = _msg_text(msg)
+                            if text.strip():
+                                state["reply"] = text
+
+    yield from drain(_with_background(_tag_sender(user_id, group_id, message, shared), background, group_id))
+    found = claims.unbacked(state["reply"], state["called"]) if state["reply"] != GAVE_UP else []
+    if found:
+        # a reply that says something was done (or will be) with no tool behind it gets one more turn: do it, or
+        # say it plainly (batch 6; the prompt line alone didn't hold)
+        log.info("reply claims %s with no tool behind it; one more turn", [w for w, _ in found])
+        first = state["reply"]
+        yield from drain(claims.correction(found))
+        state["reply"] = state["reply"] or first
+    reply, places, shared_chat = state["reply"], state["places"], state["shared_chat"]
 
     _log_usage(run, group_id, user_id, message, usage, started, gave_up=reply == GAVE_UP)
     end_key = run.get("plan_id") or group_id

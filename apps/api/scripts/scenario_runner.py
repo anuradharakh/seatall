@@ -553,12 +553,7 @@ def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[S
 
 
 # What a reply may only say when a tool did it in the same reply (measurement for the scenarios; not in the app).
-CLAIMS = [
-    ("an RSVP", re.compile(r"\b(noted|marked|updated|recorded|set|saved)\b[^.]{0,60}\b(rsvp|declin\w*|can'?t make it|won'?t be able|not coming|as going|you'?re in)\b", re.I),
-     ("set_my_rsvp",)),
-    ("a search it promised", re.compile(r"\b(i'?ll|i will|let me)\s+(look|search|find|check)\b", re.I),
-     ("scout_venues", "search_places", "rank_venues", "check_table_availability", "check_availability", "check_weather")),
-]
+from app.agents.claims import CLAIMS          # the same list the live runner checks every reply against
 
 
 def _check_claims(n, step: Step) -> list[Check]:
