@@ -65,7 +65,7 @@ def _said_when(message: str | None, user_tz: str) -> str | None:
     from app.services.time_text import _resolve, to_clock
     if not message or not said_a_time({"user_message": message}):
         return None
-    kind, day, _, _ = _resolve(message, clock.today_in(user_tz))
+    kind, day, _, _ = _resolve(message, clock.today_in(user_tz), clock.now_in(user_tz).strftime("%H:%M"))
     if kind != "date":
         return None
     import re

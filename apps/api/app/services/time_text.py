@@ -93,8 +93,10 @@ def _month_day(today, month: int | None, day: int):
     return next((c for c in candidates if c >= today), None)
 
 
-def _resolve(text, today):
-    """resolve_day, plus the words that named the day (for explain_day)."""
+def _resolve(text, today, now=None):
+    """resolve_day, plus the words that named the day (for explain_day). `now`: the person's local "HH:MM"; a weekday
+    that is today, with a time named that has already passed, is next week's ("Saturday afternoon", said on Saturday
+    night)."""
     from datetime import date, timedelta
     s = re.sub(r"\s+", " ", str(text or "").strip().lower())
     none = ("none", None, None, None)
@@ -135,28 +137,32 @@ def _resolve(text, today):
             if (coming - today).days <= 6 - today.weekday():            # still ahead this week (Mon–Sun): ambiguous
                 return "ambiguous", None, (coming, coming + timedelta(days=7)), phrase
             return "date", coming, None, phrase
-        return "date", _next_weekday(today, wd), None, phrase
+        day = _next_weekday(today, wd)
+        said_time = to_clock(s)
+        if day == today and now and said_time and said_time <= now:
+            day += timedelta(days=7)
+        return "date", day, None, phrase
     return none
 
 
-def resolve_day(text, today):
+def resolve_day(text, today, now=None):
     """The day `text` names, seen from `today` (the person's own calendar day). Returns
       ("date", d, None)            one day
       ("ambiguous", None, (a, b))  "next Friday" said while this Friday is still ahead: a = this Friday, b = the next
       ("none", None, None)         not a day we can tell ("next week", "soon", nothing)
     A YYYY-MM-DD passes through. Days only: the time of day is to_clock's."""
-    return _resolve(text, today)[:3]
+    return _resolve(text, today, now)[:3]
 
 
 def _label(d) -> str:
     return f"{d:%a %b} {d.day}"
 
 
-def explain_day(text, today) -> str | None:
+def explain_day(text, today, now=None) -> str | None:
     """A line for the prompt about the day words in the person's message, worked out in code, so the model never does
     the calendar arithmetic (it said "next Friday, October 23rd" in one run and "October 30" in another without
     calling a tool). None when the message names no day."""
-    kind, day, options, phrase = _resolve(text, today)
+    kind, day, options, phrase = _resolve(text, today, now)
     if kind == "date" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", phrase or ""):
         return f'"{phrase}" in this message is {_label(day)}.'
     if kind == "ambiguous":

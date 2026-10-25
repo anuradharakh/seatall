@@ -412,7 +412,7 @@ def offer_availability(date: str, start_time: str, end_time: str, config: Runnab
     "I'm free Sunday afternoon". It adds to what they offered before. Only the group-level
     result is ever shared, never what one person offered.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, start_time)
     if asked:
         return asked
     from app.services.time_text import to_clock
@@ -683,7 +683,7 @@ def scout_venues(
     It never holds, books or votes: the user picks, then check_table_availability and book_reservation as usual.
     For a venue the user named, use search_places with `name` instead.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     from app.agents import decisions
@@ -772,7 +772,7 @@ def check_weather(
     a risk AND the plan is exposed: otherwise don't bring the weather up unless someone asked. `status`
     too_far_ahead (beyond about a week) or unknown (the service didn't answer): say so, never guess the weather.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     from datetime import datetime as _dt
@@ -846,7 +846,7 @@ def check_table_availability(
     `cancellation_policy` (if any) is a late-cancellation fee to mention before booking.
     This only checks; it does not hold a table.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     user_id, chat_id = current_ids(config)
@@ -888,7 +888,7 @@ def book_reservation(
     says why (and `alternatives` for a full time): fix that and retry. Never say something is
     booked unless it returned booked=true.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     user_id, chat_id = current_ids(config)
@@ -1052,7 +1052,7 @@ def _nth(n: int) -> str:
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def _day(config, date: Optional[str]) -> tuple[Optional[str], Optional[dict]]:
+def _day(config, date: Optional[str], time_of_day: Optional[str] = None) -> tuple[Optional[str], Optional[dict]]:
     """A tool's `date` as YYYY-MM-DD, worked out in code from the person's words ("next Friday", "tomorrow", "the
     24th") or passed through, on the person's own calendar. Returns (date, None), or (None, a reply to give the model)
     when the day is ambiguous or unclear. An ambiguous "next Friday" in the person's OWN message is asked about once
@@ -1063,8 +1063,9 @@ def _day(config, date: Optional[str]) -> tuple[Optional[str], Optional[dict]]:
         return None, None
     user_tz, _ = current_timezones(config)
     today = clock.today_in(user_tz)                                    # the request clock, as the prompt's "Today"
-    kind, day, options = resolve_day(date, today)
-    said_kind, _, said_options = resolve_day(run_state(config).get("user_message") or "", today)
+    now = clock.now_in(user_tz).strftime("%H:%M")                     # a weekday whose time has passed is next week's
+    kind, day, options = resolve_day(f"{date} {time_of_day or ''}", today, now)
+    said_kind, _, said_options = resolve_day(run_state(config).get("user_message") or "", today, now)
     if said_kind == "ambiguous" and (kind == "ambiguous" or day in said_options):
         options = said_options
     elif kind == "date":
@@ -1119,7 +1120,7 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
       - kind "other": give a `note`.
     The organizer decides; nothing changes until they accept. Tell the speaker that.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     user_id, chat_id = current_ids(config)
@@ -1244,7 +1245,7 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
     (suggest_change), the organizer decides. If the chat has no plan yet, this starts one (in a group chat, with
     the group), so the time is never lost.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     user_id, chat_id = current_ids(config)
@@ -1282,7 +1283,7 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: boo
     date and time. The server checks their actual words, not the `confirmed` flag. A booked plan
     can't be moved: the booking has to be cancelled first.
     """
-    date, asked = _day(config, date)
+    date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
     user_id, chat_id = current_ids(config)

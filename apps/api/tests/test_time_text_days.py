@@ -53,3 +53,14 @@ def test_the_prompt_states_the_day_of_this_message_last():
     assert asked.endswith('# The day in this message\n- "next friday" in this message could be Fri Oct 23 or '
                           'Fri Oct 30: ask which, once, before you use either day.')
     assert "# The day in this message" not in plain and plain == asked[:len(plain)]   # same prompt, one section added
+
+
+@pytest.mark.parametrize("said, now, day", [
+    ("saturday afternoon", "22:30", date(2026, 10, 31)),     # said on Saturday night: next Saturday
+    ("this saturday evening", "22:30", date(2026, 10, 31)),
+    ("saturday afternoon", "11:00", SAT),                     # still ahead today
+    ("saturday", "22:30", SAT),                               # no time named: today
+    ("tonight", "22:30", SAT),                                # today stays today
+])
+def test_a_weekday_whose_time_has_passed_today_is_next_week(said, now, day):
+    assert resolve_day(said, SAT, now) == ("date", day, None)

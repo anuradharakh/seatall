@@ -115,5 +115,5 @@ def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", rou
     # Last, after the plan block (which changes every turn anyway), so the long unchanging start of the prompt can
     # still be cached: the day this message names, worked out in code, so the model never does the arithmetic.
     from app.services.time_text import explain_day
-    said = explain_day(message, clock.today_in(user_tz)) if message else None
+    said = explain_day(message, clock.today_in(user_tz), clock.now_in(user_tz).strftime("%H:%M")) if message else None
     return prompt + (f"\n\n# The day in this message\n- {said}" if said else "")
