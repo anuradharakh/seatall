@@ -260,7 +260,16 @@ def resolve_participants(
         **_without_who_declined(plan),
         "privacy": "dietary_must_accommodate and the other needs are the group's, combined: talk about them in "
                    "aggregate and never say which person has which, unless they said it themselves in this chat.",
+        **_remembered(chat_id, user_id, current_plan_ref(config)),
     }
+
+
+def _remembered(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
+    """What SeatAll remembers about the group and the speaker (soft hints), with who's coming (batch 4e): a second
+    tool call the model had to remember to make. Nothing when there is nothing to say."""
+    found = notes_memory.recall_for_plan(chat_id, user_id, "", plan_ref)
+    hints = {k: v for k, v in found.items() if k in ("memories", "people_lean") and v}
+    return {"remembered": {**hints, "note": "Soft hints: what people say now wins."}} if hints else {}
 
 
 # What a declined field is called when the agent is told not to ask about it
@@ -342,6 +351,17 @@ def _saved_option_names(chat_id: str, plan_ref: Optional[str], limit: int = 5) -
             return []
         return list(s.scalars(select(PlanOption.name).where(PlanOption.plan_id == plan.id)
                               .order_by(PlanOption.rank).limit(limit)))
+
+
+def _saved_venues(config, chat_id: str) -> list[dict]:
+    """The plan's saved options as venues (their snapshot), for ranking again."""
+    from app.db.models import PlanOption
+    with session_scope() as s:
+        plan = plan_store.current_plan(s, chat_id, current_plan_ref(config))
+        if plan is None:
+            return []
+        return [{**(o.snapshot or {}), "place_id": o.external_id, "name": o.name}
+                for o in s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))]
 
 
 def _rerank_saved_options(config, chat_id: str, user_id: str, profile: dict) -> list[str]:
@@ -480,6 +500,9 @@ def search_places(
     fits. `vibe` is an optional atmosphere word (cozy, lively, upscale…).
 
     The city is always Chicago for this pilot — you never need to ask or pass it.
+
+    What it finds is saved on the plan as options (vote buttons and an `option_id` each), so a named place or a
+    bowling alley is one call; a name lookup saves only the best match.
     """
     query = _restaurant_query(name, cuisine, vibe, dietary, area, kind)
     results = _find_places(query)
@@ -487,8 +510,12 @@ def search_places(
         return {"query": query, "status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN}
     _remember_searched(config, results)
     user_id, chat_id = current_ids(config)
+    # one call instead of search then rank (batch 4d): Google's best match for a name, else ranked for the group
+    wanted = {"cuisines": [], "avoid": [], "budget_target": None, "dietary": _plan_dietary(config, chat_id, dietary)}
+    found = results[:1] if name else score_and_rank(results, wanted)
+    venues = _as_options(config, chat_id, user_id, found, None if name else area)
     saved = _adopt_plan_facts(config, chat_id, user_id, area=None if name else area)
-    return {"query": query, "city": "Chicago", "count": len(results), "venues": results,
+    return {"query": query, "city": "Chicago", "count": len(venues), "venues": venues,
             **({"saved_on_plan": saved} if saved else {})}
 
 
@@ -656,7 +683,7 @@ def _complete_venues(config, chat_id: str, venues: list) -> list:
 # ── 4. Rank venues by group fit ──────────────────────────────────────────────
 @tool
 def rank_venues(
-    venues: list,
+    venues: Optional[list] = None,
     cuisines: Optional[list] = None,
     dietary: Optional[list] = None,
     avoid: Optional[list] = None,
@@ -664,9 +691,10 @@ def rank_venues(
     budget_tier: Optional[int] = None,
     config: RunnableConfig = None,
 ) -> dict:
-    """Rank candidate venues 0–100 by how well they fit the group's preferences.
+    """Re-order the plan's places 0–100 by how well they fit the group (after the budget or who's coming changed).
 
-    Pass the `venues` from search_places and what the group wants: `cuisines`
+    Leave `venues` out to re-rank the places already saved on the plan (search_places and scout_venues save them);
+    pass `venues` only for places that aren't saved yet. Pass what the group wants: `cuisines`
     (everyone's, ranked is fine), `dietary` needs (UNION across the group), things
     to `avoid`, and a budget: `budget_tier` (1–4: the plan block's Budget line when the plan has one, else
     resolve_participants' budget.tier) or a `budget_target` in dollars per person. Returns venues ordered best-first
@@ -679,6 +707,10 @@ def rank_venues(
         "avoid": [str(a).lower() for a in (avoid or [])],
         "budget_target": budget_target or {1: 15, 2: 35, 3: 60, 4: 100}.get(budget_tier),
     }
+    if not venues:
+        venues = _saved_venues(config, chat_id)
+        if not venues:
+            return {"count": 0, "ranked_venues": [], "message": "The plan has no places yet: find some first."}
     ranked = score_and_rank(_complete_venues(config, chat_id, venues), wanted)
     ranked = plan_store.record_options(chat_id, user_id, ranked, current_plan_ref(config),
                                        lambda pid: bind_plan(config, pid))  # adds `option_id` to each venue

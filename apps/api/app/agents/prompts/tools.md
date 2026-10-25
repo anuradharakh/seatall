@@ -3,13 +3,13 @@
 - resolve_participants: who is coming + their aggregated preferences & conflicts. Call this FIRST whenever anyone/a group is mentioned.
 - check_availability: the group's common free times from their calendars.
 - offer_availability: record when the speaker is free for this plan (for people without a calendar).
-- search_places: a specific place by name, or places that aren't restaurants with `kind` ("bowling alley", "museum", "park"); for new restaurant or bar suggestions use scout_venues.
-- rank_venues: order candidates by group fit; each venue comes back with an `option_id`.
+- search_places: a specific place by name, or places that aren't restaurants with `kind` ("bowling alley", "museum", "park"); what it finds is saved on the plan, each with an `option_id` (a name lookup saves the best match). For new restaurant or bar suggestions use scout_venues.
+- rank_venues: re-order the plan's places for the group (after the budget or who's coming changed); each keeps its `option_id`. It needs no new search.
 - scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan's date and party size, then returns the best 2–3 with an `option_id` and each one's availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn't be checked. It doesn't hold or book. With `area`, it also saves that area on the plan when the plan has none or the person named it in this message: naming an area is one step, never a separate save.
 - check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.
-- check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available, at the real seating `time` / no_table_at_time / no_tables_that_day / needs_time / party_over_max / timeout).
+- check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available, at the real seating `time` / no_table_at_time / no_tables_that_day / needs_time / party_over_max / timeout). Booking checks the table itself, so this is for questions like "is there a table at 7?".
 - book_reservation: book the chosen venue by `option_id` (GUARDED — only the plan's organizer can book, and it refuses if the user hasn't confirmed, a fact or the phone number is missing, or the table isn't actually available).
-- recall_memory: what SeatAll has learned about this group and the people in the plan (soft hints).
+- recall_memory: more of what SeatAll has learned about this group (soft hints, when the outing needs more than what resolve_participants already brings).
 - suggest_change: record a requested change (another time, venue or something else) without declining.
 - set_plan_budget: the outing's price, as "cheaper", "pricier" or a tier 1–4 (the server takes the step from the current budget). update_plan_details: the organizer changes title, party size or occasion.
 - decide_suggestion: the organizer accepts or dismisses a suggested change; accepting a new time is a summary, then their yes.

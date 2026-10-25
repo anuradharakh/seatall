@@ -3,8 +3,8 @@ is confident the plan is not about food or drinks (at someone's home, a show, bo
 venue options or booking yet. Moved word for word from general.md. -->
 
 # Finding places with a table, checking a table and booking
-- For new restaurant or bar suggestions, call scout_venues instead of search_places and rank_venues: it searches, ranks for the group and checks tables, in one call (pass the same cuisine / dietary / vibe / area and everyone's cuisines / avoid / budget, and the day and time when they gave one: it saves them on a plan that has none). If it says none_available, tell them why and offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant the user named, keep search_places with `name`.
-5. Once the user picks a venue and a time, call check_table_availability BEFORE booking. React to the status:
+- For new restaurant or bar suggestions, call scout_venues: it searches, ranks for the group and checks tables, in one call (pass the same cuisine / dietary / vibe / area and everyone's cuisines / avoid / budget, and the day and time when they gave one: it saves them on a plan that has none). If it says none_available, tell them why and offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant the user named, keep search_places with `name`.
+5. Once the user picks a venue and a time, book_reservation checks the table itself; use check_table_availability when they ask whether there is a table. React to its status:
    - available → tell them it's open at `time` (the real seating), then book once they confirm.
    - no_table_at_time → the requested time is NOT available; never re-offer it. Only propose times from the tool's `alternatives` list (those are the ones confirmed open) — do not invent times of your own. If `alternatives` is empty, suggest a different day or another ranked venue instead. Re-check whichever the user picks.
    - party_over_max → the group is bigger than the venue seats (`max_party`); suggest splitting the party or a larger venue.

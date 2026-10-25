@@ -200,7 +200,7 @@ def test_the_prompt_is_unchanged_without_routing_and_gains_the_sections_with_it(
 
 # ── S24b2: the restaurant flow and tools, by routing's restaurant level ─────────────────────────────────────────
 
-FLOW = "call check_table_availability BEFORE booking"
+FLOW = "book_reservation checks the table itself"
 SEARCH_STEP = "3. search_places"
 
 

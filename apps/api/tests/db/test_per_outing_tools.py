@@ -65,18 +65,18 @@ def test_bowling_can_still_find_places_but_not_book_a_table(env, jev, monkeypatc
     assert {"search_places", "rank_venues"} <= set(model.bound[-1])
     assert not set(TABLE_TOOLS) & set(model.bound[-1])                    # incl. the scout: it checks tables
     text = _prompt_text(model)
-    assert "3. search_places" in text and "check_table_availability BEFORE booking" not in text
+    assert "3. search_places" in text and "book_reservation checks the table itself" not in text
     assert (usage["tools"], usage["restaurants"]) == (len(ALL_TOOLS) - len(TABLE_TOOLS), "search")
 
 
 def test_brunch_keeps_every_tool(env, jev, monkeypatch):
     model, usage = run(env, "chat_tools_2", "brunch sunday?", "on", monkeypatch)
     assert model.bound[-1] == [t.name for t in ALL_TOOLS] and usage["tools"] == len(ALL_TOOLS)
-    assert "check_table_availability BEFORE booking" in _prompt_text(model)
+    assert "book_reservation checks the table itself" in _prompt_text(model)
 
 
 @pytest.mark.parametrize("mode", ["shadow", "off"])
 def test_shadow_and_off_never_change_the_tools(env, jev, monkeypatch, mode):
     model, usage = run(env, f"chat_tools_{mode}", "potluck at mine saturday", mode, monkeypatch)
     assert model.bound[-1] == [t.name for t in ALL_TOOLS] and usage["tools"] == len(ALL_TOOLS)
-    assert "check_table_availability BEFORE booking" in _prompt_text(model)
+    assert "book_reservation checks the table itself" in _prompt_text(model)
