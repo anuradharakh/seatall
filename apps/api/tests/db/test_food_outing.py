@@ -56,3 +56,10 @@ def test_a_plan_at_home_has_no_budget(seeded):
         pid = str(s.scalar(select(Plan).where(Plan.thread_id == "home-1")).id)
     assert "- Budget:" not in plan_context.build("home-1", pid, BESTE, None, at_home=True)
     assert "- Budget:" in plan_context.build("home-1", pid, BESTE, None)
+
+
+def test_no_area_is_made_up_from_the_organizers_home(seeded):
+    # decided 2026-10-24: with no area chosen and no usual one for the group, ask; never search near the organizer's
+    # own home (or "the Loop") without saying so
+    out = tools.resolve_participants.func(person_names=["Minhae"], food_outing=True, config=cfg("area-1"))
+    assert out["location"]["area"] is None and "ask once which area works for everyone" in out["location"]["note"]

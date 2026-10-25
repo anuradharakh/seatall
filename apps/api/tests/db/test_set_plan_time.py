@@ -118,7 +118,8 @@ def test_the_plan_block_names_the_next_step_from_the_plans_data(seeded):
         pid = str(s.scalar(select(Plan).where(Plan.thread_id == chat)).id)
     assert "- Next step: no time yet: call check_availability" in plan_context.build(chat, pid, ANU)
     tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat))
-    assert "Next step" not in plan_context.build(chat, pid, ANU)                 # a time, no area: nothing certain
+    assert "- Next step: a time but no area chosen yet: ask once which area works for everyone" in plan_context.build(
+        chat, pid, ANU)                                                          # no area and no usual one: ask
     plan_edits.set_area(pid, ANU, "Downtown")
     assert "- Next step: a time and an area (Downtown) but no places yet" in plan_context.build(chat, pid, ANU)
     home = {"restaurants": "none"}                                                # routing: at someone's home

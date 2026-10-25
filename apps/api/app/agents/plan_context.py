@@ -11,7 +11,7 @@ import logging
 from sqlalchemy import select
 
 from app.agents import plan_status
-from app.db.models import Booking, Guest, PlanOption, PlanParticipant, PlanSuggestion, User
+from app.db.models import Booking, Group, Guest, PlanOption, PlanParticipant, PlanSuggestion, User
 from app.db.session import session_scope
 from app.persistence import plans as plan_store
 from app.persistence import votes
@@ -108,9 +108,11 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
             # the area each option was found for: "" = found with no area, None = an option older than that record
             found_for = [((o.snapshot or {}).get("found_for_area") or "") if "found_for_area" in (o.snapshot or {}) else None
                          for o in options]
+            group = s.get(Group, plan.group_id) if plan.group_id else None
             step = plan_status.next_step(plan_status.facts(s, plan), plan.area_preference,
                                          can_search=(routing or {}).get("restaurants") != "none", found_for=found_for,
-                                         organizer_said=said_when if speaker and speaker.is_organizer else None)
+                                         organizer_said=said_when if speaker and speaker.is_organizer else None,
+                                         usual_area=((group.norms or {}).get("home_area") if group else None))
 
             return (
                 "# This plan (read from the database just now — authoritative; trust it over anything said earlier)\n"

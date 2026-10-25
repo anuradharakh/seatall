@@ -47,12 +47,25 @@ def test_the_organizers_scout_saves_the_area_and_the_time(seeded, provider, plac
     assert plan_facts(chat) == ("downtown", f"{DAY} 20:00")
 
 
-def test_a_plan_that_has_them_keeps_them(seeded, provider, places):
+def test_a_plan_keeps_its_time_and_an_area_nobody_named(seeded, provider, places):
     chat = "adopt-2"
     record_participants(chat, ANU, None, [ANU, BESTE])
-    tools.scout_venues.func(area="West Loop", date=DAY, time_of_day="18:30", party_size=2, config=cfg(chat))
-    again = tools.scout_venues.func(area="downtown", date=DAY, time_of_day="21:30", party_size=2, config=cfg(chat))
+    tools.scout_venues.func(area="West Loop", date=DAY, time_of_day="18:30", party_size=2,
+                            config=cfg(chat, said="dinner in the west loop at 6:30pm"))
+    again = tools.scout_venues.func(area="River North", date=DAY, time_of_day="21:30", party_size=2,
+                                    config=cfg(chat, said="any other places? 9:30pm"))   # the model's area, not theirs
     assert "saved_on_plan" not in again and plan_facts(chat) == ("West Loop", f"{DAY} 18:30")
+
+
+def test_an_area_the_person_names_replaces_the_plans(seeded, provider, places):
+    # set_plan_area is no longer an agent tool: "find us somewhere downtown" on a West Loop plan is one scout call,
+    # which finds places there and moves the plan's area (the agent used to save the area and stop)
+    chat = "adopt-2b"
+    record_participants(chat, ANU, None, [ANU, BESTE])
+    tools.scout_venues.func(area="West Loop", date=DAY, time_of_day="18:30", party_size=2,
+                            config=cfg(chat, said="dinner in the west loop at 6:30pm"))
+    moved = tools.scout_venues.func(area="downtown", party_size=2, config=cfg(chat, said="@SeatAll find us somewhere downtown"))
+    assert moved["saved_on_plan"] == {"area": "downtown"} and plan_facts(chat) == ("downtown", f"{DAY} 18:30")
 
 
 def test_someone_else_can_set_the_area_but_not_the_time(seeded, provider, places):

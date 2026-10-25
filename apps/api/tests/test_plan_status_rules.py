@@ -94,7 +94,15 @@ def test_next_step_an_area_and_a_time_but_no_places_is_the_search():
     step = ps.next_step(_facts(votes=NO_OPTIONS), area="Downtown")
     assert step == "a time and an area (Downtown) but no places yet: search for places in Downtown in this reply"
     assert ps.next_step(_facts(votes=NO_OPTIONS), area="Downtown", can_search=False) is None   # at someone's home
-    assert ps.next_step(_facts(votes=NO_OPTIONS)) is None                     # no area: nothing certain to say
+    assert ps.next_step(_facts(votes=NO_OPTIONS)) == (                        # no area and no usual one: ask
+        "a time but no area chosen yet: ask once which area works for everyone, then find places there")
+
+
+def test_next_step_with_no_area_uses_the_groups_usual_one_and_says_so():
+    # decided 2026-10-24: never default silently to the organizer's own neighbourhood
+    step = ps.next_step(_facts(votes=NO_OPTIONS), usual_area="West Loop")
+    assert step.startswith("a time but no area chosen yet: find places in West Loop, where this group usually goes")
+    assert ps.next_step(_facts(votes=NO_OPTIONS), usual_area="West Loop", can_search=False) is None   # at home
 
 
 def test_next_step_says_nothing_once_there_are_places_or_a_booking():

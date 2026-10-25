@@ -270,7 +270,7 @@ _TOPICS = {"budget_tier": "budget", "dietary": "dietary needs", "cuisines_like":
 
 
 def _without_who_declined(plan: dict) -> dict:
-    """The profile for the model with WHO declined what removed: it read out "Anu has a specific budget, so we won't
+    """The profile for the model with WHO declined what removed, and no default area passed off as the group's: it read out "Anu has a specific budget, so we won't
     ask them about that" (scenario traces). It only needs the topics no one in this plan is asked about; the code
     already uses the fallback for them. The names stay inside build_plan_profile."""
     gaps = dict(plan.get("data_gaps") or {})
@@ -278,7 +278,15 @@ def _without_who_declined(plan: dict) -> dict:
     topics = sorted({_TOPICS.get(f, f.replace("_", " ")) for d in declined for f in d.get("fields") or []})
     if topics:
         gaps["do_not_ask_about"] = topics
-    return {**plan, "data_gaps": gaps}
+    out = {**plan, "data_gaps": gaps}
+    location = plan.get("location") or {}
+    if location.get("source") in ("organizer", "default"):
+        # Never search silently near the organizer's own home, or "the Loop" by default (decided 2026-10-24): with no
+        # area chosen and no usual one for the group, ask once which area works for everyone.
+        out["location"] = {"area": None, "source": "not chosen",
+                           "note": "No area chosen and no usual one for this group: ask once which area works for "
+                                   "everyone before searching."}
+    return out
 
 
 def _is_home(config, said: Optional[bool]) -> bool:
@@ -456,6 +464,12 @@ def said_a_time(run: dict) -> bool:
     return bool(_SAID_A_TIME.search(text) or re.fullmatch(r"\s*\d{1,2}(:\d{2})?\s*\.?\s*", text))   # "8" answering "what time?"
 
 
+def said_area(run: dict, area: str) -> bool:
+    """Whether the person's own message in this run names this area ("find us somewhere downtown" -> "downtown")."""
+    words = re.sub(r"\s+", " ", (area or "").strip().lower())
+    return bool(words) and re.search(rf"\b{re.escape(words)}\b", (run.get("user_message") or "").lower()) is not None
+
+
 def said_a_time_here(config) -> bool:
     """said_a_time for this run, or: their message only picks a day ("the 30th", answering "this Friday the 23rd, or
     the 30th?") and their own previous message in this chat named the time ("dinner next Friday at 8pm"). The time is
@@ -498,9 +512,12 @@ def _previous_words(config) -> str | None:
 def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = None, date: str | None = None,
                       time_of_day: str | None = None) -> dict:
     """One request, one tool: "find us somewhere downtown Friday at 8" is a search, and it also tells the plan its
-    area and time. The search saves them when the plan doesn't have them yet, with the same rules as
-    set_plan_area (anyone in the plan) and set_plan_time (the organizer, a future time). Never overwrites: a plan
-    that already has an area or a time keeps it. Returns what it saved, for the agent to mention."""
+    area and time. The search saves them when the plan doesn't have them yet, with the plan's rules (the area: anyone
+    in the plan; the time: the organizer, a future time). An area the person NAMED in this message replaces the plan's
+    ("find us somewhere downtown" on a West Loop plan): it is the only way the agent sets an area, so naming one is a
+    single step (set_plan_area was a separate save, and the agent stopped after it: "I'll look for places downtown").
+    An area the model only passed along (the group's usual one) never overwrites; neither does a time.
+    Returns what it saved, for the agent to mention."""
     from app.db.models import Plan
     from app.persistence.messages import _uuid
     plan_id = _plan_id_or_none(config, chat_id)
@@ -510,10 +527,10 @@ def _adopt_plan_facts(config, chat_id: str, user_id: str, area: str | None = Non
         plan = s.get(Plan, _uuid(plan_id))
         has_area, has_time = bool(plan and plan.area_preference), bool(plan and plan.start_at)
     saved = {}
-    if area and area.strip() and not has_area:
+    if area and area.strip() and (not has_area or said_area(run_state(config), area)):
         try:
-            plan_edits.set_area(plan_id, user_id, area)
-            saved["area"] = area.strip()
+            if plan_edits.set_area(plan_id, user_id, area).get("changed"):
+                saved["area"] = area.strip()
         except PlanActionError:
             pass
     if date and time_of_day and not has_time and said_a_time_here(config) and _not_organizer(plan_id, user_id) is None:
@@ -1097,19 +1114,6 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
 
 
 @tool
-def set_plan_area(area: str, config: RunnableConfig = None) -> dict:
-    """Record the area the group wants ("downtown", "West Loop", "near campus") when someone
-    answers "where?". Anyone in the plan can answer. It saves the plan's area (the group sees a short note); it
-    does not search. If they asked for places, search next (a search with area= also saves the area).
-    """
-    user_id, chat_id = current_ids(config)
-    plan_id = _plan_id_or_none(config, chat_id)
-    if not plan_id:
-        return {"done": False, "message": "There is no plan in this chat yet."}
-    return _guarded(lambda: plan_edits.set_area(plan_id, user_id, area))
-
-
-@tool
 def set_plan_budget(tier: int, config: RunnableConfig = None) -> dict:
     """Set how much this outing should cost, for the whole plan: 1 = $ (cheap), 2 = $$, 3 = $$$, 4 = $$$$.
     Call it whenever someone asks about price for this outing: "somewhere cheaper", "nothing fancy", "under $20",
@@ -1130,7 +1134,7 @@ def update_plan_details(title: Optional[str] = None, party_size: Optional[int] =
                         occasion: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
     """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY). The
     web editor changes the same fields. Read the change back to the organizer and call again
-    with confirmed=true after their yes. For the area use set_plan_area; for the time use
+    with confirmed=true after their yes. For the area, search with area= (it saves it); for the time use
     reschedule_plan.
     """
     user_id, chat_id = current_ids(config)
@@ -1381,7 +1385,6 @@ ALL_TOOLS = [
     recommend_place,
     suggest_change,
     decide_suggestion,
-    set_plan_area,
     set_plan_budget,
     update_plan_details,
     set_plan_time,

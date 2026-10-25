@@ -27,6 +27,10 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # S24c: set_plan_area is no longer an agent tool: naming an area is one step (the scout saves it)
+        '- scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan\'s date and party size, then returns the best 2–3 with an `option_id` and each one\'s availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn\'t be checked. It doesn\'t hold or book. With `area`, it also saves that area on the plan when the plan has none or the person named it in this message: naming an area is one step, never a separate save.',
+        '- set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.',
+        '- "Closer to me (area is now South Loop)" also comes from a button: the plan\'s area is ALREADY saved. Find places again there (scout_venues with area= that area). A plain "Closer to me" means no home area is saved: ask which neighborhood, then scout there with area= (that saves it too).',
         # S24c: the model gets the topics nobody is asked about, never who declined (it read out "Anu has a specific budget")
         "- do_not_ask_about: someone in this plan prefers not to share these (budget, dietary needs…). Don't ask anyone in this plan about them, use the fallback silently, and never mention that anyone declined.",
         # S24c: search_places (was search_restaurants) finds a named place or any kind of place (`kind`), the scout new restaurants
@@ -42,8 +46,6 @@ INTENDED = {
         "- Don't talk about budgets, tables or restaurants for a plan that needs none.",
         '- Never say you did something ("I\'ve noted", "saved", "updated your RSVP", "marked you as…", "recorded", "moved the plan") unless a tool did it in this reply and said so. If you didn\'t, either do it now with the tool or say what you can do.',
         "- For new restaurant or bar suggestions, call scout_venues instead of search_places and rank_venues: it searches, ranks for the group and checks tables, in one call (pass the same cuisine / dietary / vibe / area and everyone's cuisines / avoid / budget, and the day and time when they gave one: it saves them on a plan that has none). If it says none_available, tell them why and offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant the user named, keep search_places with `name`.",
-        '- set_plan_area: record the area someone chose ("downtown"); it doesn\'t search (a search with an area also saves it). set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.',
-        '- scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan\'s date and party size, then returns the best 2–3 with an `option_id` and each one\'s availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn\'t be checked. It doesn\'t hold or book.',
         '- When someone asks you to find or look something up ("find us an indoor backup", "any other places?"), do it in this reply; don\'t ask whether they want you to.',
         '- set_plan_time: save the day and time the organizer gave for a plan that has none yet (nothing to confirm); a plan that already has a time is moved with reschedule_plan.',
         '2b. When the organizer gives a day and time for a plan that has none yet ("dinner Friday at 8"), call set_plan_time, so the plan, the table checks and the reminders use it. Someone else\'s time is a suggestion (suggest_change); the organizer decides.',
@@ -53,6 +55,8 @@ INTENDED = {
         "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
     "removed": [
+        # S24c: set_plan_area and its instructions
+        '- "Closer to me (area is now South Loop)" also comes from a button: the plan\'s area is ALREADY saved. Search again with area= that area and rank; don\'t call set_plan_area. A plain "Closer to me" means no home area is saved: ask which neighborhood, then set_plan_area and search there.',
         # S24c: do_not_ask named who declined what
         '- do_not_ask: these people declined to share the listed fields. Never ask about them — use the fallback silently.',
         # S24c: the search described as restaurants only
