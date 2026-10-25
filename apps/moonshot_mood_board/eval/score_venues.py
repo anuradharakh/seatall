@@ -1,4 +1,4 @@
-"""Score every eval venue against every board with the model.
+"""Score every eval venue (rounds 1 and 2) against every board (5 boards) with the model.
 
 Venue photos are fetched live from Places, embedded in memory and discarded. Only
 {board_id, venue_id, scores, model_id} are written, to eval/results/ (git-ignored).
@@ -17,8 +17,11 @@ from src.places import fetch_photos
 
 
 def read_venues(only):
-    with open(config.EVAL_DIR / "venues.csv", newline="") as f:
-        rows = list(csv.DictReader(f))
+    """Round 1 and round 2 venues together."""
+    rows = []
+    for name in ("venues.csv", "venues_round2.csv"):
+        with open(config.EVAL_DIR / name, newline="") as f:
+            rows += list(csv.DictReader(f))
     return [r for r in rows if not only or r["venue_id"] in only]
 
 
@@ -39,7 +42,8 @@ def main():
     from src import embeddings as emb
     from src import scoring
 
-    boards = json.loads((config.EVAL_DIR / "boards.json").read_text())
+    boards = [b for name in ("boards.json", "boards_round2.json")
+              for b in json.loads((config.EVAL_DIR / name).read_text())]
     anchors = emb.ontology_anchors()
     board_data = {}
     for b in boards:
