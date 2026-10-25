@@ -8,6 +8,11 @@ Each person is covered by the best source we have, in this order:
 Free times are intersected across everyone covered. If someone is not covered, or there is no
 overlap, the answer also carries 2-3 concrete proposed times for the group to pick from.
 Only group-level results leave this module — never one person's calendar or slots.
+
+Usual times are a preference, not availability: a day outside them is not "busy" (the agent said "nobody's free
+Saturday" for a group that usually goes out on weekdays). So the answer says what the windows are `based_on`, and
+`check_with` names who to ask (no calendar or entered times, and the plan's time, or any common time, isn't known to
+work for them), names only, never why one person in particular.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
@@ -94,13 +99,15 @@ def _window(start, end, tz) -> dict:
     return {"start": start.astimezone(timezone.utc).isoformat(), "end": end.astimezone(timezone.utc).isoformat(), "label": _label(start, end, tz)}
 
 
-def compute(people: list[dict], tz_name: str, now: datetime | None = None, days: int = DAYS_AHEAD) -> dict:
-    """people: [{name, busy: [(s,e)]|None (calendar), slots: [(s,e)]|None, preferred: [str]|None}]."""
+def compute(people: list[dict], tz_name: str, now: datetime | None = None, days: int = DAYS_AHEAD,
+            at: datetime | None = None) -> dict:
+    """people: [{name, busy: [(s,e)]|None (calendar), slots: [(s,e)]|None, preferred: [str]|None}]. `at`: the plan's
+    start, when it has one (who to check with is about that time)."""
     tz = ZoneInfo(tz_name)
     now = now or datetime.now(timezone.utc)
     bounds = _bounds(now, tz, days)
     sources = {"calendar": [], "slots": [], "preferred_times": [], "none": []}
-    free_per_person = []
+    free_per_person, usual_by_name = [], {}
     for p in people:
         if p.get("busy") is not None:
             sources["calendar"].append(p["name"])
@@ -110,7 +117,9 @@ def compute(people: list[dict], tz_name: str, now: datetime | None = None, days:
             free_per_person.append(_clip(p["slots"], bounds))
         elif p.get("preferred"):
             sources["preferred_times"].append(p["name"])
-            free_per_person.append(_from_preferred(p["preferred"], bounds, tz))
+            usual = _from_preferred(p["preferred"], bounds, tz)
+            free_per_person.append(usual)
+            usual_by_name[p["name"]] = usual
         else:
             sources["none"].append(p["name"])
 
@@ -139,4 +148,18 @@ def compute(people: list[dict], tz_name: str, now: datetime | None = None, days:
         note = "Common free times for the people whose availability is known; ask the rest, or offer the proposed times."
     else:
         note = "No shared free time is known yet. Offer the proposed times and let the group pick."
-    return {"windows": windows, "sources": sources, "proposals": proposals, "note": note}
+    known = bool(sources["calendar"] or sources["slots"])
+    based_on = ("calendars and usual times" if known and sources["preferred_times"] else
+                "calendars" if known else "usual times only" if sources["preferred_times"] else "nothing yet")
+    # Who to ask: no calendar or entered times, and the plan's time (or, with no time, any common time) isn't known
+    # to work for them. Usual times only count as a fit, never as busy.
+    check_with = list(sources["none"])
+    for name, usual in usual_by_name.items():
+        if at is not None:
+            fits = any(s <= at and at + PROPOSAL_LENGTH <= e for s, e in usual)
+        else:
+            fits = bool(windows)
+        if not fits:
+            check_with.append(name)
+    return {"windows": windows, "sources": sources, "proposals": proposals, "note": note, "based_on": based_on,
+            "check_with": check_with}

@@ -270,7 +270,8 @@ _TOPICS = {"budget_tier": "budget", "dietary": "dietary needs", "cuisines_like":
 
 
 def _without_who_declined(plan: dict) -> dict:
-    """The profile for the model with WHO declined what removed, and no default area passed off as the group's: it read out "Anu has a specific budget, so we won't
+    """The profile for the model with WHO declined what removed, no one person's usual times, and no default area
+    passed off as the group's: it read out "Anu has a specific budget, so we won't
     ask them about that" (scenario traces). It only needs the topics no one in this plan is asked about; the code
     already uses the fallback for them. The names stay inside build_plan_profile."""
     gaps = dict(plan.get("data_gaps") or {})
@@ -279,6 +280,12 @@ def _without_who_declined(plan: dict) -> dict:
     if topics:
         gaps["do_not_ask_about"] = topics
     out = {**plan, "data_gaps": gaps}
+    scheduling = dict(plan.get("scheduling") or {})
+    if scheduling.get("use_preferred_times"):
+        # names only: the agent repeated "Minhae usually prefers weekday evenings" (check_availability already uses the
+        # usual times, at group level, so the model never needs one person's)
+        scheduling["use_preferred_times"] = [p.get("name") for p in scheduling["use_preferred_times"]]
+        out["scheduling"] = scheduling
     location = plan.get("location") or {}
     if location.get("source") in ("organizer", "default"):
         # Never search silently near the organizer's own home, or "the Loop" by default (decided 2026-10-24): with no
@@ -383,7 +390,18 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
         "from_preferred_times": src["preferred_times"], "no_availability_info": src["none"],
         "connected": src["calendar"], "not_connected": src["slots"] + src["preferred_times"] + src["none"],
         "proposed_times": [{"label": p["label"], "free": p["free"], "of": p["of"]} for p in result["proposals"]],
+        "based_on": result["based_on"],          # calendars | calendars and usual times | usual times only | nothing yet
         "note": result["note"],
+        **({"usual_times": "Usual times are what people usually prefer, not their calendar: they say nothing about "
+                           "whether anyone is free or busy. Only a calendar or times someone entered show that. For "
+                           "usual times say \"that's within your usual times\" or \"that usually works\", never "
+                           "\"free\" or \"busy\", never say what one person's usual times are, and never call "
+                           "anyone in check_with free."}
+           if src["preferred_times"] else {}),
+        **({"check_with": result["check_with"],
+            "check_with_note": "No calendar connected, and this time isn't known to work for them: ask them, in a few "
+                               "words (in a group chat by name; in a private chat, ask the organizer to check). They "
+                               "can tell you when they're free (offer_availability)."} if result["check_with"] else {}),
     }
 
 

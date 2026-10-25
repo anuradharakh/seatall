@@ -15,7 +15,7 @@ from app.db.session import session_scope
 from app.persistence.plans import record_participants
 from scripts.seed import sid
 
-ANU, BESTE = str(sid("user", "anu")), str(sid("user", "beste"))
+ANU, BESTE, MINHAE = str(sid("user", "anu")), str(sid("user", "beste")), str(sid("user", "minhae"))
 FRIDAY = date.today() + timedelta(days=(4 - date.today().weekday()) % 7 + 7)       # a Friday next week or later
 
 
@@ -233,3 +233,24 @@ def test_the_organizers_stated_time_is_the_next_step_and_a_participants_is_not(s
     assert "- Next step: no time yet, and the organizer gave one in this message (Sat Oct 24, evening)" in organizer
     other = plan_context.build(chat, pid, BESTE, said_when="Sat Oct 24, evening")    # a suggestion, not the plan's time
     assert "- Next step: no time yet: call check_availability" in other
+
+
+def test_check_availability_says_usual_times_are_not_calendars_and_who_to_ask(seeded):
+    # "nobody's free Saturday" came from usual times: the answer now says what it is based on, and who to ask
+    chat = "usual-1"
+    record_participants(chat, ANU, None, [ANU, BESTE, MINHAE])
+    saturday = FRIDAY + timedelta(days=1)
+    tools.set_plan_time.func(time_of_day="19:00", date=saturday.isoformat(), config=cfg(chat, said="saturday at 7pm"))
+    out = tools.check_availability.func(member_ids=[ANU, BESTE, MINHAE], config=cfg(chat))
+    assert out["based_on"] in ("usual times only", "calendars and usual times")
+    assert "say nothing about whether anyone is free or busy" in out["usual_times"] and 'never "free" or "busy"' in out["usual_times"]
+    assert out["check_with"] and set(out["check_with"]) <= {"Anu", "Beste", "Minhae"}
+    assert "ask them" in out["check_with_note"]
+
+
+def test_no_one_persons_usual_times_reach_the_model(seeded):
+    # birthday trace: "Minhae usually prefers weekday evenings" came from resolve_participants' scheduling block
+    out = tools.resolve_participants.func(person_names=["Minhae", "Anu"], config=cfg("usual-2", BESTE, said="dinner friday"))
+    pref = out["scheduling"]["use_preferred_times"]
+    assert all(isinstance(p, str) for p in pref)                                    # names only
+    assert "weekday_evening" not in str(out["scheduling"]) and "weekend_morning" not in str(out["scheduling"])

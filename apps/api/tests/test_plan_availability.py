@@ -71,3 +71,31 @@ def test_short_gaps_are_dropped_and_weekend_preferences_only_apply_to_weekends()
 def test_nobody_asked_means_no_windows_and_a_note():
     r = pa.compute([], TZ, NOW)
     assert r["windows"] == [] and len(r["proposals"]) == 3
+
+
+def test_windows_say_what_they_are_based_on():
+    cal = {"name": "Cal", "busy": [], "slots": None, "preferred": None}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    assert pa.compute([cal], TZ, NOW)["based_on"] == "calendars"
+    assert pa.compute([cal, pre], TZ, NOW)["based_on"] == "calendars and usual times"
+    assert pa.compute([pre], TZ, NOW)["based_on"] == "usual times only"
+    assert pa.compute([], TZ, NOW)["based_on"] == "nothing yet"
+
+
+def test_a_time_outside_someones_usual_times_means_asking_them_not_calling_them_busy():
+    # test_001 traces: "this Saturday evening" for a group that usually goes out on weekday evenings became "nobody's
+    # free Saturday". Usual times are a preference: Saturday isn't busy, it is just not known to work for them.
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    cal = {"name": "Cal", "busy": [], "slots": None, "preferred": None}
+    nobody = {"name": "Nobody", "busy": None, "slots": None, "preferred": None}
+    saturday, tuesday = at(17, 19), at(13, 19)
+    assert pa.compute([pre, cal], TZ, NOW, at=saturday)["check_with"] == ["Pre"]   # a calendar is never asked
+    assert pa.compute([pre, cal], TZ, NOW, at=tuesday)["check_with"] == []          # their usual time: fine
+    assert pa.compute([pre, nobody], TZ, NOW, at=tuesday)["check_with"] == ["Nobody"]
+
+
+def test_with_no_time_yet_they_are_asked_only_when_nothing_is_in_common():
+    weekdays = {"name": "Wkd", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    weekends = {"name": "Wke", "busy": None, "slots": None, "preferred": ["weekend_morning"]}
+    assert pa.compute([weekdays, dict(weekdays, name="Wkd2")], TZ, NOW)["check_with"] == []
+    assert sorted(pa.compute([weekdays, weekends], TZ, NOW)["check_with"]) == ["Wkd", "Wke"]   # nothing in common

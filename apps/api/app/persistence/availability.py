@@ -78,6 +78,7 @@ def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime 
     people = []
     with session_scope() as s:
         plan = current_plan(s, thread_id, plan_id) if thread_id else None
+        at = plan.start_at if plan is not None else None
         if plan is not None:
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.response_status != "declined")))
         else:
@@ -99,4 +100,4 @@ def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime 
                 guest = s.get(Guest, part.guest_id)
                 slots = [(r.start_at, r.end_at) for r in s.scalars(select(AvailabilitySlot).where(AvailabilitySlot.participant_id == part.id))]
                 people.append({"name": guest.display_name if guest else "A guest", "busy": None, "slots": slots, "preferred": None})
-    return plan_availability.compute(people, tz_name, now)
+    return plan_availability.compute(people, tz_name, now, at=at)

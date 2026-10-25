@@ -12,3 +12,5 @@ expect:
   - tools_called: [resolve_participants, check_availability]
     claims_backed: true
     route: {what: unclear, where: home, occasion: birthday}
+    # nobody here has a calendar: usual times say nothing about being free, and one person's are never repeated
+    reply_must_not_contain: ["are free", "is free", "all free", "usually prefers"]
