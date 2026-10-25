@@ -60,8 +60,8 @@ class Check:
 
 @dataclass
 class Result:
-    status: str                              # ok | none_available | availability_unknown | not_checked | no_results
-                                             # | no_tables_to_check (none of them is a restaurant)
+    status: str                              # ok | only_other_times | none_available | availability_unknown
+                                             # | not_checked | no_results | no_tables_to_check (none is a restaurant)
     venues: list[dict] = field(default_factory=list)
     dropped: dict = field(default_factory=dict)     # reason -> count
     checked: int = 0
@@ -153,4 +153,7 @@ def scout(places: list[dict], wanted: dict, date: str | None, party_size: int | 
         return Result("none_available", [], dict(dropped), len(top))
     if all(v["availability_status"] == "not_a_restaurant" for v in chosen):
         return Result("no_tables_to_check", chosen, dict(dropped), 0)       # nothing here takes a table booking
-    return Result("ok", chosen, dict(dropped), sum(c.status != "not_a_restaurant" for c in checks))
+    checked = sum(c.status != "not_a_restaurant" for c in checks)
+    if want and not any(v["availability_status"] == "open" for v in chosen):
+        return Result("only_other_times", chosen, dict(dropped), checked)  # "ok" read as "a table at 7" (audit)
+    return Result("ok", chosen, dict(dropped), checked)

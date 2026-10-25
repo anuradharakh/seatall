@@ -14,7 +14,7 @@ def _facts(**over):
     f = {
         "status": "planning", "when": "Tue Oct 13, 7:00 PM", "booking": None, "open_suggestions": 0,
         "start_at": None, "pending_since": {},
-        "rsvp": {"invited": 3, "accepted": 3, "declined": 0, "pending": 0, "pending_names": []},
+        "rsvp": {"participants": 3, "accepted": 3, "declined": 0, "pending": 0, "pending_names": []},
         "votes": {"options": [{"option_id": "a", "name": "Alpha", "votes": 2}, {"option_id": "b", "name": "Beta", "votes": 1}],
                   "voted": 3, "eligible": 3, "all_voted": True, "not_voted_names": [],
                   "leading": [{"option_id": "a", "name": "Alpha"}]},
@@ -44,7 +44,7 @@ def test_a_tie_only_once_everyone_has_voted():
 
 def test_nobody_is_nudged_about_answers_while_someone_is_pending_or_alone():
     assert tr.all_responded(_facts(rsvp={"pending": 1}), NOW, CFG) is None
-    assert tr.all_responded(_facts(rsvp={"invited": 1}), NOW, CFG) is None
+    assert tr.all_responded(_facts(rsvp={"participants": 1}), NOW, CFG) is None
 
 
 def test_someone_silent_past_the_limit_gets_a_reminder():

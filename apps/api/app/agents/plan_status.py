@@ -22,6 +22,7 @@ PENDING_RSVPS = "pending_rsvps"      # someone invited hasn't said whether they'
 VOTES_MISSING = "votes_missing"      # someone who can vote hasn't
 VOTE_TIE = "vote_tie"                # two or more options share the most votes
 OPEN_SUGGESTIONS = "open_suggestions"  # a requested change waits for the organizer
+BLOCKS_BOOKING = (NO_OPTIONS, NO_TIME)  # the others are open items the organizer may book over
 
 
 def facts(session, plan: Plan) -> dict:
@@ -50,7 +51,7 @@ def facts(session, plan: Plan) -> dict:
         "when": when_text(plan.start_at, plan.timezone) if plan.start_at else None,
         "organizer": next((name(p) for p in parts if p.is_organizer), None),
         "rsvp": {
-            "invited": len(parts),
+            "participants": len(parts),         # everyone on the plan, the organizer and anyone who declined too
             "accepted": sum(p.response_status == "accepted" for p in parts),
             "declined": sum(p.response_status == "declined" for p in parts),
             "pending": sum(p.response_status == "pending" for p in parts),
@@ -113,7 +114,7 @@ def next_step(f: dict, area: str | None = None, can_search: bool = True,
         if organizer_said:
             return (f"no time yet, and the organizer gave one in this message ({organizer_said}): save it with "
                     "set_plan_time first, then check calendars and mention anyone who may not be free then")
-        if f["rsvp"]["invited"] < 2:
+        if f["rsvp"]["participants"] < 2:
             return None                      # who's coming comes first (a private chat may not have said yet)
         return "no time yet: call check_availability before asking anyone what time suits them"
     if not f["votes"]["options"] and area and can_search:
@@ -141,7 +142,7 @@ def booking_warnings(f: dict, option_id: str) -> list[dict]:
     pending = f["rsvp"]["pending_names"]
     if pending:
         out.append({"code": PENDING_RSVPS, "key": f"{PENDING_RSVPS}:{','.join(sorted(pending))}",
-                    "text": f"{len(pending)} of {f['rsvp']['invited']} haven't answered yet ({', '.join(pending)})."})
+                    "text": f"{len(pending)} of {f['rsvp']['participants']} haven't answered yet ({', '.join(pending)})."})
     leading = f["votes"]["leading"]
     if leading and option_id not in {o["option_id"] for o in leading}:
         names = " and ".join(o["name"] or "another option" for o in leading)
@@ -161,7 +162,11 @@ def status_for(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
         if member is None:
             return {"found": False, "message": "Only people in this plan can see where it stands."}
         f = facts(s, plan)
-    return {"found": True, **f, "blockers": blockers(f)}
+    found = blockers(f)
+    # Only no places and no time stop a booking: votes are advisory and the organizer may book over pending answers
+    # and open suggestions (a "Heads up" in the summary), so one list named "blockers" made the model hold back.
+    return {"found": True, **f, "blocks_booking": [b for b in found if b in BLOCKS_BOOKING],
+            "open_items": [b for b in found if b not in BLOCKS_BOOKING]}
 
 
 def group_pick(tally: dict) -> dict:
@@ -184,5 +189,6 @@ def pick_line(pick: dict) -> str:
         else f"{pick['voted']} of {pick['eligible']} have voted"
     if pick["status"] == "tie":
         return f"{who}; tied between {' and '.join(o['name'] for o in pick['leading'])} — ask the organizer which one"
-    return (f"{who}; the group's pick is {pick['name']} (option_id {pick['option_id']}). \"Book it\", \"that one\" "
+    lead = "the group's pick is" if pick["everyone"] else "most votes so far:"     # 1 of 5 is not "the group's pick"
+    return (f"{who}; {lead} {pick['name']} (option_id {pick['option_id']}). \"Book it\", \"that one\" "
             "or \"the one we picked\" means this option: don't ask which")

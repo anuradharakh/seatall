@@ -103,8 +103,9 @@ def _open_slots(place: dict, date: str, party_size: int):
 
 def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: str | None,
                 party_size: int | None, plan_id: str | None = None) -> dict:
-    """Does this option have a table? status: available | slot_full | party_over_max |
-    closed | needs_time | timeout | error (with `alternatives` / `max_party` where useful)."""
+    """Does this option have a table? status: available | no_table_at_time | no_tables_that_day | party_over_max |
+    needs_time | timeout | error (with `alternatives` / `max_party` where useful). The provider can't tell a full day
+    from a closed one, and "no table at 7" is also what a time with no seating gives, so the names say only that."""
     with session_scope() as s:
         plan, option, err = _plan_and_option(s, thread_id, option_id, plan_id)
         if err:
@@ -133,15 +134,18 @@ def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: s
                 "message": f"{venue['name']} seats parties of {venue['min_party_size']}–{venue['max_party_size']}."}
     times = [t for t, _ in slots]
     if not times:
-        return {**base, "status": "closed", "alternatives": [],
+        return {**base, "status": "no_tables_that_day", "alternatives": [],
                 "message": f"No open tables at {venue['name']} on {date}."}
     want = to_clock(time_of_day)
     if want is None:
         return {**base, "status": "needs_time", "alternatives": times,
                 "message": f"Open times at {venue['name']} on {date}: {', '.join(times)}. Ask which one."}
-    if _find_slot(slots, want):
-        return {**base, "status": "available", "time": want, "message": f"{venue['name']} has a table at about {want}."}
-    return {**base, "status": "slot_full", "alternatives": times,
+    slot = _find_slot(slots, want)
+    if slot is not None:
+        local = next(t for t, sl in slots if sl is slot)          # the seating that exists, not the time asked
+        return {**base, "status": "available", "time": local, "asked": want,
+                "message": f"{venue['name']} has a table at {local}" + (f" (asked {want})." if local != want else ".")}
+    return {**base, "status": "no_table_at_time", "alternatives": times,
             "message": f"{venue['name']} has no table at {want}; open times: {', '.join(times)}."}
 
 
@@ -209,9 +213,11 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
         venue, slots = _open_slots(place, date, party_size)
         if slots is None:
             return _fail("party_over_max", f"{venue['name']} seats up to {venue['max_party_size']}.", max_party=venue["max_party_size"])
+        if not slots:                       # nothing open that day: other times won't help (was no_table_at_time, no times)
+            return _fail("no_tables_that_day", f"{venue['name']} has no open tables on {date}.", alternatives=[])
         slot = _find_slot(slots, want)
         if slot is None:
-            return _fail("slot_full", f"{venue['name']} has no table at {want}.", alternatives=[t for t, _ in slots])
+            return _fail("no_table_at_time", f"{venue['name']} has no table at {want}.", alternatives=[t for t, _ in slots])
         policy = venue.get("cancellation_policy")
         if gate is not None:
             local = next(t for t, sl in slots if sl is slot)

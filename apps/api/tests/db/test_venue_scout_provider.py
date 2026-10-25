@@ -33,7 +33,7 @@ def test_a_dinner_scout_finds_tables_and_never_holds_one(provider):
 def test_lunch_shows_other_times_because_the_demo_venues_only_have_dinner(provider):
     # the demo service has dinner slots only (17:00-21:30); daytime slots are the booking service's next step
     r = vs.scout(PLACES, WANTED, DAY, 4, "12:30")
-    assert r.status == "ok" and {v["availability_status"] for v in r.venues} == {"other_times"}
+    assert r.status == "only_other_times" and {v["availability_status"] for v in r.venues} == {"other_times"}
     assert r.venues[0]["availability"].startswith("no dining table near 12:30; tables open 17:")
 
 

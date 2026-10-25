@@ -39,8 +39,8 @@ def plan(seeded):
 def test_a_new_plan_reports_its_people_and_what_is_missing(plan):
     out = get_plan_status.func(config=_cfg(ALBERTO))
     assert out["found"] and out["plan_id"] == plan and out["organizer"]
-    assert out["rsvp"]["invited"] == 2 and out["rsvp"]["pending"] == len(out["rsvp"]["pending_names"])
-    assert ps.NO_OPTIONS in out["blockers"] and ps.NO_TIME in out["blockers"]
+    assert out["rsvp"]["participants"] == 2 and out["rsvp"]["pending"] == len(out["rsvp"]["pending_names"])
+    assert ps.NO_OPTIONS in out["blocks_booking"] and ps.NO_TIME in out["blocks_booking"]
 
 
 def test_votes_and_rsvps_show_up_as_counts_and_a_leader(plan):
@@ -50,13 +50,13 @@ def test_votes_and_rsvps_show_up_as_counts_and_a_leader(plan):
     votes.cast_vote(plan, BESTE, opts["Beta"])
 
     out = get_plan_status.func(config=_cfg(BESTE))         # any member, not only the organizer
-    assert out["rsvp"]["pending"] == 0 and ps.PENDING_RSVPS not in out["blockers"]
+    assert out["rsvp"]["pending"] == 0 and ps.PENDING_RSVPS not in out["open_items"]
     assert out["votes"]["all_voted"] and out["votes"]["not_voted_names"] == []
-    assert {o["name"] for o in out["votes"]["leading"]} == {"Alpha", "Beta"} and ps.VOTE_TIE in out["blockers"]
+    assert {o["name"] for o in out["votes"]["leading"]} == {"Alpha", "Beta"} and ps.VOTE_TIE in out["open_items"]
 
     votes.cast_vote(plan, BESTE, opts["Alpha"])             # Beste switches to Alpha: it leads alone
     out = get_plan_status.func(config=_cfg(ALBERTO))
-    assert [o["name"] for o in out["votes"]["leading"]] == ["Alpha"] and ps.VOTE_TIE not in out["blockers"]
+    assert [o["name"] for o in out["votes"]["leading"]] == ["Alpha"] and ps.VOTE_TIE not in out["open_items"]
     assert _step_for_tool("get_plan_status", out).startswith("Checked the plan: 2 of 2 in")
 
 

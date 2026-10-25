@@ -123,7 +123,7 @@ def resolve_participants(
     May return status "needs_clarification" (which group? which Sam?) — ask exactly
     that and call again. Otherwise returns members, pending invitees, combined
     preferences with fallbacks, conflicts, and data_gaps telling you who to ask
-    about dietary ONCE, who must NEVER be asked, and what to confirm.
+    about dietary ONCE, who must NEVER be asked, and the speaker's own guessed preferences to confirm.
     """
     user_id, chat_id = current_ids(config)
     bind = lambda pid: bind_plan(config, pid)                      # a tool that creates a plan tells the run
@@ -247,7 +247,7 @@ def resolve_participants(
         **({"plan_chat": "SeatAll tells the person about the invite and the shared plan chat itself: don't repeat "
                          "it, carry on with the plan.",
             "plan_chat_id": recorded["plan_chat_id"]} if invited and recorded.get("plan_chat_id") else {}),
-        "resolved": not solo,
+        "resolved": True,                      # a solo plan is resolved too: `status` says "solo"
         "status": "solo" if solo else "resolved",
         "group_id": group["group_id"] if group else None,
         "group_name": group["name"] if group else None,
@@ -691,6 +691,7 @@ def scout_venues(
     date: Optional[str] = None,
     time_of_day: Optional[str] = None,
     party_size: Optional[int] = None,
+    kind: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
     """New restaurant or bar suggestions, checked for a table: searches Google Places, ranks the places for the
@@ -700,9 +701,11 @@ def scout_venues(
 
     Pass what you'd pass search_places (`cuisine` only if someone named one, every `dietary` need, `vibe`,
     `area`) and rank_venues (everyone's `cuisines`, `avoid`, `budget_tier`). `date` (the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD), `time_of_day`
-    ("19:00", "7pm", "dinner") and `party_size` default to the plan's. Each venue comes back with an `option_id`
+    ("19:00", "7pm", "dinner") and `party_size` default to the plan's. `kind` is the kind of place when it isn't a
+    restaurant ("bar", "wine bar", "cocktail bar"); restaurants by default. Each venue comes back with an `option_id`
     and an `availability` note for you (the open times; never put times on the cards). `status`:
       - "ok"                    — these can seat the group (a table near the time first, then other times).
+      - "only_other_times"      — none has a table near the time asked; each `availability` lists the times it has.
       - "none_available"        — none of the top places can seat the group that day (`dropped` says why):
                                   suggest another day, time or area, or splitting the group.
       - "availability_unknown"  — the booking system didn't answer: ranked places, tables NOT checked. Say so.
@@ -718,7 +721,7 @@ def scout_venues(
     from app.services import venue_scout
     from app.services.time_text import to_clock
     user_id, chat_id = current_ids(config)
-    query = _restaurant_query(None, cuisine, vibe, dietary, area)
+    query = _restaurant_query(None, cuisine, vibe, dietary, area, kind)
     with decisions.timed() as t:
         results = _find_places(query)
         if results is None:
@@ -743,6 +746,7 @@ def scout_venues(
                 "dropped": found.dropped, "shown": [v.get("name") for v in venues]})
     hint = {"none_available": "No place among the top ones can seat the group that day; say why and offer another "
                               "day, time or area.",
+            "only_other_times": f"None of these has a table near {want}; offer the times each one has.",
             "availability_unknown": "The booking system didn't answer: tables were NOT checked. Say so plainly.",
             "not_checked": "No date or party size yet, so tables were not checked: ask before anyone books.",
             "no_results": "The search found nothing: try a broader search or another area.",
@@ -813,6 +817,9 @@ def check_weather(
     user_id, chat_id = current_ids(config)
     plan_ref = current_plan_ref(config)
     venue, plan_id = _weather_venue(chat_id, plan_ref, option_id)
+    if option_id and venue is None:          # quietly forecasting downtown for an unknown option read as that venue's
+        return {"status": "unknown_option", "message": "That option_id isn't one of this plan's options; use an "
+                                                        "option_id from the plan block, or leave it out."}
     plan_date, plan_time, _ = _plan_when(chat_id, plan_ref)
     day, clock = date or plan_date, (to_clock(time_of_day) if time_of_day else plan_time)
     if not day or not clock:
@@ -864,13 +871,16 @@ def check_table_availability(
     `option_id` is the id rank_venues returned for the venue the user picked —
     never a venue you wrote yourself. Call this AFTER the user picked a venue and
     a time, BEFORE booking. It returns a `status`:
-      - "available"       — the table is open; you may proceed to book_reservation.
-      - "slot_full"       — that time is taken; use `alternatives` (HH:MM times that
-                            ARE open) to propose other times, or suggest another
+      - "available"       — the table is open at `time`, the real seating (it can
+                            differ a little from the time asked, `asked`); you may
+                            proceed to book_reservation.
+      - "no_table_at_time" — no table at that time; use `alternatives` (HH:MM times
+                            that ARE open) to propose other times, or suggest another
                             venue, then re-check.
       - "needs_time"      — no time was given; `alternatives` lists the open times.
       - "party_over_max"  — the group is larger than the venue seats (`max_party`).
-      - "closed"          — no open tables that day; pick another day/venue.
+      - "no_tables_that_day" — no open table that day (full or closed: the booking
+                            system doesn't say which); pick another day/venue.
       - "timeout"         — the booking system didn't respond; tell the user and
                             offer to retry.
     `cancellation_policy` (if any) is a late-cancellation fee to mention before booking.
@@ -1032,8 +1042,9 @@ def set_my_rsvp(status: str, config: RunnableConfig = None) -> dict:
 def get_plan_status(config: RunnableConfig = None) -> dict:
     """Where the current plan's group decision stands, read from the database now: RSVP counts and
     who hasn't answered, vote counts per option, who hasn't voted, the leading option (several on a
-    tie), open suggestions, any booking, and `blockers` — what still stands between the plan and a
-    booking (no_options, no_time, pending_rsvps, votes_missing, vote_tie, open_suggestions).
+    tie), open suggestions, any booking, `blocks_booking` (no_options, no_time: a booking needs a place and a
+    time) and `open_items` (pending_rsvps, votes_missing, vote_tie, open_suggestions: worth mentioning, but votes
+    are advisory and the organizer may book anyway). `rsvp.participants` counts everyone on the plan.
     Call it before nudging people or telling the group how things stand. Report in aggregate
     ("3 of 5 are in, 1 hasn't voted"); never say which option a particular person voted for.
     """
@@ -1224,7 +1235,7 @@ def switch_plan(plan_id: str, config: RunnableConfig = None) -> dict:
         if not member:
             return {"switched": False, "message": "That isn't one of this chat's plans that you are part of."}
         out = {"id": str(plan.id), "title": plan.title, "status": plan.status,
-               "when": plan.start_at.isoformat() if plan.start_at else None}
+               "when": plan_edits.when_text(plan.start_at, plan.timezone) if plan.start_at else None}   # local, not UTC
     bind_plan(config, out["id"])
     return {"switched": True, "plan": out, "message": "Now working on that plan."}
 

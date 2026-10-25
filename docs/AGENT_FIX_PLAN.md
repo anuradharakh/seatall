@@ -107,6 +107,10 @@ names change; the web API is checked for each field before renaming.
 
 ## Batch 4: one job per tool (pattern 3), and limits that go
 
+- A changed date or time re-checks the places already on the plan (found while reviewing batch 3): today a place the
+  group agreed on is only re-checked when the organizer books, so "no tables on Sunday" comes as a refused booking.
+  When the plan's time moves and it has options but no booking, the tables are checked for the new time and the result
+  says which places have none (facts, not a reply).
 - Availability covers the plan's own date (or the day asked about), not only the next 7 days; party size has no upper
   cap of 20 (the booking service checks each venue's own limit).
 

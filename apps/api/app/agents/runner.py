@@ -80,7 +80,7 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         if result.get("invited"):
             return f"Invited {' and '.join(result['invited'])}" + (
                 " and re-ranked the places for everyone" if result.get("options_reranked_for_everyone") else "")
-        if result.get("resolved"):
+        if result.get("resolved") and result.get("status") != "solo":
             who = result.get("group_name") or "who's coming"
             return f"Resolved {who} ({result.get('member_count')} members)"
         return None  # solo — no signal, stay quiet
@@ -115,17 +115,19 @@ def _step_for_tool(name: str, result: dict) -> str | None:
         venue = result.get("venue_name") or "the venue"
         labels = {
             "available": f"{venue} has a table",
-            "slot_full": f"{venue} is full — finding other times",
+            "no_table_at_time": f"{venue} has no table at that time",
             "party_over_max": f"{venue} is too small for the group",
-            "closed": f"{venue} is closed that day",
+            "no_tables_that_day": f"{venue} has no tables that day",
             "timeout": f"Couldn't reach {venue}'s booking system",
         }
-        return labels.get(status, "Checked table availability")
+        return labels.get(status)
     if name == "book_reservation":
-        return "Booked the table" if result.get("booked") else "Checking booking details"
+        if result.get("booked"):
+            return "Booked the table"
+        return "Checked the table, waiting for a yes" if result.get("needs_confirmation") else None   # a refusal: quiet
     if name == "get_plan_status" and result.get("found"):
         r = result["rsvp"]
-        return f"Checked the plan: {r['accepted']} of {r['invited']} in, {result['votes']['voted']} voted"
+        return f"Checked the plan: {r['accepted']} of {r['participants']} in, {result['votes']['voted']} voted"
     if name == "cast_my_vote" and result.get("voted"):
         return f"Recorded the vote for {result.get('voted_for') or 'that option'}"
     if name == "set_plan_budget" and result.get("done"):
@@ -133,7 +135,9 @@ def _step_for_tool(name: str, result: dict) -> str | None:
     if name == "recommend_place" and result.get("done"):
         return f"Marked {result['recommended']} as a recommendation"
     if name == "cancel_booking":
-        return "Cancelled the booking" if result.get("cancelled") else "Checking the cancellation policy"
+        if result.get("cancelled"):
+            return "Cancelled the booking"
+        return "Checked the cancellation policy" if result.get("needs_confirmation") else None
     return None
 
 

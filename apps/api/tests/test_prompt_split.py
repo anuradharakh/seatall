@@ -27,6 +27,14 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # Batch 3: tools.md lines with the new status names (approved)
+        '- check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available, at the real seating `time` / no_table_at_time / no_tables_that_day / needs_time / party_over_max / timeout).',
+        '- get_plan_status: where the group decision stands — RSVPs, votes, the leading option, open suggestions, `blocks_booking` (no place or no time yet) and `open_items` (worth mentioning; the organizer may still book). Call it before you nudge people or tell the group how things stand, and report in aggregate ("3 of 5 are in, 1 hasn\'t voted"); never say who voted for what.',
+        # Batch 3: table statuses named for what they are
+        "- available → tell them it's open at `time` (the real seating), then book once they confirm.",
+        "- no_table_at_time → the requested time is NOT available; never re-offer it. Only propose times from the tool's `alternatives` list (those are the ones confirmed open) — do not invent times of your own. If `alternatives` is empty, suggest a different day or another ranked venue instead. Re-check whichever the user picks.",
+        '- no_tables_that_day → no open tables that day; offer another day or venue.',
+        '- no_table_at_time → replan from `alternatives`; no_tables_that_day → offer another day or venue.',
         # Batch 2: privacy is in the data now; the strategy files no longer repeat the rule
         '1b. After resolve_participants, call recall_memory once (query = a few words about the outing) and let the hints nudge your search — they never override what people say now.',
         # Batch 1 (approved 2026-10-25): naming someone adds them; a yes carries out the proposal; suggestions
@@ -64,6 +72,14 @@ INTENDED = {
         "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
     "removed": [
+        # Batch 3: tools.md lines with the old names
+        '- check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available / slot_full / needs_time / party_over_max / closed / timeout).',
+        '- get_plan_status: where the group decision stands — RSVPs, votes, the leading option, open suggestions and `blockers`. Call it before you nudge people or tell the group how things stand, and report in aggregate ("3 of 5 are in, 1 hasn\'t voted"); never say who voted for what.',
+        # Batch 3: the old status names
+        "- available → tell them it's open, then book once they confirm.",
+        "- slot_full → the requested time is NOT available; never re-offer it. Only propose times from the tool's `alternatives` list (those are the ones confirmed open) — do not invent times of your own. If `alternatives` is empty, suggest a different day or another ranked venue instead. Re-check whichever the user picks.",
+        '- closed → no open tables that day; offer another day or venue.',
+        '- slot_full → replan from `alternatives`.',
         # Batch 2: duplicated privacy wording
         '1b. After resolve_participants, call recall_memory once (query = a few words about the outing) and let the hints nudge your search — they never override what people say now, and you never tell the group whose note something is.',
         # Batch 1: the confirm_invite flow and the old handshake wording

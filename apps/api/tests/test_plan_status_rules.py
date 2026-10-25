@@ -6,7 +6,7 @@ from app.agents import plan_status as ps
 def _facts(**over):
     f = {
         "status": "planning", "when": "Fri Oct 16, 7:00 PM", "booking": None, "open_suggestions": 0,
-        "rsvp": {"invited": 3, "accepted": 3, "declined": 0, "pending": 0, "pending_names": []},
+        "rsvp": {"participants": 3, "accepted": 3, "declined": 0, "pending": 0, "pending_names": []},
         "votes": {"options": [{"option_id": "a", "name": "Alpha", "votes": 2}, {"option_id": "b", "name": "Beta", "votes": 1}],
                   "voted": 3, "eligible": 3, "all_voted": True, "not_voted_names": [],
                   "leading": [{"option_id": "a", "name": "Alpha"}]},
@@ -80,13 +80,13 @@ def test_next_step_when_the_organizer_just_gave_a_day_and_time_is_to_save_it():
     step = ps.next_step(_facts(when=None, votes=NO_OPTIONS), organizer_said="Sat Oct 24, evening")
     assert step.startswith("no time yet, and the organizer gave one in this message (Sat Oct 24, evening): save it "
                            "with set_plan_time first")
-    assert ps.next_step(_facts(when=None, rsvp={"invited": 1}), organizer_said="Sat Oct 24, evening").startswith(
+    assert ps.next_step(_facts(when=None, rsvp={"participants": 1}), organizer_said="Sat Oct 24, evening").startswith(
         "no time yet, and the organizer")                                          # even before anyone else joins
     assert ps.next_step(_facts(), organizer_said="Sat Oct 24, evening") is None    # the plan already has a time
 
 
 def test_next_step_waits_for_who_is_coming():
-    assert ps.next_step(_facts(when=None, rsvp={"invited": 1})) is None        # only the organizer: who's coming first
+    assert ps.next_step(_facts(when=None, rsvp={"participants": 1})) is None        # only the organizer: who's coming first
 
 
 def test_next_step_an_area_and_a_time_but_no_places_is_the_search():

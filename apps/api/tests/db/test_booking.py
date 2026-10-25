@@ -55,10 +55,10 @@ def test_check_table_statuses(options):
     opt = options["Cheap Eats"]
     assert check(opt)["status"] == "available"
     full = check(opt, time_of_day="7pm")                       # nearest slot is 30 min away
-    assert full["status"] == "slot_full" and "18:30" in full["alternatives"]
+    assert full["status"] == "no_table_at_time" and "18:30" in full["alternatives"]
     assert check(opt, time_of_day=None)["status"] == "needs_time"
     assert check(opt, party_size=12)["status"] == "party_over_max"
-    assert check(opt, date="2020-01-01")["status"] == "closed"
+    assert check(opt, date="2020-01-01")["status"] == "no_tables_that_day"
     assert check("not-an-option")["status"] == "error"
 
 
@@ -69,10 +69,18 @@ def test_booking_guardrails(options):
     assert book(opt, user=BESTE)["reason"] == "not_organizer"            # not this plan's organizer
     assert book("00000000-0000-0000-0000-000000000000")["reason"] == "unknown_option"
     assert book(opt, phone=None)["missing"] == ["phone"]
-    assert book(opt, time_of_day="7pm")["reason"] == "slot_full"
+    assert book(opt, time_of_day="7pm")["reason"] == "no_table_at_time"
     assert book(opt, date="2020-01-01")["reason"] == "date_in_past"
     with session_scope() as s:
         assert s.query(Booking).count() == 0                              # nothing leaked through
+
+
+def test_a_day_with_no_open_tables_is_said_as_such_when_booking(options, monkeypatch):
+    """Found reviewing batch 3: a day with no tables came back as "no table at that time" with no other times."""
+    from app.services import booking_flow
+    monkeypatch.setattr(booking_flow, "_open_slots", lambda place, date, party: ({"name": "Cheap Eats"}, []))
+    out = book(options["Cheap Eats"])
+    assert out["reason"] == "no_tables_that_day" and out["alternatives"] == []
 
 
 def test_policy_must_be_accepted_then_booking_is_recorded(options):
