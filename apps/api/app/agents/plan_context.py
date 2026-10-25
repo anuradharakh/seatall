@@ -86,7 +86,9 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
             if booking is not None:
                 venue = s.get(PlanOption, booking.option_id).name
                 booking_line = (f"{booking.status} at {venue} for {booking.party_size}, "
-                                f"{when_text(booking.start_at, plan.timezone)}, code {booking.confirmation_number}")
+                                f"{when_text(booking.start_at, plan.timezone)}, code {booking.confirmation_number}. "
+                                "Cancelling it goes through cancel_booking, which looks up the fee and waits for the "
+                                "organizer's yes")
             else:
                 booking_line = "none"
                 last = s.scalar(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at.desc()))

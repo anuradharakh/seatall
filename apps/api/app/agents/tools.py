@@ -79,8 +79,8 @@ def _clarify(kind: str, question: str, options: list) -> dict:
         "resolved": False,
         "status": "needs_clarification",
         "clarify": {"about": kind, "question": question, "options": options},
-        "note": "Ask the user this, then call resolve_participants again with the chosen "
-                "group_id / member_ids. Never guess between the options.",
+        "note": "Nobody was resolved: only the person can pick between these (never a guess). With their answer, "
+                "resolve_participants again with the chosen group_id / member_ids.",
     }
 
 
@@ -243,7 +243,7 @@ def resolve_participants(
     return {
         "invited": invited,                    # just added and told (bell alert + a line in the plan chat)
         **({"options_reranked_for_everyone": reranked} if reranked else {}),
-        # SeatAll itself adds the invite line to the reply (runner.invite_line): no instruction to "tell them" here,
+        # SeatAll itself adds the invite line to the reply (runner.invite_line): no instruction to announce it here,
         # which the model obeyed by ending its turn before the plan's next step.
         **({"plan_chat": "SeatAll tells the person about the invite and the shared plan chat itself: don't repeat "
                          "it, carry on with the plan.",
@@ -430,9 +430,9 @@ def check_availability(member_ids: list, date: Optional[str] = None, config: Run
                            "whether anyone is free or busy, and one person's are never repeated."}
            if src["preferred_times"] else {}),
         **({"check_with": result["check_with"],
-            "check_with_note": "No calendar connected, and this time isn't known to work for them: ask them, in a few "
-                               "words (in a group chat by name; in a private chat, ask the organizer to check). They "
-                               "can tell you when they're free (offer_availability)."} if result["check_with"] else {}),
+            "check_with_note": "No calendar connected, and this time isn't known to work for them: they are the ones "
+                               "to check with (in a group chat, by name; in a private chat, the organizer checks with "
+                               "them). They can give their free times (offer_availability)."} if result["check_with"] else {}),
     }
 
 
@@ -882,6 +882,10 @@ def check_weather(
             "past": "That time has already passed."}.get(f.status)
     return {**f.as_dict(), "when": f"{day} {clock} Chicago", "venue_name": (venue or {}).get("name") or "downtown Chicago",
             "outdoor_exposed": exposed, "exposure_reasons": reasons, "mention": mention,
+            # the weather miss in every comparison: "70% rain, outdoor seating… I can look for an indoor option" and
+            # the turn ended; the forecast is a fact, the search is the step after it
+            **({"next_step": "an indoor place is one scout_venues call (search_places with `kind` for a non-restaurant); "
+                             "when they asked for a backup, that call comes next, in this turn"} if mention else {}),
             **({"message": hint} if hint else {})}
 
 
@@ -1210,7 +1214,7 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
         named one: record the suggestion and let the organizer decide.
       - kind "venue": give the `option_id` of one of this plan's options.
       - kind "other": give a `note`.
-    The organizer decides; nothing changes until they accept. Tell the speaker that.
+    The organizer decides; nothing changes until they accept.
     """
     date, asked = _day(config, date, time_of_day)
     if asked:

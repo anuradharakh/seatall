@@ -136,12 +136,12 @@ def test_a_new_area_after_the_places_were_found_asks_for_a_new_search(seeded):
         pid = str(s.scalar(select(Plan).where(Plan.thread_id == chat)).id)
     tools.set_plan_time.func(time_of_day="20:00", date=FRIDAY.isoformat(), config=cfg(chat))
     record_options(chat, ANU, [{"place_id": "p-west", "name": "West Loop Place"}], pid)     # found with no area
-    assert "Next step" not in plan_context.build(chat, pid, ANU)
+    assert "search for places" not in plan_context.build(chat, pid, ANU)
     plan_edits.set_area(pid, ANU, "Downtown")
     assert ("- Next step: the places so far were found before an area was set; the plan's area is now Downtown"
             in plan_context.build(chat, pid, ANU))
     record_options(chat, ANU, [{"place_id": "p-down", "name": "Downtown Place"}], pid)      # searched again there
-    assert "Next step" not in plan_context.build(chat, pid, ANU)
+    assert "search for places" not in plan_context.build(chat, pid, ANU)                    # the vote is next now
 
 
 def test_a_group_chat_with_no_plan_says_whose_chat_it_is(seeded):
@@ -247,7 +247,7 @@ def test_check_availability_says_usual_times_are_not_calendars_and_who_to_ask(se
     assert out["based_on"] in ("usual times only", "calendars and usual times")
     assert "say nothing about whether anyone is free or busy" in out["usual_times"]
     assert out["check_with"] and set(out["check_with"]) <= {"Anu", "Beste", "Minhae"}
-    assert "ask them" in out["check_with_note"]
+    assert "the ones to check with" in out["check_with_note"]
 
 
 def test_no_one_persons_usual_times_reach_the_model(seeded):

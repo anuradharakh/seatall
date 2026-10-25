@@ -67,7 +67,6 @@ REPLY_NOW = [r"\bTell the (person|speaker|organizer|user)\b", r"\bRead this (bac
              r"\bShow the person\b", r"\bAsk the organizer\.", r"\btell them\b"]
 
 
-@pytest.mark.xfail(strict=True, reason="batch 5: results carry facts and a next step, not reply-now instructions")
 def test_no_tool_text_tells_the_model_to_reply_now():
     hits = []
     for path in RESULT_SOURCES:

@@ -82,7 +82,7 @@ def test_next_step_when_the_organizer_just_gave_a_day_and_time_is_to_save_it():
                            "with set_plan_time first")
     assert ps.next_step(_facts(when=None, rsvp={"participants": 1}), organizer_said="Sat Oct 24, evening").startswith(
         "no time yet, and the organizer")                                          # even before anyone else joins
-    assert ps.next_step(_facts(), organizer_said="Sat Oct 24, evening") is None    # the plan already has a time
+    assert "set_plan_time" not in ps.next_step(_facts(), organizer_said="Sat Oct 24, evening")    # the plan already has a time
 
 
 def test_next_step_waits_for_who_is_coming():
@@ -105,9 +105,21 @@ def test_next_step_with_no_area_uses_the_groups_usual_one_and_says_so():
     assert ps.next_step(_facts(votes=NO_OPTIONS), usual_area="West Loop", can_search=False) is None   # at home
 
 
-def test_next_step_says_nothing_once_there_are_places_or_a_booking():
-    assert ps.next_step(_facts(), area="Downtown") is None
+def test_next_step_says_nothing_once_booked():
     assert ps.next_step(_facts(when=None, status="booked")) is None
+
+
+def test_next_step_once_there_are_places_says_where_the_decision_stands():
+    """Batch 5: the plan block went quiet after the search and the agent improvised."""
+    assert ps.next_step(_facts()).startswith("everyone has voted: Alpha is the group's pick; the organizer books it")
+    some = ps.next_step(_facts(votes={"voted": 1, "all_voted": False}))
+    assert some.startswith("1 of 3 have voted, most votes so far: Alpha; the organizer can book it now or wait")
+    assert "no votes yet" in ps.next_step(_facts(votes={"voted": 0, "all_voted": False}))
+    tie = ps.next_step(_facts(votes={"leading": [{"option_id": "a", "name": "Alpha"}, {"option_id": "b", "name": "Beta"}]}))
+    assert "tied between Alpha and Beta: the organizer picks" in tie
+    busy = ps.next_step(_facts(open_suggestions=1, rsvp={"pending": 1, "pending_names": ["Beste"]}))
+    assert "1 suggested change waits for the organizer" in busy and "1 of 3 haven't said if they're in" in busy
+    assert "Beste" not in busy                                                     # counts, never who
 
 
 def test_next_step_a_new_area_after_the_places_were_found_is_a_new_search():
@@ -117,6 +129,6 @@ def test_next_step_a_new_area_after_the_places_were_found_is_a_new_search():
     assert step == ("the places so far were found before an area was set; the plan's area is now Downtown: "
                     "search for places in Downtown in this reply")
     assert "found for West Loop;" in ps.next_step(_facts(), area="Downtown", found_for=["West Loop"])
-    assert ps.next_step(_facts(), area="Downtown", found_for=["downtown", "West Loop"]) is None   # some are there
-    assert ps.next_step(_facts(), area="Downtown", found_for=[None, ""]) is None     # an older option: say nothing
-    assert ps.next_step(_facts(), area="Downtown", found_for=[""], can_search=False) is None
+    assert "search" not in ps.next_step(_facts(), area="Downtown", found_for=["downtown", "West Loop"])   # some are there
+    assert "search" not in ps.next_step(_facts(), area="Downtown", found_for=[None, ""])      # an older option
+    assert "search" not in ps.next_step(_facts(), area="Downtown", found_for=[""], can_search=False)

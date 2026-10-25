@@ -130,7 +130,31 @@ def next_step(f: dict, area: str | None = None, can_search: bool = True,
         when = f"for {before}" if before else "before an area was set"
         return (f"the places so far were found {when}; the plan's area is now {area}: search for places in {area} "
                 "in this reply")
+    if f["votes"]["options"] and f["when"]:
+        return _deciding(f)
     return None
+
+
+def _deciding(f: dict) -> str:
+    """Where the group's decision stands once there are places and a time (batch 5): before, the plan block said
+    nothing after the search, and the agent improvised. Facts and who acts next, never a line to read out."""
+    v, r = f["votes"], f["rsvp"]
+    after = []
+    if f["open_suggestions"]:
+        after.append(f"{f['open_suggestions']} suggested change{'s' if f['open_suggestions'] > 1 else ''} wait"
+                     f"{'' if f['open_suggestions'] > 1 else 's'} for the organizer (decide_suggestion)")
+    if r["pending"]:
+        after.append(f"{r['pending']} of {r['participants']} haven't said if they're in")
+    tail = ("; " + "; ".join(after)) if after else ""
+    leading = v["leading"]
+    if len(leading) > 1:
+        return f"places to vote on, tied between {' and '.join(o['name'] or 'an option' for o in leading)}: the organizer picks which to book{tail}"
+    if not v["voted"]:
+        return f"places to vote on and no votes yet (votes are advisory: the organizer may book any time){tail}"
+    if not v["all_voted"]:
+        return (f"{v['voted']} of {v['eligible']} have voted, most votes so far: {leading[0]['name']}; the organizer can "
+                f"book it now or wait for the others{tail}")
+    return f"everyone has voted: {leading[0]['name']} is the group's pick; the organizer books it (book_reservation){tail}"
 
 
 def booking_warnings(f: dict, option_id: str) -> list[dict]:

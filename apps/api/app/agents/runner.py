@@ -261,7 +261,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
 
     if not reply.strip():
         # The model can end a turn with no words after a tool call. A tool's message is written for the model ("Read
-        # this back to the organizer…", "Show the person this summary…"), so it is never the reply: the model writes
+        # this back to the organizer…", "show this summary…"), so it is never the reply: the model writes
         # one, in one more call with no tools, and a neutral line only if that fails (audit H5).
         reply = _write_reply(config, end_key) or "Done."
     if shared_chat and not shared and reply != GAVE_UP:

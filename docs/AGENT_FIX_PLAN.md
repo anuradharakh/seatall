@@ -138,6 +138,9 @@ What could break: replies that leaned on the old wording. Safeguard: the full co
 
 ## Batch 6: the prompt (pattern 6)
 
+- Found in batch 5: a reply claimed "I've updated your RSVP to declined" with no set_my_rsvp. The scenario runner's
+  claims check (an action said to be done, with no tool that did it) runs on every live reply: when it fails, the agent
+  gets one more call to do it or say it wasn't done. Code, not another prompt line.
 - Found in batch 4a: for a potluck, dishes are matched to the group's needs, never to a person ("Anu: a gluten-free
   side" reads as her need even when it was a guess from the combined list).
 - The structure the audit proposed: `identity.md` (what SeatAll is), `rules.md` (about 8 hard rules), `tools.md` (one
@@ -151,6 +154,21 @@ What could break: replies that leaned on the old wording. Safeguard: the full co
 Why last: the prompt describes the tools, so it should be written once the tools have their final shape.
 What could break: everything a prompt line was quietly doing. Safeguard: before/after full comparison, and every
 removed line listed with the batch that made it unnecessary.
+
+## Batch 7: decide routing on or off (after batch 6)
+
+Routing (Jev: What / Where / Occasion for each message) is on in dev and shadow by default. Batch 6 changes the prompt's
+size in both modes, so the decision waits for it. Measured so far (batches 4b and 4c, 126 runs a mode): routing on
+passed 125, off 123; Gemini input tokens about equal overall (on saves 20–27% for outings with no restaurant search,
+costs up to 19% on restaurant flows). The scenarios replay recorded Jev answers, so they say nothing about real Jev.
+
+1. The full comparison once more, routing off and on, 3 repeats.
+2. `make eval-routing` with real Jev: how often it labels the outing, the place (home or out) and the occasion right,
+   and how long the call takes.
+3. **On** if it passes at least as many scenarios as off, costs no more in total (Gemini tokens plus the Jev call),
+   and real Jev is accurate and fast enough; above all, it must rarely call a restaurant outing "home" or "not
+   planning" (that hides the restaurant tools when they are needed). **Off** otherwise: the per-outing strategy files
+   then stay in the prompt for every outing.
 
 ## Decisions needed
 

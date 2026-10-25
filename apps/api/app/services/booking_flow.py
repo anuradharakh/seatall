@@ -219,7 +219,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
         if plan.status == "booked":
             return _fail("plan_already_booked", "This plan is already booked. Cancel that booking first to book again.")
         if gate is None and not confirmed:
-            return _fail("not_confirmed", "Ask the user to confirm this exact venue, date, time and party size, then call again with confirmed=true.")
+            return _fail("not_confirmed", "Not booked: the organizer confirms this exact venue, date, time and party size first.")
         attempt = s.scalar(select(func.count()).select_from(Booking).where(
             Booking.plan_id == plan.id, Booking.option_id == option.id))
         place = {**option.snapshot, "place_id": option.external_id, "name": option.name}
@@ -273,8 +273,8 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
         if policy and not accept_cancellation_policy:
             return _fail("cancellation_policy_not_accepted",
                          f"{venue['name']} charges ${policy['fee_cents'] / 100:.0f} for a cancellation within "
-                         f"{policy['free_cancellation_hours']} hours of the reservation. Tell the user, and book "
-                         "again with accept_cancellation_policy=true only if they agree.",
+                         f"{policy['free_cancellation_hours']} hours of the reservation; booking needs that "
+                         "accepted first.",
                          cancellation_policy=policy)
 
         key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"seatall:{plan_pk}:{opt_id}:{slot['slot_id']}:{attempt}"))
@@ -363,9 +363,8 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
         if not confirmed:
             return {"cancelled": False, "needs_confirmation": True, "venue_name": venue_name,
                     "cancellation_policy": policy, "free_cancellation_until": until, "fee_cents": fee_cents,
-                    "message": (f"Cancelling {venue_name} costs ${fee_cents / 100:.0f}. " if fee_cents
-                                else f"Cancelling {venue_name} is free. ") +
-                               "Ask the user to confirm, then call again with confirmed=true."}
+                    "message": (f"Cancelling {venue_name} costs ${fee_cents / 100:.0f}." if fee_cents
+                                else f"Cancelling {venue_name} is free.")}
         res = provider.cancel_reservation(reservation_id)
     except provider.ProviderUnavailable:
         return _fail("timeout", "The booking system didn't respond. Nothing was cancelled; offer to try again.")

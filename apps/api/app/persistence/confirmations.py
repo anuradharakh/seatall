@@ -74,8 +74,12 @@ def _needs(summary: str, why: str) -> dict:
     return {
         "needs_confirmation": True,
         "confirmation": {"summary": summary, "expires_in_minutes": int(TTL.total_seconds() // 60)},
-        "message": f"{why} Show the person this summary and wait for their own clear 'yes' in their next message. "
-                   "Do not try again in this turn; when they say yes, call again with exactly the same details.",
+        # facts and the next step, not an order to reply (the old "show this summary…" ended runs on the tool's
+        # words, batch 1/5): the reply is the model's, and it has to show the summary to get an informed yes
+        "message": f"{why} The summary is what the person agrees to; nothing changes before their own clear yes "
+                   "in their next message.",
+        "next_step": "their yes in the next message: the same call then carries out exactly this summary "
+                     "(not again in this turn)",
     }
 
 
