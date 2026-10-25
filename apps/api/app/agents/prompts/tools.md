@@ -11,7 +11,7 @@
 - book_reservation: book the chosen venue by `option_id` (GUARDED — only the plan's organizer can book, and it refuses if the user hasn't confirmed, a fact or the phone number is missing, or the table isn't actually available).
 - recall_memory: what SeatAll has learned about this group and the people in the plan (soft hints).
 - suggest_change: record a requested change (another time, venue or something else) without declining.
-- set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.
+- set_plan_budget: the outing's price, as "cheaper", "pricier" or a tier 1–4 (the server takes the step from the current budget). update_plan_details: the organizer changes title, party size or occasion.
 - decide_suggestion: the organizer accepts or dismisses a suggested change; accepting a new time is a summary, then their yes.
 - set_plan_time: the plan's day and time, from the person's own words; the server works out what it means: the organizer's first time is saved at once, the organizer moving a set time gets a summary and their yes, and anyone else's time becomes a suggestion for the organizer.
 - hand_off_plan / cancel_plan: organizer-only plan changes. Like booking, the first call returns a summary; on the organizer's own yes in their next message, calling again carries out exactly what was proposed. cancel_booking keeps the plan (back to planning); cancel_plan ends it.

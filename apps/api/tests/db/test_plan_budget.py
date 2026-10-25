@@ -84,3 +84,31 @@ def test_bad_values_and_outsiders_are_refused(seeded):
         "user_id": MAYA, "thread_id": chat, "run": {"plan_id": str(_plan(chat).id)}}})
     assert refused["done"] is False and "in the plan" in refused["message"]
     assert _plan(chat).budget_tier is None
+
+
+def test_cheaper_and_pricier_are_stepped_by_the_server(seeded):
+    """Batch 4c: the model did the arithmetic from one of two sources; now the server steps from the plan's budget,
+    else the group's, and stops at $ and $$$$."""
+    chat = "budget-steps"
+    rank_venues.func(venues=VENUES, config=_cfg(ALBERTO, chat))
+    first = set_plan_budget.func(change="cheaper", config=_cfg(ALBERTO, chat))
+    assert first["done"] is True and _plan(chat).budget_tier == first["budget_tier"] >= 1
+    while _plan(chat).budget_tier > 1:
+        set_plan_budget.func(change="cheaper", config=_cfg(ALBERTO, chat))
+    floor = set_plan_budget.func(change="cheaper", config=_cfg(ALBERTO, chat))
+    assert floor["done"] is False and floor["budget_tier"] == 1                         # already as low as it goes
+    assert set_plan_budget.func(change="pricier", config=_cfg(ALBERTO, chat))["budget_tier"] == 2
+    assert set_plan_budget.func(config=_cfg(ALBERTO, chat))["done"] is False             # nothing given
+
+
+def test_a_price_for_this_outing_said_as_a_preference_becomes_the_plans_budget(seeded):
+    from app.agents.tools import remember_preference
+    from app.db.models import UserPreferences
+    chat = "budget-pref"
+    rank_venues.func(venues=VENUES, config=_cfg(ALBERTO, chat))
+    out = remember_preference.func(kind="one_off", field="budget_tier", values=["$"], quote="cheap tonight",
+                                   config=_cfg(ALBERTO, chat))
+    assert out["saved_as"] == "the plan's budget" and _plan(chat).budget_tier == 1
+    with session_scope() as s:                                                           # never Alberto's profile
+        prefs = s.scalar(select(UserPreferences).where(UserPreferences.user_id == uuid.UUID(ALBERTO)))
+        assert prefs is None or prefs.budget_tier != 1 or prefs.field_meta.get("budget_tier", {}).get("source") != "chat"

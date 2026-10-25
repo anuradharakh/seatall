@@ -27,6 +27,8 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # Batch 4c: one budget tool (tools.md line approved)
+        '- set_plan_budget: the outing\'s price, as "cheaper", "pricier" or a tier 1–4 (the server takes the step from the current budget). update_plan_details: the organizer changes title, party size or occasion.',
         # Batch 4b: one tool for the time (tools.md lines approved)
         '- decide_suggestion: the organizer accepts or dismisses a suggested change; accepting a new time is a summary, then their yes.',
         "- set_plan_time: the plan's day and time, from the person's own words; the server works out what it means: the organizer's first time is saved at once, the organizer moving a set time gets a summary and their yes, and anyone else's time becomes a suggestion for the organizer.",
@@ -49,7 +51,6 @@ INTENDED = {
         "6. Venues are identified by `option_id` (from the plan block), never by a name or details you write yourself. Booking is a two-step handshake that the SERVER enforces: call book_reservation with the venue, date, time and party size (and the person's mobile phone). It never books on that first call; once the table checks out it returns a summary and `needs_confirmation`. Give the organizer exactly that summary (including any cancellation fee). When they reply with their own clear yes in their next message, call book_reservation again: it books exactly what was proposed, so you don't need to repeat the details. Don't pretend a yes you didn't get, and don't call it again in the same turn. If it refuses, fix what it says and don't claim success:",
         # S24c: set_plan_area is no longer an agent tool: naming an area is one step (the scout saves it)
         '- scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan\'s date and party size, then returns the best 2–3 with an `option_id` and each one\'s availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn\'t be checked. It doesn\'t hold or book. With `area`, it also saves that area on the plan when the plan has none or the person named it in this message: naming an area is one step, never a separate save.',
-        '- set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.',
         '- "Closer to me (area is now South Loop)" also comes from a button: the plan\'s area is ALREADY saved. Find places again there (scout_venues with area= that area). A plain "Closer to me" means no home area is saved: ask which neighborhood, then scout there with area= (that saves it too).',
         # S24c: the model gets the topics nobody is asked about, never who declined (it read out "Anu has a specific budget")
         "- do_not_ask_about: someone in this plan prefers not to share these (budget, dietary needs…). Don't ask anyone in this plan about them, use the fallback silently, and never mention that anyone declined.",

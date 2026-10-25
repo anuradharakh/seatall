@@ -994,7 +994,8 @@ def remember_preference(
         "I'm vegetarian"): saved to their profile now. "one_off" — only for this outing
         ("not sushi tonight"): this plan only. "unclear" — vague or aspirational ("I'm
         trying to eat less meat"): it becomes a suggestion the person can accept.
-      - field: dietary | cuisines_like | cuisines_dislike | vibes | budget_tier.
+      - field: dietary | cuisines_like | cuisines_dislike | vibes | budget_tier (budget_tier only for a lasting
+        statement about the speaker; a price for this outing is the plan's budget: set_plan_budget).
         dietary = medical/ethical needs only: vegetarian, vegan, gluten_free, halal, kosher,
         dairy_free, pescatarian. Everything else about food goes in cuisines_like /
         cuisines_dislike — cuisines, dishes and food styles alike ("sushi", "spicy food",
@@ -1007,6 +1008,13 @@ def remember_preference(
     The speaker is known from the chat — never pass a user id.
     """
     user_id, chat_id = current_ids(config)
+    if field == "budget_tier" and (kind != "permanent" or about):
+        # a price for this outing is the plan's budget, for everyone (one tool for it, batch 4c), never one person's
+        try:
+            tier = prefs_memory._clean("budget_tier", values)
+        except prefs_memory.PreferenceError as exc:
+            return {"saved": False, "message": str(exc)}
+        return {**set_plan_budget.func(tier=tier, config=config), "saved_as": "the plan's budget"}
     return prefs_memory.record(chat_id, user_id, kind, field, values, about, quote,
                                current_plan_ref(config), lambda pid: bind_plan(config, pid))
 
@@ -1185,33 +1193,59 @@ def suggest_change(kind: str, date: Optional[str] = None, time_of_day: Optional[
 
 
 @tool
-def set_plan_budget(tier: int, config: RunnableConfig = None) -> dict:
+def set_plan_budget(tier: Optional[int] = None, change: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Set how much this outing should cost, for the whole plan: 1 = $ (cheap), 2 = $$, 3 = $$$, 4 = $$$$.
     Call it whenever someone asks about price for this outing: "somewhere cheaper", "nothing fancy", "under $20",
-    "let's splurge". For "cheaper" / "pricier", go one step below / above the budget you have been using (the
-    plan block's Budget line, else resolve_participants' budget.tier), never below 1 or above 4. Anyone in the plan
-    can set it. It is saved on the plan (not anyone's profile), so it stays when people join or leave, and it wins
-    over everyone's profile budgets. Then rank again with this budget_tier.
+    "let's splurge". Pass `change` "cheaper" or "pricier" for a step from the current budget (the server works it
+    out: the plan's budget, else the group's), or `tier` for a level they named. Anyone in the plan can set it. It is
+    saved on the plan (not anyone's profile), so it stays when people join or leave, and it wins over everyone's
+    profile budgets. Then rank again with this budget_tier.
     """
+    # One budget tool (batch 4c): the step was the model's arithmetic over two sources (the plan block's line or
+    # resolve_participants' tier), and update_plan_details / remember_preference could set it too.
     user_id, chat_id = current_ids(config)
     plan_id = plan_store.open_plan_id(chat_id, user_id, current_plan_ref(config), lambda pid: bind_plan(config, pid))
     if not plan_id:
         return {"done": False, "message": "I couldn't save that for this plan."}
+    step = {"cheaper": -1, "pricier": 1}.get((change or "").strip().lower())
+    if step is not None:
+        now = _current_budget(chat_id, user_id, plan_id)
+        tier = max(1, min(4, now + step))
+        if tier == now:
+            return {"done": False, "budget_tier": now,
+                    "message": f"The budget is already {'$' * now}, as {'low' if step < 0 else 'high'} as it goes."}
+    if tier is None:
+        return {"done": False, "message": "Pass a tier (1–4) or change \"cheaper\" / \"pricier\"."}
     return _guarded(lambda: plan_edits.set_budget(plan_id, user_id, tier))
 
 
+def _current_budget(chat_id: str, user_id: str, plan_id: str) -> int:
+    """The budget a "cheaper" steps from: the plan's own, else the group's combined one ($$ when nobody said)."""
+    from app.db.models import Plan, PlanParticipant
+    from app.persistence.messages import _uuid
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        if plan is not None and plan.budget_tier:
+            return plan.budget_tier
+        ids = [str(u) for u in s.scalars(select(PlanParticipant.user_id).where(
+            PlanParticipant.plan_id == _uuid(plan_id), PlanParticipant.user_id.is_not(None),
+            PlanParticipant.response_status != "declined"))] or [user_id]
+    profile = resolution.build_plan_profile(user_id, ids)
+    return (profile.get("budget") or {}).get("tier") or 2
+
+
 @tool
-def update_plan_details(title: Optional[str] = None, party_size: Optional[int] = None, budget_tier: Optional[int] = None,
+def update_plan_details(title: Optional[str] = None, party_size: Optional[int] = None,
                         occasion: Optional[str] = None, config: RunnableConfig = None) -> dict:
-    """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY; anyone may set an occasion
-    the plan doesn't have yet). It changes them at once: nobody else's agreement depends on these. For the area,
-    search with area= (it saves it); for the time use set_plan_time.
+    """Change the plan's title, party size or occasion (ORGANIZER ONLY; anyone may set an occasion the plan doesn't
+    have yet). It changes them at once: nobody else's agreement depends on these. For the area, search with area= (it
+    saves it); for the time use set_plan_time; for the budget, set_plan_budget.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
-    changes = {k: v for k, v in {"title": title, "party_size": party_size, "budget_tier": budget_tier, "occasion": occasion}.items() if v is not None}
+    changes = {k: v for k, v in {"title": title, "party_size": party_size, "occasion": occasion}.items() if v is not None}
     if set(changes) == {"occasion"} and plan_edits.occasion_if_empty(plan_id, occasion):
         # a plan with no occasion yet just gets it (nothing agreed is changed): no confirmation, carry on planning
         return {"done": True, "changed": ["occasion"], "message": f"Saved the occasion ({occasion}). Carry on with the plan."}

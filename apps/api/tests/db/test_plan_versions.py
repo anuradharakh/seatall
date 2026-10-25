@@ -98,7 +98,7 @@ def test_the_chat_tools_use_the_same_rules(client, plan):
     # no yes round trip for details (nothing anyone else agreed to changes); only the organizer may change them
     assert update_plan_details.func(title="Birthday", config=CFG(BESTE))["done"] is False                        # not the organizer
     assert update_plan_details.func(title="Birthday", config=CFG(ANU))["changed"] == ["title"]
-    assert update_plan_details.func(budget_tier=9, config=CFG(ANU))["done"] is False
+    assert "budget_tier" not in __import__("inspect").signature(update_plan_details.func).parameters   # set_plan_budget only
     assert set_area(plan, "  ", BESTE)["done"] is False
     assert set_area(plan, "downtown", DIEGO)["done"] is False                              # not in the plan
     v = version(client, plan)
