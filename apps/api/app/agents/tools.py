@@ -367,7 +367,7 @@ def _rerank_saved_options(config, chat_id: str, user_id: str, profile: dict) -> 
 
 # ── 2. Check calendars ───────────────────────────────────────────────────────
 @tool
-def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
+def check_availability(member_ids: list, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Find when the group can meet, using the best source for each person: their calendar,
     then free times they entered for this plan, then the preferred times on their profile.
 
@@ -378,12 +378,18 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
     or nothing overlaps), offer those 2-3 times and let the group pick; people in
     `no_availability_info` can say when they're free (offer_availability). Only counts and names
     of sources are returned, never anyone's calendar details. Pass the member_ids from
-    resolve_participants (or just the current user for a solo plan).
+    resolve_participants (or just the current user for a solo plan). It covers the next 7 days and the plan's own
+    day; with `date` (the day as the person said it, or YYYY-MM-DD), only that day, up to 90 days ahead.
     """
+    from datetime import date as _date_cls
+    day, asked = _day(config, date)
+    if asked:
+        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     ids = member_ids or [user_id]
-    result = availability_store.for_plan(chat_id, ids, venue_tz, plan_id=current_plan_ref(config))
+    result = availability_store.for_plan(chat_id, ids, venue_tz, plan_id=current_plan_ref(config),
+                                         day=_date_cls.fromisoformat(day) if day else None)
     src = result["sources"]
     return {
         # named by what they rest on: "free" only where a calendar or entered times show it (common_free_windows was
@@ -1280,7 +1286,8 @@ def decide_suggestion(accept: bool, suggestion_id: Optional[str] = None, config:
                                  "asked to confirm again.")
         if blocked is not None:
             return {"done": False, **blocked}
-        return _guarded(lambda: plan_suggestions.resolve(plan_id, pick["id"], user_id, True, start_at=start))
+        return _moved(plan_id, lambda: _guarded(lambda: plan_suggestions.resolve(plan_id, pick["id"], user_id, True,
+                                                                                 start_at=start)))
     return _guarded(lambda: plan_suggestions.resolve(plan_id, pick["id"], user_id, accept))
 
 
@@ -1307,8 +1314,28 @@ def _accept_time_suggestion(config, plan_id: str, user_id: str, stored: dict) ->
     """The organizer's yes to accepting someone's suggested time, whichever tool the model called next."""
     if _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is not None:
         return {"done": False, "message": "That suggestion is no longer waiting for a yes."}
-    return _guarded(lambda: plan_suggestions.resolve(plan_id, stored["suggestion"], user_id, True,
-                                                     start_at=stored.get("start")))
+    return _moved(plan_id, lambda: _guarded(lambda: plan_suggestions.resolve(
+        plan_id, stored["suggestion"], user_id, True, start_at=stored.get("start"))))
+
+
+def _start(plan_id: str):
+    from app.db.models import Plan
+    from app.persistence.messages import _uuid
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        return plan.start_at if plan is not None else None
+
+
+def _moved(plan_id: str, change) -> dict:
+    """Run a change to the plan's time; when the time did move, say which of the plan's places still have a table
+    then (`tables_at_new_time`), so nobody finds out at Book."""
+    before = _start(plan_id)
+    out = change()
+    if isinstance(out, dict) and _start(plan_id) != before:
+        rechecked = booking_flow.recheck_options(plan_id)
+        if rechecked:
+            out = {**out, "tables_at_new_time": rechecked}
+    return out
 
 
 def _plan_tz(plan_id: str) -> str:
@@ -1351,6 +1378,8 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
     a time, use reschedule_plan (the organizer's yes); if someone else gave the time, it's a suggestion
     (suggest_change), the organizer decides. If the chat has no plan yet, this starts one (in a group chat, with
     the group), so the time is never lost.
+    When the plan already has places, `tables_at_new_time` says whether each restaurant or bar still has a table at
+    the new time (no_table_at_time with `alternatives`, no_tables_that_day): the group needs to know before voting.
     """
     date, asked = _day(config, date, time_of_day)
     if asked:
@@ -1375,7 +1404,7 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
         when = _when(date, time_of_day, venue_tz, plan_id)
     except PlanActionError as exc:
         return {"done": False, "message": exc.message}
-    return _guarded(lambda: plan_edits.set_first_time(plan_id, user_id, when))
+    return _moved(plan_id, lambda: _guarded(lambda: plan_edits.set_first_time(plan_id, user_id, when)))
 
 
 @tool
@@ -1388,6 +1417,8 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, config: Runnab
     Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
     their next message, calling it again carries out exactly what was proposed. A booked plan can't be moved: the
     booking has to be cancelled first.
+    When the plan already has places, `tables_at_new_time` says whether each restaurant or bar still has a table at
+    the new time (no_table_at_time with `alternatives`, no_tables_that_day): the group needs to know before voting.
     """
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
@@ -1403,7 +1434,7 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, config: Runnab
     if stored:
         moment = datetime.fromisoformat(stored["start"])
         if _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is None:
-            return _guarded(lambda: plan_edits.reschedule(plan_id, user_id, moment.isoformat()))
+            return _moved(plan_id, lambda: _guarded(lambda: plan_edits.reschedule(plan_id, user_id, moment.isoformat())))
     date, asked = _day(config, date, time_of_day)
     if asked:
         return asked
@@ -1416,7 +1447,7 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, config: Runnab
                              f"Move the plan to {plan_edits.when_text(moment, venue_tz)}. Everyone else will be asked to confirm again.")
     if blocked:
         return {"done": False, **blocked}
-    return _guarded(lambda: plan_edits.reschedule(plan_id, user_id, when))
+    return _moved(plan_id, lambda: _guarded(lambda: plan_edits.reschedule(plan_id, user_id, when)))
 
 
 @tool

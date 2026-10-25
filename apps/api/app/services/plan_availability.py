@@ -22,6 +22,7 @@ DAY_START, DAY_END = 9, 22
 MIN_WINDOW = timedelta(minutes=60)
 MAX_WINDOWS, MAX_PROPOSALS = 8, 3
 DAYS_AHEAD = 7
+MAX_DAYS_AHEAD = 90           # how far a day asked about (or the plan's own day) may be checked
 PART_OF_DAY = {"morning": (9, 12), "afternoon": (12, 17), "evening": (17, 22)}
 PROPOSAL_START, PROPOSAL_LENGTH = time(19, 0), timedelta(hours=2)
 WEEKEND = (4, 5, 6)           # Fri, Sat, Sun evenings are the natural first proposals
@@ -36,6 +37,26 @@ def _bounds(now: datetime, tz: ZoneInfo, days: int) -> list[tuple[datetime, date
         end = datetime.combine(day, time(DAY_END), tzinfo=tz)
         if end > start:
             out.append((start, end))
+    return out
+
+
+def _day_bounds(day: date, now: datetime, tz: ZoneInfo) -> list[tuple[datetime, datetime]]:
+    """One day's 9:00-22:00, or nothing when it is past or too far ahead."""
+    today = now.astimezone(tz).date()
+    if not today <= day <= today + timedelta(days=MAX_DAYS_AHEAD):
+        return []
+    return _bounds(now, tz, (day - today).days + 1)[-1:] if day != today else _bounds(now, tz, 1)
+
+
+def bounds_for(now: datetime, tz: ZoneInfo, days: int = DAYS_AHEAD, day: date | None = None,
+               at: datetime | None = None) -> list[tuple[datetime, datetime]]:
+    """The days checked: the day asked about alone; else the next `days`, plus the plan's own day when it is further
+    ahead (only the next 7 days were checked, so a plan three weeks out could never be checked)."""
+    if day is not None:
+        return _day_bounds(day, now, tz)
+    out = _bounds(now, tz, days)
+    if at is not None and (not out or at.astimezone(tz).date() > out[-1][0].date()):
+        out += _day_bounds(at.astimezone(tz).date(), now, tz)
     return out
 
 
@@ -100,12 +121,12 @@ def _window(start, end, tz) -> dict:
 
 
 def compute(people: list[dict], tz_name: str, now: datetime | None = None, days: int = DAYS_AHEAD,
-            at: datetime | None = None) -> dict:
+            at: datetime | None = None, day: date | None = None) -> dict:
     """people: [{name, busy: [(s,e)]|None (calendar), slots: [(s,e)]|None, preferred: [str]|None}]. `at`: the plan's
-    start, when it has one (who to check with is about that time)."""
+    start, when it has one (who to check with is about that time). `day`: only that day (the day asked about)."""
     tz = ZoneInfo(tz_name)
     now = now or datetime.now(timezone.utc)
-    bounds = _bounds(now, tz, days)
+    bounds = bounds_for(now, tz, days, day, at)
     sources = {"calendar": [], "slots": [], "preferred_times": [], "none": []}
     free_per_person, usual_by_name = [], {}
     for p in people:

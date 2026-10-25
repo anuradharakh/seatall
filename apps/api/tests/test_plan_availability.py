@@ -108,3 +108,21 @@ def test_entered_times_are_named_as_such_and_usual_times_never_as_free():
     assert pa.compute([entered], TZ, NOW)["based_on"] == "entered times"
     usual_only = pa.compute([pre], TZ, NOW)
     assert "free" not in usual_only["note"].split(":")[0] and "says nothing about whether anyone is free" in usual_only["note"]
+
+
+def test_a_day_asked_about_is_checked_alone_even_weeks_ahead():
+    """Only the next 7 days were checked, so "can everyone do the 20th?" three weeks out had no answer (batch 4)."""
+    from datetime import date, timedelta
+    day = NOW.astimezone(Z).date() + timedelta(days=21)
+    bounds = pa.bounds_for(NOW, Z, day=day)
+    assert [b[0].date() for b in bounds] == [day] and bounds[0][0].hour == pa.DAY_START
+    assert pa.bounds_for(NOW, Z, day=date(2020, 1, 1)) == []                                   # past: nothing
+    assert pa.bounds_for(NOW, Z, day=day + timedelta(days=pa.MAX_DAYS_AHEAD)) == []           # too far
+
+
+def test_the_plans_own_day_is_checked_when_it_is_beyond_the_week():
+    from datetime import timedelta
+    at = NOW + timedelta(days=20)
+    days = [b[0].date() for b in pa.bounds_for(NOW, Z, at=at)]
+    assert len(days) == pa.DAYS_AHEAD + 1 and days[-1] == at.astimezone(Z).date()
+    assert len(pa.bounds_for(NOW, Z, at=NOW + timedelta(days=2))) == pa.DAYS_AHEAD           # within the week: as before

@@ -85,7 +85,7 @@ def test_two_simultaneous_edits_cannot_both_win(client, plan):
 def test_what_may_be_edited_and_by_whom(client, plan):
     v = version(client, plan)
     assert patch(client, plan, BESTE, {"title": "Mine now"}).status_code == 403                    # organizer only
-    for bad in ({"colour": "red"}, {"party_size": 0}, {"party_size": 21}, {"party_size": "4"}, {"budget_tier": 0}, {"budget_tier": 5},
+    for bad in ({"colour": "red"}, {"party_size": 0}, {"party_size": "4"}, {"budget_tier": 0}, {"budget_tier": 5},
                 {"intent": "party"}, {"category": "surprise"}, {"vibes": ["a"] * 6}, {"title": "x" * 101}, {}):
         assert patch(client, plan, ANU, bad).status_code == 422, bad
     assert patch(client, plan, ANU, {"party_size": 4, "budget_tier": 2, "vibes": ["Quiet", " lively "], "intent": "dining"}).status_code == 200

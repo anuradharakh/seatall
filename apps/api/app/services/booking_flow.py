@@ -149,6 +149,38 @@ def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: s
             "message": f"{venue['name']} has no table at {want}; open times: {', '.join(times)}."}
 
 
+RECHECK = 5          # the plan's top options checked again when its time moves
+
+
+def recheck_options(plan_id: str) -> list[dict] | None:
+    """After the plan's time moved: does each of its top options (restaurants and bars) still have a table? None when
+    there is nothing to check (no time, no options, already booked). Found reviewing batch 3: a place the group agreed
+    on was only re-checked when the organizer booked, so "no tables on Sunday" came as a refused booking."""
+    from app.services.venue_scout import takes_tables
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        if plan is None or plan.start_at is None or s.scalar(select(Booking.id).where(
+                Booking.plan_id == plan.id, Booking.status.in_(("held", "confirmed")))) is not None:
+            return None
+        local = plan.start_at.astimezone(ZoneInfo(plan.timezone or "America/Chicago"))
+        options = [(str(o.id), o.name) for o in s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id)
+                                                          .order_by(PlanOption.rank).limit(RECHECK))
+                   if takes_tables(o.snapshot or {})]
+        thread = plan.thread_id
+        from app.db.models import PlanParticipant
+        party = plan.party_size or s.scalar(select(func.count()).select_from(PlanParticipant).where(
+            PlanParticipant.plan_id == plan.id, PlanParticipant.response_status != "declined"))
+    if not options or not party:
+        return None
+    out = []
+    for option_id, name in options:
+        r = check_table(thread, option_id, local.date().isoformat(), local.strftime("%H:%M"), party, plan_id)
+        out.append({"name": name, "option_id": option_id, "status": r.get("status"),
+                    **({"time": r["time"]} if r.get("time") else {}),
+                    **({"alternatives": r["alternatives"]} if r.get("alternatives") else {})})
+    return out
+
+
 def _booking_summary(venue_name: str, local_time: str, date: str, party_size: int, code: str,
                      policy: dict | None, tz_label: str) -> dict:
     return {

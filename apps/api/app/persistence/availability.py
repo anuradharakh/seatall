@@ -6,6 +6,7 @@ everyone else gets the combined result (see services/plan_availability.py).
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, select
 
@@ -70,15 +71,18 @@ def calendar_busy(user_id: str, time_min: str, time_max: str):
 
 
 def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime | None = None, busy_for=None,
-             plan_id: str | None = None) -> dict:
-    """The group-level answer for this chat's plan (or just `member_ids` when there is no plan yet)."""
+             plan_id: str | None = None, day=None) -> dict:
+    """The group-level answer for this chat's plan (or just `member_ids` when there is no plan yet). `day`: only that
+    day (a date asked about); otherwise the next 7 days plus the plan's own day."""
     busy_for = busy_for or calendar_busy
     now = now or datetime.now(timezone.utc)
-    time_min, time_max = now.isoformat(), (now + timedelta(days=plan_availability.DAYS_AHEAD)).isoformat()
     people = []
     with session_scope() as s:
         plan = current_plan(s, thread_id, plan_id) if thread_id else None
         at = plan.start_at if plan is not None else None
+        bounds = plan_availability.bounds_for(now, ZoneInfo(tz_name), day=day, at=at)
+        time_min = now.isoformat()
+        time_max = (bounds[-1][1] if bounds else now + timedelta(days=plan_availability.DAYS_AHEAD)).isoformat()
         if plan is not None:
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.response_status != "declined")))
         else:
@@ -100,4 +104,4 @@ def for_plan(thread_id: str, member_ids: list[str], tz_name: str, now: datetime 
                 guest = s.get(Guest, part.guest_id)
                 slots = [(r.start_at, r.end_at) for r in s.scalars(select(AvailabilitySlot).where(AvailabilitySlot.participant_id == part.id))]
                 people.append({"name": guest.display_name if guest else "A guest", "busy": None, "slots": slots, "preferred": None})
-    return plan_availability.compute(people, tz_name, now, at=at)
+    return plan_availability.compute(people, tz_name, now, at=at, day=day)

@@ -186,8 +186,9 @@ def _clean_details(changes: dict) -> dict:
                 raise PlanActionError("invalid", f"{key} is longer than {TEXT_FIELDS[key]} characters")
             out[key] = text
         elif key == "party_size":
-            if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 20:
-                raise PlanActionError("invalid", "party_size must be a whole number from 1 to 20")
+            # no upper cap: the booking service checks each venue's own limit (was 20, which refused a party of 25)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                raise PlanActionError("invalid", "party_size must be a whole number from 1")
             out[key] = value
         elif key == "budget_tier":
             if value is not None and (not isinstance(value, int) or not 1 <= value <= 4):

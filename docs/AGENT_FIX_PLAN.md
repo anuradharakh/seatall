@@ -138,6 +138,8 @@ What could break: replies that leaned on the old wording. Safeguard: the full co
 
 ## Batch 6: the prompt (pattern 6)
 
+- Found in batch 4a: for a potluck, dishes are matched to the group's needs, never to a person ("Anu: a gluten-free
+  side" reads as her need even when it was a guess from the combined list).
 - The structure the audit proposed: `identity.md` (what SeatAll is), `rules.md` (about 8 hard rules), `tools.md` (one
   line per tool, grouped by job, how they fit together), then the code sections (Today, This plan with its next step,
   The outing), then `strategy/` (the planning order deferring to the next step, places, booking, one file per outing

@@ -233,3 +233,32 @@ def test_a_yes_books_exactly_what_was_proposed_whatever_the_model_passes_then(op
     with session_scope() as s:
         booking = s.query(Booking).filter_by(status="confirmed").one()
         assert str(booking.option_id) == opt and booking.party_size == 2
+
+
+def test_moving_the_time_rechecks_the_places_on_the_plan(seeded, provider, monkeypatch):
+    """Found reviewing batch 3: an agreed place was only re-checked at Book. Now the time change itself says which
+    places have no table then (and nothing when the time did not move)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.agents import tools
+    from app.services import booking_flow
+    chat = "booking-recheck"
+    rank_venues.func(venues=[FANCY, CHEAP], config=cfg(chat=chat))
+    tz = ZoneInfo("America/Chicago")
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        plan_id = str(plan.id)
+        plan.party_size, plan.start_at = 4, datetime.fromisoformat(f"{DAY}T18:30").replace(tzinfo=tz)
+    before = booking_flow.recheck_options(plan_id)
+    assert {r["name"]: (r["status"], r.get("time")) for r in before} == {
+        "Cheap Eats": ("available", "18:30"), "Fancy Place": ("available", "18:30")}
+
+    def move():
+        with session_scope() as s:
+            s.get(Plan, plan.id).start_at = datetime.fromisoformat(f"{DAY}T19:00").replace(tzinfo=tz)
+        return {"done": True}
+    monkeypatch.setattr(booking_flow, "_open_slots", lambda place, date, party: ({"name": place["name"]}, []))
+    out = tools._moved(plan_id, move)
+    assert {r["name"]: r["status"] for r in out["tables_at_new_time"]} == {"Cheap Eats": "no_tables_that_day",
+                                                                          "Fancy Place": "no_tables_that_day"}
+    assert "tables_at_new_time" not in tools._moved(plan_id, lambda: {"done": False})          # nothing moved
