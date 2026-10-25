@@ -17,7 +17,7 @@ import requests
 from sqlalchemy import select
 
 from app.agents.tools import book_reservation, check_table_availability, rank_venues
-from app.db.models import Booking, Plan
+from app.db.models import PlanOption, Booking, Plan
 from app.db.session import session_scope
 from app.services import clock
 from scripts.seed import sid
@@ -64,7 +64,7 @@ def test_check_table_statuses(options):
 
 def test_booking_guardrails(options):
     opt = options["Cheap Eats"]
-    first = book_reservation.func(option_id=opt, date=DAY, time_of_day="6:30pm", party_size=4, phone="312-555-0101", confirmed=True, config=cfg())
+    first = book_reservation.func(option_id=opt, date=DAY, time_of_day="6:30pm", party_size=4, phone="312-555-0101", config=cfg())
     assert first["reason"] == "needs_confirmation" and first["booked"] is False        # even with confirmed=True the first call never books
     assert book(opt, user=BESTE)["reason"] == "not_organizer"            # not this plan's organizer
     assert book("00000000-0000-0000-0000-000000000000")["reason"] == "unknown_option"
@@ -117,15 +117,15 @@ from app.services import booking_provider            # noqa: E402
 
 
 def test_cancel_previews_the_policy_and_fee_before_anything_changes(options, monkeypatch):
-    assert cancel_booking.func(confirmed=False, config=cfg(BESTE))["reason"] == "not_organizer"
+    assert cancel_booking.func(config=cfg(BESTE))["reason"] == "not_organizer"
 
-    early = cancel_booking.func(confirmed=False, config=cfg())
+    early = cancel_booking.func(config=cfg())
     assert early["needs_confirmation"] and early["fee_cents"] == 0 and early["cancellation_policy"]["fee_cents"] == 2000
 
     real = booking_provider.get_reservation
     monkeypatch.setattr(booking_provider, "get_reservation",
                         lambda rid: {**real(rid), "free_cancellation_until": "2020-01-01T00:00:00Z"})
-    assert cancel_booking.func(confirmed=False, config=cfg())["fee_cents"] == 2000     # inside the late window
+    assert cancel_booking.func(config=cfg())["fee_cents"] == 2000     # inside the late window
     with session_scope() as s:
         assert s.query(Booking).filter_by(status="confirmed").count() == 2             # preview changed nothing
 
@@ -136,12 +136,14 @@ def test_confirmed_cancel_updates_booking_plan_and_posts_a_system_message(option
     out = confirm_flow(cancel_booking, cfg())
     assert out["cancelled"] is True and out["venue_name"] == "Fancy Place"
     with session_scope() as s:
-        plan = s.scalar(select(Plan).where(Plan.thread_id == CHAT, Plan.status == "cancelled"))
+        # cancelling the booking keeps the plan: back to planning with its options and votes (the plan used to end too)
+        plan = s.scalar(select(Plan).where(Plan.thread_id == CHAT, Plan.status == "planning"))
         b = s.scalar(select(Booking).where(Booking.plan_id == plan.id))
-        assert (b.status, b.cancelled_reason, plan.status) == ("cancelled", "by_user", "cancelled") and plan.cancelled_at
+        assert (b.status, b.cancelled_reason) == ("cancelled", "by_user") and plan.cancelled_at is None
+        assert plan.selected_option_id is None and s.query(PlanOption).filter_by(plan_id=plan.id).count() > 0
         texts = [m.text for m in s.scalars(select(Message).where(Message.plan_id == plan.id, Message.sender_type == "system").order_by(Message.id))]
         assert "booked Fancy Place" in texts[0] and "cancelled" in texts[1]             # booked, then cancelled, in the thread
-    assert cancel_booking.func(confirmed=True, config=cfg())["reason"] == "no_plan"    # nothing left to cancel
+    assert cancel_booking.func(config=cfg())["reason"] == "no_booking"  # nothing left to cancel
 
     # the chat can plan and book again
     again = rank_venues.func(venues=[CHEAP], config=cfg())["ranked_venues"][0]["option_id"]
@@ -187,3 +189,39 @@ def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(opt
     with session_scope() as s:
         assert [str(n.user_id) for n in s.scalars(select(Notification).where(
             Notification.type == "booking_cancelled", Notification.plan_id == s.scalar(select(Plan.id).where(Plan.thread_id == chat))))] == [BESTE]
+
+
+def test_a_place_that_isnt_a_restaurant_has_no_table_to_check_or_book(options):
+    # audit H2: a bowling alley that became an option (search_places + rank_venues) got the demo's dinner seatings
+    # reported as tables, and could be booked; the scout's rule now guards every table path
+    from app.agents.tools import book_reservation, check_table_availability
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == CHAT))
+        lanes = PlanOption(plan_id=plan.id, source="google_places", external_id="lanes-1", name="Lucky Lanes", rank=9,
+                           match_score=80, snapshot={"type": "bowling_alley"})
+        s.add(lanes); s.flush(); lanes_id = str(lanes.id)
+    checked = check_table_availability.func(option_id=lanes_id, date=DAY, time_of_day="18:30", party_size=2, config=cfg())
+    assert checked["status"] == "not_a_restaurant" and "no table to check or book" in checked["message"]
+    booked = book_reservation.func(option_id=lanes_id, date=DAY, time_of_day="18:30", party_size=2, phone="+13125550101",
+                                   config=cfg())
+    assert booked["booked"] is False and booked["reason"] == "not_a_restaurant"
+
+
+def test_a_yes_books_exactly_what_was_proposed_whatever_the_model_passes_then(options):
+    # audit H9: at the organizer's yes the model had to repeat every detail from a trimmed history, and booking
+    # failed with "an issue with the option ID". The stored proposal is what gets booked.
+    import time
+    opt = options["Cheap Eats"]
+    with session_scope() as s:
+        for b in s.query(Booking).filter(Booking.status.in_(("held", "confirmed"))):
+            b.status = "cancelled"                                         # a clean slate for this plan
+        s.scalar(select(Plan).where(Plan.thread_id == CHAT)).status = "planning"
+    proposal = book_reservation.func(option_id=opt, date=DAY, time_of_day="6:30pm", party_size=2, phone="312-555-0101",
+                                     config=cfg())
+    assert proposal["reason"] == "needs_confirmation"
+    time.sleep(0.02)
+    done = book_reservation.func(option_id="00000000-0000-0000-0000-000000000000", config=later(cfg(), "yes"))
+    assert done["booked"] is True                                          # the wrong id and the missing day didn't matter
+    with session_scope() as s:
+        booking = s.query(Booking).filter_by(status="confirmed").one()
+        assert str(booking.option_id) == opt and booking.party_size == 2

@@ -67,7 +67,13 @@ def _plan_and_option(session, thread_id: str, option_id: str, plan_id: str | Non
     oid = _uuid(option_id)
     option = session.get(PlanOption, oid) if oid else None
     if option is None or option.plan_id != plan.id:
-        return plan, None, _fail("unknown_option", "That option is not part of this plan — use an option_id from rank_venues.")
+        return plan, None, _fail("unknown_option", "That option is not part of this plan: use an option_id from the plan block.")
+    # Tables exist only at places to eat or drink (venue_scout.takes_tables, the scout's own rule): the demo booking
+    # service accepts any place, so a bowling alley that became an option got dinner seatings and could be booked.
+    from app.services.venue_scout import takes_tables
+    if not takes_tables(option.snapshot or {}):
+        return plan, None, _fail("not_a_restaurant", f"{option.name} isn't a restaurant or bar, so there is no table to "
+                                                     "check or book; they book on the venue's own site.")
     return plan, option, None
 
 
@@ -102,7 +108,8 @@ def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: s
     with session_scope() as s:
         plan, option, err = _plan_and_option(s, thread_id, option_id, plan_id)
         if err:
-            return {"status": "error", "message": err["message"]}
+            return {"status": "not_a_restaurant" if err["reason"] == "not_a_restaurant" else "error",
+                    "message": err["message"]}
         place = {**option.snapshot, "place_id": option.external_id, "name": option.name}
         party_size = party_size or plan.party_size
     try:
@@ -218,7 +225,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             # The warnings are part of what is confirmed: if they change before the yes, the gate starts over
             # with the new summary instead of booking on a stale one.
             blocked = gate(plan_pk, summary, {"option": str(opt_id), "date": date, "time": local, "party_size": party_size,
-                                              "warnings": [w["key"] for w in warnings]})
+                                              "phone": phone_e164, "warnings": [w["key"] for w in warnings]})
             decisions.log_decision("booking_guard", plan_id=str(plan_pk), conversation_id=thread_id, user_id=user_id,
                                    input_summary=summary, output={"warnings": [w["key"] for w in warnings]},
                                    route="needs_confirmation" if blocked is not None else "book")
@@ -289,8 +296,9 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
     """Cancel the plan's active booking (organizer only).
 
     Without `confirmed` it only previews: the cancellation policy and the fee that
-    would apply right now. With it, the booking is cancelled at the provider and
-    the booking and the plan are marked cancelled, with a system message in the chat.
+    would apply right now. With it, the booking is cancelled at the provider and the plan goes back to planning with
+    its options and votes kept (as when the venue cancels: booking_sync), with a system message in the chat. Ending
+    the whole plan is cancel_plan's job; cancelling only the booking used to end it too, losing votes and RSVPs.
     """
     from app.db.models import Plan
     caller, pid = _uuid(user_id), _uuid(plan_id)
@@ -334,7 +342,7 @@ def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:
         booking.cancellation_fee_cents = fee_cents
         booking.cancelled_at = datetime.fromisoformat(res["cancelled_at"].replace("Z", "+00:00")) if res.get("cancelled_at") else datetime.now(timezone.utc)
         plan = s.get(Plan, booking.plan_id)
-        plan.status, plan.cancelled_at, plan.version = "cancelled", func.now(), plan.version + 1
+        plan.status, plan.selected_option_id, plan.version = "planning", None, plan.version + 1
         plan_chat.notify(s, plan, "booking_cancelled", f"The booking at {venue_name} was cancelled.", actor=caller)
     fee_text = f" A ${fee_cents / 100:.0f} late-cancellation fee applies." if fee_cents else ""
     text = f"The booking at {venue_name} was cancelled.{fee_text}"

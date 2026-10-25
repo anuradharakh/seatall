@@ -108,7 +108,9 @@ def build_agent(llm, checkpointer):
             bound[key] = llm.bind_tools(tools)
         return bound[key]
 
-    return create_react_agent(model, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
+    graph = create_react_agent(model, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
+    graph.seatall_llm = llm               # for one reply-only call when a run ends with no words (runner._write_reply)
+    return graph
 
 
 agent = build_agent(_build_llm(), get_checkpointer())  # Postgres memory: survives restarts, shared across instances

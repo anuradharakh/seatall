@@ -62,4 +62,4 @@ def test_no_area_is_made_up_from_the_organizers_home(seeded):
     # decided 2026-10-24: with no area chosen and no usual one for the group, ask; never search near the organizer's
     # own home (or "the Loop") without saying so
     out = tools.resolve_participants.func(person_names=["Minhae"], food_outing=True, config=cfg("area-1"))
-    assert out["location"]["area"] is None and "ask once which area works for everyone" in out["location"]["note"]
+    assert out["location"]["area"] is None and "search across Chicago" in out["location"]["note"]

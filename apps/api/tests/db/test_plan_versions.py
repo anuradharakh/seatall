@@ -95,11 +95,10 @@ def test_what_may_be_edited_and_by_whom(client, plan):
 
 
 def test_the_chat_tools_use_the_same_rules(client, plan):
-    ask = update_plan_details.func(title="Birthday", config=CFG(ANU))
-    assert ask["needs_confirmation"] is True and ask["changes"] == {"title": "Birthday"}
-    assert update_plan_details.func(title="Birthday", confirmed=True, config=CFG(BESTE))["done"] is False       # not the organizer
-    assert update_plan_details.func(title="Birthday", confirmed=True, config=CFG(ANU))["changed"] == ["title"]
-    assert update_plan_details.func(budget_tier=9, confirmed=True, config=CFG(ANU))["done"] is False
+    # no yes round trip for details (nothing anyone else agreed to changes); only the organizer may change them
+    assert update_plan_details.func(title="Birthday", config=CFG(BESTE))["done"] is False                        # not the organizer
+    assert update_plan_details.func(title="Birthday", config=CFG(ANU))["changed"] == ["title"]
+    assert update_plan_details.func(budget_tier=9, config=CFG(ANU))["done"] is False
     assert set_area(plan, "  ", BESTE)["done"] is False
     assert set_area(plan, "downtown", DIEGO)["done"] is False                              # not in the plan
     v = version(client, plan)

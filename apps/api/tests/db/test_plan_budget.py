@@ -23,6 +23,11 @@ VENUES = [{"place_id": "b-a", "name": "Alpha Bar", "address": "1 A St", "rating"
           {"place_id": "b-b", "name": "Beta Lounge", "address": "2 B St", "rating": 4.8, "price_level": "PRICE_LEVEL_EXPENSIVE"}]
 
 
+def _said(cfg, message):
+    """The same config with the person's own message in this run (naming someone is what adds them)."""
+    return {"configurable": {**cfg["configurable"], "run": {"user_message": message}}}
+
+
 def _cfg(user, chat):
     return {"configurable": {"user_id": user, "thread_id": chat}}
 
@@ -39,8 +44,8 @@ def test_cheaper_then_adding_a_friend_keeps_the_budget(seeded):
     assert out["done"] and out["budget_tier"] == 1
     assert _step_for_tool("set_plan_budget", out) == "Set the budget to $"
 
-    added = resolve_participants.func(people_text="add Anu", person_names=["Anu"], confirm_invite=True,
-                                      config=_cfg(SAM, chat))                 # "let's add Anu", then "yes"
+    added = resolve_participants.func(people_text="add Anu", person_names=["Anu"],
+                                      config=_said(_cfg(SAM, chat), "let's add Anu"))
     assert added["status"] == "resolved" and ANU in added["member_ids"]
     assert added["budget"]["tier"] == 1 and added["budget"]["source"] == "plan"        # not the default $$
     assert _plan(chat).budget_tier == 1
@@ -53,8 +58,8 @@ def test_the_plan_budget_wins_over_profiles_and_can_be_raised_again(seeded):
     chat = "chat_budget_2"
     resolve_participants.func(people_text="Beste", person_names=["Beste"], config=_cfg(SAM, chat))
     assert set_plan_budget.func(tier=3, config=_cfg(SAM, chat))["done"]               # "let's splurge"
-    again = resolve_participants.func(people_text="Beste and Anu", person_names=["Beste", "Anu"], confirm_invite=True,
-                                      config=_cfg(SAM, chat))
+    again = resolve_participants.func(people_text="Beste and Anu", person_names=["Beste", "Anu"],
+                                      config=_said(_cfg(SAM, chat), "Beste and Anu"))
     assert ANU in again["member_ids"]
     assert again["budget"] == {**again["budget"], "tier": 3, "source": "plan"}
     assert set_plan_budget.func(tier=3, config=_cfg(SAM, chat))["changed"] == []         # same value: nothing to say

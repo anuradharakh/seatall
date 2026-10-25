@@ -6,6 +6,7 @@
 # provided by the model.
 
 import logging
+from datetime import datetime
 import re
 from typing import Optional
 
@@ -93,7 +94,6 @@ def resolve_participants(
     food_outing: Optional[bool] = None,
     at_home: Optional[bool] = None,
     replace_people: bool = False,
-    confirm_invite: bool = False,
     options_after_invite: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
@@ -114,12 +114,11 @@ def resolve_participants(
         and no shared bill, so no budget comes back.
       - replace_people: True ONLY when the person says these are the only people ("just me and Beste").
         Otherwise names are ADDED to whoever is already in the plan; nobody is dropped by omission.
-      - confirm_invite: in a private chat, adding someone to an existing plan first returns
-        status "needs_confirmation" with a question. Ask it, and call again with confirm_invite=True
-        only after the person said yes in their own reply.
-      - options_after_invite: when that question also asks about the places already found, pass "keep"
-        (share the organizer's picks as they are) or "refresh" (re-rank them for everyone now in the plan),
-        as the person answered. Leave it out if they didn't say: the picks are kept.
+      - options_after_invite: when someone joins a plan that already has places, pass "keep" (share the
+        organizer's picks as they are) or "refresh" (re-rank them for everyone now in the plan) if the person said
+        which. Leave it out if they didn't say: the picks are kept.
+    In a private chat, people are added to an existing plan only when the person names them in their own message
+    (status "not_named" otherwise: nobody was added).
 
     May return status "needs_clarification" (which group? which Sam?) — ask exactly
     that and call again. Otherwise returns members, pending invitees, combined
@@ -189,26 +188,26 @@ def resolve_participants(
     member_ids_out = [i for i in ids if i in resolution.USERS]
     guest_ids = [i for i in ids if i in resolution.GUESTS]
 
-    # In a private chat, "add Anu" can mean "invite her to this plan" or "talk it over with her": ask first.
+    # In a private chat, adding someone to a plan that already exists invites them into the plan and its chat. The
+    # person naming them in their own message is the yes (it used to be a question plus a model-set confirm_invite
+    # flag); when they didn't name them, SeatAll would be guessing, so nobody is added until they do.
     newcomers = [i for i in member_ids_out if i not in already and i != user_id]
     shared = ((config or {}).get("configurable") or {}).get("shared") or resolution.group_for_chat(chat_id) is not None
-    if already and newcomers and not shared and not confirm_invite:
-        names = " and ".join(resolution._person(i)["name"] for i in newcomers)
-        picks = _saved_option_names(chat_id, current_plan_ref(config))
-        question = f"Should I invite {names} to this plan? You'll all get a shared chat for it, to talk it over."
-        if picks:
-            question += (f" And should I keep your picks so far ({', '.join(picks)}) to share with {names}, "
-                         "or look for places that suit you all?")
-        return {
-            "resolved": False,
-            "status": "needs_confirmation",
-            "invite": {"names": names, "member_ids": newcomers},
-            "question": question,
-            "note": "Ask the person exactly this. Nothing changed yet. Only after they say yes in their own reply, "
-                    "call resolve_participants again with the same names and confirm_invite=True"
-                    + (', and options_after_invite="keep" or "refresh" as they answered (keep if they did not say).'
-                       if picks else "."),
-        }
+    if already and newcomers and not shared:
+        # named by the person, in this message or the one just before ("I'm going with Anu" / "add her too"), or a
+        # member of a group they named ("add my Thursday group"): only someone nothing they said points to is held back
+        said = resolution._norm(f"{run_state(config).get('user_message') or ''} {_previous_words(config) or ''}")
+        group_named = bool(group) and any(resolution._norm(w) and resolution._norm(w) in said
+                                          for w in [group.get("name") or ""] + list(group.get("aliases") or []))
+        group_members = {m["user_id"] for m in group["members"]} if group else set()
+        unnamed = [i for i in newcomers
+                   if resolution._norm(resolution._person(i)["name"]).split(" ")[0] not in said.split()
+                   and not (group_named and i in group_members)]
+        if unnamed:
+            names = " and ".join(resolution._person(i)["name"] for i in unnamed)
+            return {"resolved": False, "status": "not_named",
+                    "not_added": names, "note": f"Nobody was added: {names} wasn't named in this message. Someone "
+                                                "joins this plan when the person names them."}
 
     # People described only in chat (no id) — fold in unless they're already known.
     known_names = {resolution._norm(resolution._person(i)["name"]) for i in ids}
@@ -289,10 +288,10 @@ def _without_who_declined(plan: dict) -> dict:
     location = plan.get("location") or {}
     if location.get("source") in ("organizer", "default"):
         # Never search silently near the organizer's own home, or "the Loop" by default (decided 2026-10-24): with no
-        # area chosen and no usual one for the group, ask once which area works for everyone.
+        # area chosen and no usual one for the group, search across Chicago and offer to narrow it down.
         out["location"] = {"area": None, "source": "not chosen",
-                           "note": "No area chosen and no usual one for this group: ask once which area works for "
-                                   "everyone before searching."}
+                           "note": "No area chosen and no usual one for this group: search across Chicago, and offer "
+                                   "to narrow it down by area."}
     return out
 
 
@@ -462,12 +461,27 @@ def search_places(
     The city is always Chicago for this pilot — you never need to ask or pass it.
     """
     query = _restaurant_query(name, cuisine, vibe, dietary, area, kind)
-    results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
+    results = _find_places(query)
+    if results is None:
+        return {"query": query, "status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN}
     _remember_searched(config, results)
     user_id, chat_id = current_ids(config)
     saved = _adopt_plan_facts(config, chat_id, user_id, area=None if name else area)
     return {"query": query, "city": "Chicago", "count": len(results), "venues": results,
             **({"saved_on_plan": saved} if saved else {})}
+
+
+SEARCH_DOWN = "The place search isn't answering right now: no places were found, and none are made up."
+
+
+def _find_places(query: str, max_results: int = 5) -> list | None:
+    """Google Places, for both search tools. None when it fails (an error or a timeout): a fact for the model, never
+    a crashed run (a Places outage used to end the turn with "Sorry, I couldn't finish that")."""
+    try:
+        return _places.search_restaurants(query=query, city="Chicago", max_results=max_results)
+    except Exception:
+        log.warning("place search failed for %r", query, exc_info=True)
+        return None
 
 
 _SAID_A_TIME = re.compile(r"\b(\d{1,2}(:\d{2})?\s*(am|pm)|\d{1,2}:\d{2}|at\s+\d{1,2}|noon|midnight|breakfast|brunch|lunch|"
@@ -611,7 +625,7 @@ def _complete_venues(config, chat_id: str, venues: list) -> list:
         known = (searched.get(v.get("place_id")) or searched.get(_venue_key(v.get("name")))
                  or saved.get(v.get("place_id")) or saved.get(_venue_key(v.get("name"))))
         if known is None and not v.get("place_id") and v.get("name"):
-            found = _places.search_restaurants(query=v["name"], city="Chicago", max_results=1)
+            found = _find_places(v["name"], max_results=1)
             if found and _venue_key(found[0].get("name")) == _venue_key(v["name"]):
                 known = found[0]
         out.append({**v, **{k: val for k, val in (known or {}).items() if val not in (None, "")}})
@@ -692,7 +706,9 @@ def scout_venues(
     user_id, chat_id = current_ids(config)
     query = _restaurant_query(None, cuisine, vibe, dietary, area)
     with decisions.timed() as t:
-        results = _places.search_restaurants(query=query, city="Chicago", max_results=5)
+        results = _find_places(query)
+        if results is None:
+            return {"status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN}
         _remember_searched(config, results)
         plan_date, plan_time, plan_party = _plan_when(chat_id, current_plan_ref(config))
         day = date or plan_date
@@ -862,8 +878,6 @@ def book_reservation(
     date: Optional[str] = None,
     time_of_day: Optional[str] = None,
     party_size: Optional[int] = None,
-    confirmed: bool = False,
-    accept_cancellation_policy: bool = False,
     phone: Optional[str] = None,
     config: RunnableConfig = None,
 ) -> dict:
@@ -877,22 +891,28 @@ def book_reservation(
 
     It never books on the first call. Once everything checks out it returns `needs_confirmation`
     with a summary of the exact booking (venue, day, time, party, and the cancellation fee if there
-    is one). Show that summary to the organizer and wait for their OWN clear "yes" in their next
-    message; do not ask again or call again in the same turn. Then call again with exactly the same
-    details. The server checks the person's actual words and that the details match, so the
-    `confirmed` and `accept_cancellation_policy` flags do not decide anything: a changed detail,
-    an unclear reply or an old proposal simply starts over with a new summary. The summary may end with
+    is one). On the organizer's OWN clear "yes" in their next message, calling it again books exactly
+    what was proposed (no need to repeat the details); an unclear reply, a change, or an old proposal starts
+    over with a new summary. The summary may end with
     "Heads up: ..." (people who haven't answered, or votes that went to another option): always pass it on
     word for word, because the organizer decides knowing that; if those facts change before the yes, a new
     summary comes back instead of a booking. When it refuses it
     says why (and `alternatives` for a full time): fix that and retry. Never say something is
     booked unless it returned booked=true.
     """
-    date, asked = _day(config, date, time_of_day)
-    if asked:
-        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
+    plan_ref = _plan_id_or_none(config, chat_id)
+    stored = _stored(config, plan_ref, user_id, "book") if plan_ref else None
+    if stored:
+        # their yes is to this exact booking: carry it out, whatever details the model passed this time (it had to
+        # rebuild them from a trimmed history, and an "issue with the option ID" was the result)
+        option_id, date, time_of_day = stored["option"], stored["date"], stored["time"]
+        party_size, phone = stored["party_size"], stored.get("phone") or phone
+    else:
+        date, asked = _day(config, date, time_of_day)
+        if asked:
+            return asked
     if not option_id or not date or not time_of_day:
         picked = _plan_pick_and_time(chat_id, current_plan_ref(config))
         if not option_id:                     # "book it": the group's pick, never a guess
@@ -905,7 +925,7 @@ def book_reservation(
         date = date or picked["date"]
         time_of_day = time_of_day or picked["time"]
     out = booking_flow.book(chat_id, user_id, option_id, date, time_of_day, party_size,
-                            confirmed, accept_cancellation_policy, phone, venue_tz, current_plan_ref(config),
+                            False, False, phone, venue_tz, current_plan_ref(config),
                             gate=lambda plan_pk, summary, params: _propose_or_go(config, plan_pk, user_id, "book", params, summary))
     if out.get("reason") == "missing_required_slots" and {"date", "time_of_day"} & set(out.get("missing") or []):
         out["next"] = ("The plan has no day and time yet. Call check_availability for the people in the plan and propose "
@@ -1150,11 +1170,10 @@ def set_plan_budget(tier: int, config: RunnableConfig = None) -> dict:
 
 @tool
 def update_plan_details(title: Optional[str] = None, party_size: Optional[int] = None, budget_tier: Optional[int] = None,
-                        occasion: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
-    """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY). The
-    web editor changes the same fields. Read the change back to the organizer and call again
-    with confirmed=true after their yes. For the area, search with area= (it saves it); for the time use
-    reschedule_plan.
+                        occasion: Optional[str] = None, config: RunnableConfig = None) -> dict:
+    """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY; anyone may set an occasion
+    the plan doesn't have yet). It changes them at once: nobody else's agreement depends on these. For the area,
+    search with area= (it saves it); for the time use reschedule_plan.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1164,8 +1183,11 @@ def update_plan_details(title: Optional[str] = None, party_size: Optional[int] =
     if set(changes) == {"occasion"} and plan_edits.occasion_if_empty(plan_id, occasion):
         # a plan with no occasion yet just gets it (nothing agreed is changed): no confirmation, carry on planning
         return {"done": True, "changed": ["occasion"], "message": f"Saved the occasion ({occasion}). Carry on with the plan."}
-    if not confirmed:
-        return {"done": False, "needs_confirmation": True, "changes": changes, "message": "Read this back to the organizer and ask them to confirm."}
+    # No "yes" round trip: nothing anyone else agreed to changes (decided 2026-10-24: a yes only where money or other
+    # people's agreement is at stake). The model-set `confirmed` flag it used to rely on is gone.
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return refused
     return _guarded(lambda: plan_edits.update_details(plan_id, user_id, changes))
 
 
@@ -1194,28 +1216,64 @@ def switch_plan(plan_id: str, config: RunnableConfig = None) -> dict:
 
 
 @tool
-def decide_suggestion(accept: bool, confirmed: bool = False, suggestion_id: Optional[str] = None,
-                      config: RunnableConfig = None) -> dict:
-    """Accept or dismiss a change someone suggested (ORGANIZER ONLY). Accepting a new time moves
-    the plan and asks everyone to confirm again. With no `suggestion_id` it acts on the one open
-    suggestion; if several are open it lists them and you ask which. Call with confirmed=false
-    first to read it back to the organizer, then with confirmed=true after their explicit yes.
+def decide_suggestion(accept: bool, suggestion_id: Optional[str] = None, config: RunnableConfig = None) -> dict:
+    """Accept or dismiss a change someone suggested (ORGANIZER ONLY). With no `suggestion_id` it acts on the one open
+    suggestion; with several open it returns them (`several_open`) so the organizer can say which. Accepting a new
+    time moves the plan and asks everyone to confirm again, so it first returns a summary (needs_confirmation) and
+    happens on the organizer's own yes in their next message; dismissing, or accepting a place, happens at once.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
     if not plan_id:
         return {"done": False, "message": "There is no plan in this chat yet."}
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return refused
     try:
         open_ones = [x for x in plan_suggestions.list_for(plan_id, user_id) if x["status"] == "open"]
     except PlanActionError as exc:
         return {"done": False, "message": exc.message}
     chosen = [x for x in open_ones if suggestion_id in (None, x["id"])]
-    if len(chosen) != 1:
-        return {"done": False, "message": "Which suggestion? Ask the organizer." if chosen else "There is no open suggestion.", "open": chosen or open_ones}
-    if not confirmed:
-        return {"done": False, "needs_confirmation": True, "suggestion": chosen[0],
-                "message": "Read this suggestion back to the organizer and ask whether to " + ("accept" if accept else "dismiss") + " it."}
-    return _guarded(lambda: plan_suggestions.resolve(plan_id, chosen[0]["id"], user_id, accept))
+    if not chosen:
+        return {"done": False, "status": "none_open", "message": "There is no open suggestion."}
+    if len(chosen) > 1:
+        return {"done": False, "status": "several_open", "open": chosen}
+    stored = _stored(config, plan_id, user_id, "reschedule")
+    if stored and stored.get("suggestion"):
+        return _accept_time_suggestion(config, plan_id, user_id, stored)
+    pick = chosen[0]
+    if accept and pick["kind"] == "time":
+        # moving the plan resets everyone's answer: the organizer's own yes, checked by the server (it used to be a
+        # model-set `confirmed` flag), through the same gate as reschedule_plan
+        params = {"start": pick["proposed_start_at"], "suggestion": pick["id"]}
+        when = plan_edits.when_text(datetime.fromisoformat(pick["proposed_start_at"]), _plan_tz(plan_id))
+        blocked = _propose_or_go(config, plan_id, user_id, "reschedule", params,
+                                 f"Move the plan to {when} ({pick['by'] or 'someone'}'s suggestion). Everyone is "
+                                 "asked to confirm again.")
+        if blocked is not None:
+            return {"done": False, **blocked}
+    return _guarded(lambda: plan_suggestions.resolve(plan_id, pick["id"], user_id, accept))
+
+
+def _accept_time_suggestion(config, plan_id: str, user_id: str, stored: dict) -> dict:
+    """The organizer's yes to accepting someone's suggested time, whichever tool the model called next."""
+    if _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is not None:
+        return {"done": False, "message": "That suggestion is no longer waiting for a yes."}
+    return _guarded(lambda: plan_suggestions.resolve(plan_id, stored["suggestion"], user_id, True))
+
+
+def _plan_tz(plan_id: str) -> str:
+    from app.db.models import Plan
+    from app.persistence.messages import _uuid
+    with session_scope() as s:
+        plan = s.get(Plan, _uuid(plan_id))
+        return (plan.timezone if plan is not None else None) or "America/Chicago"
+
+
+def _stored(config, plan_id: str, user_id: str, kind: str) -> dict | None:
+    """The proposal this person just said yes to (confirmations.confirmed_proposal): carry out exactly that, whatever
+    details the model passed this time. None when this message isn't a clear yes to one."""
+    return confirmations.confirmed_proposal(plan_id, user_id, kind, run_state(config))
 
 
 def _propose_or_go(config, plan_id: str, user_id: str, kind: str, params: dict, summary: str):
@@ -1272,20 +1330,16 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
 
 
 @tool
-def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: bool = False, config: RunnableConfig = None) -> dict:
+def reschedule_plan(time_of_day: str, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to confirm again.
 
     `time_of_day` can be a named time ("lunch", "afternoon", "evening") or a clock time; `date` is only needed
     for a different day (it is the plan's own day otherwise).
 
-    Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
-    organizer and wait for their own "yes" in their next message, then call again with the same
-    date and time. The server checks their actual words, not the `confirmed` flag. A booked plan
-    can't be moved: the booking has to be cancelled first.
+    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
+    their next message, calling it again carries out exactly what was proposed. A booked plan can't be moved: the
+    booking has to be cancelled first.
     """
-    date, asked = _day(config, date, time_of_day)
-    if asked:
-        return asked
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1294,6 +1348,16 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: boo
     refused = _not_organizer(plan_id, user_id)
     if refused:
         return refused
+    stored = _stored(config, plan_id, user_id, "reschedule")
+    if stored and stored.get("suggestion"):
+        return _accept_time_suggestion(config, plan_id, user_id, stored)      # they said yes to someone's suggestion
+    if stored:
+        moment = datetime.fromisoformat(stored["start"])
+        if _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is None:
+            return _guarded(lambda: plan_edits.reschedule(plan_id, user_id, moment.isoformat()))
+    date, asked = _day(config, date, time_of_day)
+    if asked:
+        return asked
     try:
         when = _when(date, time_of_day, venue_tz, plan_id)
     except PlanActionError as exc:
@@ -1307,12 +1371,12 @@ def reschedule_plan(time_of_day: str, date: Optional[str] = None, confirmed: boo
 
 
 @tool
-def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig = None) -> dict:
+def hand_off_plan(to_name: str, config: RunnableConfig = None) -> dict:
     """Give the plan to another person who has accepted it (ORGANIZER ONLY): they become the
     organizer and the only one who can book. `to_name` is their first name.
 
-    Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
-    organizer and wait for their own "yes" in their next message, then call again with the same name.
+    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
+    their next message, calling it again carries out exactly what was proposed.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1321,6 +1385,9 @@ def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig 
     refused = _not_organizer(plan_id, user_id)
     if refused:
         return refused
+    stored = _stored(config, plan_id, user_id, "hand_off")
+    if stored and _propose_or_go(config, plan_id, user_id, "hand_off", stored, "") is None:
+        return _guarded(lambda: plan_edits.hand_off(plan_id, user_id, stored["to"]))
     from app.persistence.plans import current_plan
     try:
         with session_scope() as s:
@@ -1339,13 +1406,13 @@ def hand_off_plan(to_name: str, confirmed: bool = False, config: RunnableConfig 
 
 
 @tool
-def cancel_plan(confirmed: bool = False, with_booking: bool = False, config: RunnableConfig = None) -> dict:
-    """Cancel the whole plan and tell everyone (ORGANIZER ONLY). If the plan has a booking, cancelling
-    the plan also cancels that booking (possibly with a fee): pass with_booking=true then.
+def cancel_plan(config: RunnableConfig = None) -> dict:
+    """Cancel the whole plan and tell everyone (ORGANIZER ONLY). If the plan has a booking, that booking is cancelled
+    too, and the summary says the venue and any fee.
 
-    Nothing changes on the first call: it returns a summary (needs_confirmation). Show it to the
-    organizer and wait for their own "yes" in their next message, then call again with the same
-    arguments. To cancel just a booking and see its fee first, use cancel_booking instead.
+    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
+    their next message, calling it again carries out exactly what was proposed. To cancel just a booking and keep
+    the plan, use cancel_booking instead.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1354,23 +1421,31 @@ def cancel_plan(confirmed: bool = False, with_booking: bool = False, config: Run
     refused = _not_organizer(plan_id, user_id)
     if refused:
         return refused
-    blocked = _propose_or_go(config, plan_id, user_id, "cancel_plan", {"with_booking": bool(with_booking)},
-                             "Cancel the whole plan and tell everyone." + (" This also cancels its booking." if with_booking else ""))
+    # Whether there is a booking, and what cancelling it costs, is known here (the model used to pass with_booking,
+    # and the organizer confirmed "This also cancels its booking" without seeing the fee). The fee is part of what is
+    # confirmed: if it changes before the yes, the summary is shown again.
+    preview = booking_flow.cancel_booking(plan_id, user_id, False)
+    live = bool(preview.get("needs_confirmation"))
+    fee = preview.get("fee_cents", 0) if live else 0
+    summary = "Cancel the whole plan and tell everyone."
+    if live:
+        summary += (f" This also cancels the booking at {preview['venue_name']}: "
+                    + (f"it costs ${fee / 100:.0f} now." if fee else "that is free."))
+    blocked = _propose_or_go(config, plan_id, user_id, "cancel_plan", {"with_booking": live, "fee_cents": fee}, summary)
     if blocked:
         return {"done": False, **blocked}
-    return _guarded(lambda: plan_edits.cancel_plan(plan_id, user_id, with_booking))
+    return _guarded(lambda: plan_edits.cancel_plan(plan_id, user_id, live))
 
 
 # ── 11. Cancel the booking (GUARDED) ──────────────────────────────────────────
 @tool
-def cancel_booking(confirmed: bool = False, config: RunnableConfig = None) -> dict:
-    """Cancel this plan's booking (only the plan's organizer can).
+def cancel_booking(config: RunnableConfig = None) -> dict:
+    """Cancel this plan's booking (only the plan's organizer can); the plan stays, back to planning with its options
+    and votes, so the group can pick again.
 
-    Nothing is cancelled on the first call: it returns the venue's cancellation policy and the fee
-    that applies right now, as a summary (needs_confirmation). Tell the organizer in plain words
-    and wait for their own "yes" in their next message, then call again. The server checks their
-    actual words, not the `confirmed` flag. Never say it is cancelled unless the tool returned
-    cancelled=true.
+    Nothing is cancelled on the first call: it returns the venue's cancellation policy and the fee that applies right
+    now, as a summary (needs_confirmation). On the organizer's own "yes" in their next message, calling it again
+    cancels it (the fee is checked again then). It is cancelled only when the result says cancelled=true.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)

@@ -204,7 +204,6 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     places: list = []
     shared_chat = None                    # set when this run invited someone into the plan's shared chat
     reply = ""
-    last_tool_message = ""
     usage = {"model_calls": 0, "counted_calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
              "thinking_tokens": 0, "total_tokens": 0}
     started = time.monotonic()
@@ -231,8 +230,6 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                 kind = msg.__class__.__name__
                 if kind == "ToolMessage":
                     result = _parse_tool_result(msg)
-                    if isinstance(result, dict) and result.get("message"):
-                        last_tool_message = result["message"]
                     step = _step_for_tool(getattr(msg, "name", ""), result)
                     if step:
                         yield "step", {"type": "step", "text": step}
@@ -256,8 +253,10 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         _carry_over(start_key, end_key, already)
 
     if not reply.strip():
-        # The model can end a turn with no words after a tool call (e.g. saving a preference).
-        reply = last_tool_message or "Got it."
+        # The model can end a turn with no words after a tool call. A tool's message is written for the model ("Read
+        # this back to the organizer…", "Show the person this summary…"), so it is never the reply: the model writes
+        # one, in one more call with no tools, and a neutral line only if that fails (audit H5).
+        reply = _write_reply(config, end_key) or "Done."
     if shared_chat and not shared and reply != GAVE_UP:
         reply = f"{invite_line(shared_chat['with'])}\n\n{reply}"
     if reply and persist:
@@ -272,6 +271,31 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
         **({"shared_chat": shared_chat} if shared_chat and not shared else {}),   # the app offers to continue there
     }
+
+
+REPLY_NOW = ("(No new message. Write your reply to the person now, in a few words: what was just done, from the "
+             "tool results above, and what happens next. Don't call any tools.)")
+
+
+def _write_reply(config: dict, thread_key: str) -> str:
+    """One model call, with no tools, for a run that ended with no words; added to the agent's memory as its own reply
+    so the next turn knows what it said. '' when that isn't possible (then the caller says something neutral)."""
+    from langchain_core.messages import AIMessage, HumanMessage
+    from app.agents.orchestrator import _prompt
+    llm = getattr(agent, "seatall_llm", None)
+    if llm is None:
+        return ""
+    try:
+        cfg = {**config, "configurable": {**config["configurable"], "thread_id": thread_key}}
+        messages = _prompt({"messages": _messages(thread_key)}, cfg) + [HumanMessage(content=REPLY_NOW)]
+        text = _msg_text(llm.invoke(messages)).strip()
+        if text:
+            agent.update_state({"configurable": {"thread_id": thread_key}}, {"messages": [AIMessage(content=text)]},
+                               as_node="agent")
+        return text
+    except Exception:
+        log.warning("could not write a reply for a run that ended silently", exc_info=True)
+        return ""
 
 
 def _add_usage(usage: dict, msg) -> None:

@@ -40,13 +40,10 @@ def _plan_chat(chat=CHAT):
 
 def test_an_invite_carries_the_conversation_into_the_shared_chat(env):
     run_private(env, [call("rank_venues", venues=[ALPHA, BETA]), say("Alpha or Beta?")], "drinks tonight")
-    asked = run_private(env, [call("resolve_participants", person_names=["Anu"]), say("Should I invite Anu?")],
-                        "i want to invite anu")
-    assert "shared_chat" not in asked                                    # only asked: nothing to move to yet
-
-    done = run_private(env, [call("resolve_participants", person_names=["Anu"], confirm_invite=True),
+    # naming Anu in her own message is the yes: she is invited in that run (no question, no confirm_invite flag)
+    done = run_private(env, [call("resolve_participants", person_names=["Anu"]),
                              call("rank_venues", venues=[ALPHA, BETA]),
-                             say("Anu's invited. Still Alpha or Beta?")], "yes lets do it")
+                             say("Anu's invited. Still Alpha or Beta?")], "i want to invite anu")
     conv, lines, plan_id = _plan_chat()
     assert done["shared_chat"] == {"conversation_id": str(conv), "with": ["Anu"]}       # the app offers the button
 
@@ -78,7 +75,7 @@ def test_nothing_personal_said_in_the_private_chat_reaches_the_shared_chat(env):
                       say("I'm sorry you're feeling sad. A cosy bar could help: Alpha or Beta?")],
                 "I'm so sad today, I don't want to be alone. Find somewhere for drinks", chat=c)
     run_private(env, [call("set_plan_budget", tier=1), say("Keeping it cheap.")], "cheaper option", chat=c)
-    run_private(env, [call("resolve_participants", person_names=["Anu"], confirm_invite=True),
+    run_private(env, [call("resolve_participants", person_names=["Anu"]),
                       say("Anu's invited. Since you're feeling sad, I kept it cosy.")], "yes invite anu", chat=c)
 
     _, lines, _ = _plan_chat(c)

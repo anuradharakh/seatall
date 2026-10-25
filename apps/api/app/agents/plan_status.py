@@ -105,7 +105,8 @@ def next_step(f: dict, area: str | None = None, can_search: bool = True,
     `organizer_said`: the day and time the ORGANIZER gave in this message, worked out in code ("Sat Oct 24, evening"):
     the model had to judge that itself, checked calendars first, and never saved "this Saturday evening".
     `usual_area`: the group's usual area (its norms). With no area chosen, places are found there and the agent says
-    so; with neither, it asks once (decided 2026-10-24: never default silently to the organizer's own neighbourhood)."""
+    so; with neither, it searches across Chicago and offers to narrow it down by area (decided 2026-10-24: never default
+    silently to the organizer's own neighbourhood, and never hold back places someone asked for)."""
     if f["status"] not in plan_store.OPEN or f["booking"] is not None:
         return None
     if not f["when"]:
@@ -121,7 +122,7 @@ def next_step(f: dict, area: str | None = None, can_search: bool = True,
         if usual_area:
             return (f"a time but no area chosen yet: find places in {usual_area}, where this group usually goes, and "
                     "say so in a few words so they can pick another area")
-        return "a time but no area chosen yet: ask once which area works for everyone, then find places there"
+        return "a time but no area chosen yet: find places across Chicago, and offer to narrow it down by area"
     if f["votes"]["options"] and area and can_search and found_for and None not in found_for \
             and not any(_same_area(a, area) for a in found_for if a != ""):
         before = ", ".join(sorted({a for a in found_for if a})) or ""

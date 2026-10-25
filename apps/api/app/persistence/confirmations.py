@@ -79,6 +79,25 @@ def _needs(summary: str, why: str) -> dict:
     }
 
 
+def confirmed_proposal(plan_id, user_id: str, kind: str, run: dict | None) -> dict | None:
+    """What this person was asked to confirm, if their message in THIS run is a clear yes to it: the latest pending
+    proposal of this kind, made in an earlier run and not expired. Its params are what the tool carries out, so the
+    model never has to repeat the details (at the yes it had to, from a trimmed history: "an issue with the option
+    ID"). Calling gate() with these params then confirms it. None otherwise."""
+    run = run or {}
+    started, message = run.get("started_at"), run.get("user_message") or ""
+    if started is None or not is_affirmative(message):
+        return None
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    with session_scope() as s:
+        latest = s.scalar(select(PendingAction).where(
+            PendingAction.plan_id == pid, PendingAction.user_id == uid, PendingAction.kind == kind,
+            PendingAction.status == "pending").order_by(PendingAction.created_at.desc()))
+        if latest is None or latest.created_at >= started or latest.expires_at <= datetime.now(timezone.utc):
+            return None
+        return dict(latest.params)
+
+
 def gate(plan_id, user_id: str, kind: str, params: dict, summary: str, run: dict | None) -> dict | None:
     """None: go ahead (this exact action was proposed earlier and the person just said yes).
     Otherwise a result for the tool to hand back: a proposal waiting for their yes."""

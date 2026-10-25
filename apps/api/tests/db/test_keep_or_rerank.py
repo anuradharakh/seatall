@@ -40,27 +40,21 @@ def _order(chat):
 
 
 def _invite(chat, **kw):
-    return resolve_participants.func(people_text="add Anu", person_names=["Anu"], config=_cfg(chat), **kw)
-
-
-def test_the_invite_question_also_asks_about_the_places_found_so_far(seeded):
-    assert _start("kr-1") == ["Sushi Bar", "Curry House"]
-    asked = _invite("kr-1")
-    assert asked["status"] == "needs_confirmation"
-    assert "keep your picks so far (Sushi Bar, Curry House) to share with Anu" in asked["question"]
-    assert "suit you all" in asked["question"] and "options_after_invite" in asked["note"]
+    """ "add Anu" in Beste's own message: naming her is what adds her (no question, no confirm_invite flag)."""
+    cfg = {"configurable": {**_cfg(chat)["configurable"], "run": {"user_message": "add Anu"}}}
+    return resolve_participants.func(people_text="add Anu", person_names=["Anu"], config=cfg, **kw)
 
 
 def test_keep_is_the_default_and_leaves_the_picks_as_they_were(seeded):
     _start("kr-2")
-    done = _invite("kr-2", confirm_invite=True)                                  # "yes" (said nothing about the places)
+    done = _invite("kr-2")                                                       # said nothing about the places
     assert done["invited"] == ["Anu"] and "options_reranked_for_everyone" not in done
     assert _order("kr-2") == ["Sushi Bar", "Curry House"]
 
 
 def test_refresh_re_ranks_the_saved_places_for_everyone(seeded):
     _start("kr-3")
-    done = _invite("kr-3", confirm_invite=True, options_after_invite="refresh")  # "yes, find places for both of us"
+    done = _invite("kr-3", options_after_invite="refresh")                       # "add Anu, find places for both of us"
     assert done["options_reranked_for_everyone"] == ["Curry House", "Sushi Bar"] == _order("kr-3")
     assert _step_for_tool("resolve_participants", done) == "Invited Anu and re-ranked the places for everyone"
 
@@ -75,7 +69,7 @@ def test_a_recommended_place_stays_on_top_and_everyone_is_told(seeded):
     assert out["done"] and out["recommended_by"] == ["Beste"] and _order("kr-4") == ["Sushi Bar", "Curry House"]
     assert _step_for_tool("recommend_place", out) == "Marked Sushi Bar as a recommendation"
 
-    _invite("kr-4", confirm_invite=True, options_after_invite="refresh")       # re-ranked for both: Curry scores higher ...
+    _invite("kr-4", options_after_invite="refresh")                            # re-ranked for both: Curry scores higher ...
     assert _order("kr-4") == ["Sushi Bar", "Curry House"]                      # ... but the recommendation stays first
     assert curry_id                                                            # (the other option is still there)
     assert "Sushi Bar — option_id" in plan_context.build("kr-4", None, BESTE) and \

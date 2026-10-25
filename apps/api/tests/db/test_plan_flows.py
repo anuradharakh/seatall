@@ -160,14 +160,18 @@ def test_cancelling_a_plan_tells_everyone_and_a_booked_plan_needs_the_booking_ca
     assert post(client, plan, "cancel-plan", MINHAE).status_code == 409                                      # has a booking: say so explicitly
 
     calls = []
-    def fake_cancel(plan_id, user_id, confirmed):
+    def fake_cancel(plan_id, user_id, confirmed):           # as the real one: the booking ends, the plan is planning again
         calls.append(confirmed)
         with session_scope() as s:
-            s.get(Plan, uuid.UUID(plan_id)).status = "cancelled"
+            s.get(Plan, uuid.UUID(plan_id)).status = "planning"
+            for b in s.scalars(select(Booking).where(Booking.plan_id == uuid.UUID(plan_id))):
+                b.status = "cancelled"
         return {"cancelled": True, "fee_cents": 0}
     monkeypatch.setattr(booking_flow, "cancel_booking", fake_cancel)
     out = post(client, plan, "cancel-plan", MINHAE, with_booking=True)
     assert out.status_code == 200 and out.json()["booking_cancelled"] is True and calls == [True]
+    with session_scope() as s:                                       # cancel_plan itself ends the plan and tells everyone
+        assert s.get(Plan, uuid.UUID(plan["id"])).status == "cancelled"
     assert post(client, plan, "cancel-plan", MINHAE).status_code == 409                                      # already cancelled
 
 
@@ -200,13 +204,13 @@ def test_the_chat_tools_follow_the_same_rules(seeded):
 
     asked = reschedule_plan.func(date=day, time_of_day="1pm", config=cfg(ALBERTO))
     assert asked["done"] is False and asked["needs_confirmation"] is True
-    assert reschedule_plan.func(date=day, time_of_day="1pm", confirmed=True, config=cfg(others[0]))["done"] is False   # not the organizer
+    assert reschedule_plan.func(date=day, time_of_day="1pm", config=cfg(others[0]))["done"] is False   # not the organizer
     moved = confirm_flow(reschedule_plan, cfg(ALBERTO), date=day, time_of_day="1pm")
     assert moved["done"] is True and moved["revision"] == 2
 
     assert cancel_plan.func(config=cfg(ALBERTO))["needs_confirmation"] is True
     assert confirm_flow(cancel_plan, cfg(ALBERTO))["done"] is True
-    assert hand_off_plan.func(to_name="Nobody", confirmed=True, config=cfg(ALBERTO))["done"] is False
+    assert hand_off_plan.func(to_name="Nobody", config=cfg(ALBERTO))["done"] is False
 
 
 def test_the_organizer_can_decide_a_suggestion_from_the_chat(seeded):
@@ -222,10 +226,12 @@ def test_the_organizer_can_decide_a_suggestion_from_the_chat(seeded):
     assert decide_suggestion.func(accept=True, config=cfg(jordan))["message"] == "There is no open suggestion."
     suggest_change.func(kind="time", date=day, time_of_day="2pm", config=cfg(member))
 
+    # accepting a time moves the plan: a summary first, then the organizer's own yes (checked by the server; it was a
+    # model-set `confirmed` flag); a non-organizer is refused before anything is proposed
+    assert decide_suggestion.func(accept=True, config=cfg(member))["done"] is False                          # not the organizer
     ask = decide_suggestion.func(accept=True, config=cfg(jordan))
-    assert ask["needs_confirmation"] is True and ask["suggestion"]["by"]                                    # read back first
-    assert decide_suggestion.func(accept=True, confirmed=True, config=cfg(member))["done"] is False          # not the organizer
-    done = decide_suggestion.func(accept=True, confirmed=True, config=cfg(jordan))
+    assert ask["needs_confirmation"] is True and "suggestion" in ask["confirmation"]["summary"]
+    done = confirm_flow(decide_suggestion, cfg(jordan), accept=True)
     assert done["done"] is True and done["status"] == "accepted"
     with session_scope() as s:
         assert s.get(Plan, pid).revision == 2

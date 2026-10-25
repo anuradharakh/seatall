@@ -165,7 +165,7 @@ def test_the_default_plan_is_the_open_one_and_a_booked_one_can_be_switched_to(en
         assert str(plan_store.current_plan(s, CHAT).id) == str(new.id)          # open beats booked
         assert plan_store.current_plan(s, CHAT, str(old.id)).id == old.id       # but an explicit id still reaches the booked one
 
-    _, _, _ = run(env, [call("switch_plan", plan_id=str(old.id)), call("cancel_booking", confirmed=False), say("ok")], "cancel the earlier booking")
+    _, _, _ = run(env, [call("switch_plan", plan_id=str(old.id)), call("cancel_booking"), say("ok")], "cancel the earlier booking")
     # cancel_booking acted on the OLD plan (it has no live booking, so it says so) — not on the new one
     with session_scope() as s:
         assert s.get(Plan, new.id).status == "planning"
@@ -242,9 +242,9 @@ def test_other_members_activity_does_not_move_the_focus(env):
 
 
 def test_the_real_runner_never_lets_a_run_approve_its_own_action(env):
-    """End to end: the model says confirmed=true in the same turn the person asked; nothing happens. Only the
-    person's own clear yes in their NEXT message lets the same call through; a changed mind stops it."""
-    when = dict(date="2026-12-18", time_of_day="1pm", confirmed=True)       # the model sets confirmed=True every time
+    """End to end: the first call only proposes, an unclear reply changes nothing, and the person's own clear yes in
+    their NEXT message carries out exactly what they were shown, whatever details the model passes then."""
+    when = dict(date="2026-12-18", time_of_day="1pm")
     plan_id = plan_store.current_plan_id(CHAT)
 
     def start_at():
@@ -258,8 +258,6 @@ def test_the_real_runner_never_lets_a_run_approve_its_own_action(env):
     run(env, [call("reschedule_plan", **when), say("Not yet, I need a clear yes")], "hmm, what about everyone else?")
     assert start_at() is None                                                # an unclear reply is not consent
 
-    run(env, [call("reschedule_plan", **{**when, "time_of_day": "3pm"}), say("ok")], "yes")
-    assert start_at() is None                                                # the model changed the time after the yes: new proposal
-
-    run(env, [call("reschedule_plan", **{**when, "time_of_day": "3pm"}), say("Moved")], "yes, go ahead")
-    assert start_at() is not None and start_at().hour in (21, 22)           # 3 PM Chicago, after a clear yes to THAT proposal
+    run(env, [call("reschedule_plan", **{**when, "time_of_day": "3pm"}), say("Moved")], "yes")
+    assert start_at() is not None and start_at().hour in (19, 20)           # 1 PM Chicago: what they said yes to, not
+                                                                             # the 3 PM the model passed after the yes

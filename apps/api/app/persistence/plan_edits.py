@@ -151,11 +151,13 @@ def cancel_plan(plan_id: str, user_id: str, with_booking: bool = False, expected
         if live and not with_booking:
             raise PlanActionError("conflict", "This plan has a booking. Cancelling the plan also cancels it: confirm with with_booking=true")
         thread_id = plan.thread_id
+    fee_cents = 0
     if live:
         result = booking_flow.cancel_booking(plan_id, user_id, True)        # cancels at the provider, tells everyone
         if not result.get("cancelled"):
             raise PlanActionError("conflict", result.get("message", "The booking could not be cancelled"))
-        return {"status": "cancelled", "booking_cancelled": True, "fee_cents": result.get("fee_cents", 0)}
+        fee_cents = result.get("fee_cents", 0)
+        # cancel_booking keeps the plan (it is back to planning); ending the whole plan is done below
     with session_scope() as s:
         plan = locked_plan(s, plan_id, user_id, None, statuses=OPEN + ("booked",))
         plan.status, plan.cancelled_at, plan.version = "cancelled", func.now(), plan.version + 1
@@ -163,7 +165,7 @@ def cancel_plan(plan_id: str, user_id: str, with_booking: bool = False, expected
         plan_chat.notify(s, plan, "plan_cancelled", line, actor=uid)
         conv = plan_chat.conversation_id(s, plan)
     plan_chat.announce(conv, user_id, line, plan_id)
-    return {"status": "cancelled", "booking_cancelled": False}
+    return {"status": "cancelled", "booking_cancelled": bool(live), **({"fee_cents": fee_cents} if live else {})}
 
 
 # ── details (the "wizard" and the chat edit the same fields) ─────────────────

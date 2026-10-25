@@ -132,3 +132,15 @@ def test_the_search_query_says_what_kind_of_place():
     assert _restaurant_query(kind="bowling alley", area="South Loop") == "bowling alley in South Loop"
     assert _restaurant_query(cuisine="Thai", area="West Loop") == "Thai restaurants in West Loop"     # the default
     assert _restaurant_query(name="Alinea", kind="museum") == "Alinea"                               # a name wins
+
+
+def test_a_places_outage_is_a_fact_not_a_crashed_run(monkeypatch):
+    # a Places error or timeout used to crash the run ("Sorry, I couldn't finish that"); both searches say so instead
+    from app.agents import tools
+
+    def down(**kw):
+        raise RuntimeError("Google Places is unavailable")
+    monkeypatch.setattr(tools._places, "search_restaurants", down)
+    cfg = {"configurable": {"user_id": "u", "thread_id": "t", "chat_id": "t", "run": {"user_message": "dinner"}}}
+    for out in (tools.search_places.func(cuisine="thai", config=cfg), tools.scout_venues.func(cuisine="thai", config=cfg)):
+        assert out["status"] == "search_unavailable" and out["venues"] == [] and "none are made up" in out["message"]

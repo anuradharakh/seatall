@@ -37,7 +37,6 @@ def _visible(path: Path) -> str:
 MODEL_SET_YES = {"confirmed", "accept_cancellation_policy", "with_booking", "confirm_invite"}
 
 
-@pytest.mark.xfail(strict=True, reason="batch 1: every yes goes through confirmations.gate; the flags are removed")
 def test_no_tool_takes_a_yes_from_the_model():
     flagged = {t.name: sorted(MODEL_SET_YES & set(inspect.signature(t.func).parameters)) for t in ALL_TOOLS}
     assert {k: v for k, v in flagged.items() if v} == {}

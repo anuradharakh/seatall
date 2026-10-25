@@ -83,7 +83,7 @@ def test_update_plan_details_saves_a_first_occasion_without_asking(env, jev, mon
     cfg = {"configurable": {"user_id": BESTE, "thread_id": "occ-5", "chat_id": "occ-5"}}
     first = tools.update_plan_details.func(occasion="Birthday", config=cfg)
     assert first["done"] is True and "needs_confirmation" not in first
-    change = tools.update_plan_details.func(occasion="Anniversary", config=cfg)      # changing one still asks
-    assert change.get("needs_confirmation") is True
+    change = tools.update_plan_details.func(occasion="Anniversary", config=cfg)      # the organizer changes it directly
+    assert change["done"] is True and "needs_confirmation" not in change
     with session_scope() as s:
-        assert s.get(Plan, plan.id).occasion == "Birthday"
+        assert s.get(Plan, plan.id).occasion == "Anniversary"
