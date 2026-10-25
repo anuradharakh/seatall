@@ -371,8 +371,10 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
     """Find when the group can meet, using the best source for each person: their calendar,
     then free times they entered for this plan, then the preferred times on their profile.
 
-    IMPORTANT: call this BEFORE asking the user what time they want. If `common_free_windows`
-    has entries, propose one. If `proposed_times` is returned (someone's availability is unknown,
+    IMPORTANT: call this BEFORE asking the user what time they want. The common times come as
+    `common_free_windows` (from calendars or entered times: people are free then), `within_usual_times` (no calendar:
+    the times fit people's usual times, which is not the same as free) or `common_windows` (a mix; `based_on` says
+    which); propose one. If `proposed_times` is returned (someone's availability is unknown,
     or nothing overlaps), offer those 2-3 times and let the group pick; people in
     `no_availability_info` can say when they're free (offer_availability). Only counts and names
     of sources are returned, never anyone's calendar details. Pass the member_ids from
@@ -384,24 +386,35 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
     result = availability_store.for_plan(chat_id, ids, venue_tz, plan_id=current_plan_ref(config))
     src = result["sources"]
     return {
-        "common_free_windows": [w["label"] for w in result["windows"]],
+        # named by what they rest on: "free" only where a calendar or entered times show it (common_free_windows was
+        # also used for usual times, and the agent said "you're all free")
+        _windows_key(result["based_on"]): [w["label"] for w in result["windows"]],
         "from_calendar": src["calendar"], "from_entered_times": src["slots"],
         "from_preferred_times": src["preferred_times"], "no_availability_info": src["none"],
         "connected": src["calendar"], "not_connected": src["slots"] + src["preferred_times"] + src["none"],
-        "proposed_times": [{"label": p["label"], "free": p["free"], "of": p["of"]} for p in result["proposals"]],
+        "proposed_times": [{"label": p["label"],
+                            **({"free": p["free"], "of": p["of"]} if p["of"] else {}),
+                            **({"fits_usual_times": p["fits_usual_times"], "of_usual": p["of_usual"]}
+                               if p["of_usual"] else {})} for p in result["proposals"]],
         "based_on": result["based_on"],          # calendars | calendars and usual times | usual times only | nothing yet
         "note": result["note"],
         **({"usual_times": "Usual times are what people usually prefer, not their calendar: they say nothing about "
-                           "whether anyone is free or busy. Only a calendar or times someone entered show that. For "
-                           "usual times say \"that's within your usual times\" or \"that usually works\", never "
-                           "\"free\" or \"busy\", never say what one person's usual times are, and never call "
-                           "anyone in check_with free."}
+                           "whether anyone is free or busy, and one person's are never repeated."}
            if src["preferred_times"] else {}),
         **({"check_with": result["check_with"],
             "check_with_note": "No calendar connected, and this time isn't known to work for them: ask them, in a few "
                                "words (in a group chat by name; in a private chat, ask the organizer to check). They "
                                "can tell you when they're free (offer_availability)."} if result["check_with"] else {}),
     }
+
+
+def _windows_key(based_on: str) -> str:
+    """The name of the common times, by what they rest on."""
+    if based_on == "usual times only":
+        return "within_usual_times"
+    if "usual times" in based_on:
+        return "common_windows"
+    return "common_free_windows"
 
 
 @tool
@@ -1245,21 +1258,45 @@ def decide_suggestion(accept: bool, suggestion_id: Optional[str] = None, config:
     if accept and pick["kind"] == "time":
         # moving the plan resets everyone's answer: the organizer's own yes, checked by the server (it used to be a
         # model-set `confirmed` flag), through the same gate as reschedule_plan
-        params = {"start": pick["proposed_start_at"], "suggestion": pick["id"]}
-        when = plan_edits.when_text(datetime.fromisoformat(pick["proposed_start_at"]), _plan_tz(plan_id))
+        # the organizer's own day and time, when they gave one while accepting ("ok, Sunday at 6:30pm" for a
+        # suggested Sunday): the summary used to show the suggestion's 7 PM and the 6:30 was lost
+        start = _organizer_time(config, plan_id, pick["proposed_start_at"]) or pick["proposed_start_at"]
+        params = {"start": start, "suggestion": pick["id"]}
+        when = plan_edits.when_text(datetime.fromisoformat(start), _plan_tz(plan_id))
         blocked = _propose_or_go(config, plan_id, user_id, "reschedule", params,
                                  f"Move the plan to {when} ({pick['by'] or 'someone'}'s suggestion). Everyone is "
                                  "asked to confirm again.")
         if blocked is not None:
             return {"done": False, **blocked}
+        return _guarded(lambda: plan_suggestions.resolve(plan_id, pick["id"], user_id, True, start_at=start))
     return _guarded(lambda: plan_suggestions.resolve(plan_id, pick["id"], user_id, accept))
+
+
+def _organizer_time(config, plan_id: str, suggested_iso: str) -> str | None:
+    """The day and time the person gave in this message, as an ISO time at the venue, or None if they gave no time.
+    With no day named, the suggestion's day ("ok, but at 6:30")."""
+    from app.services import clock
+    from app.services.time_text import resolve_day, to_clock
+    run = run_state(config)
+    message = run.get("user_message") or ""
+    if not said_a_time(run) or not to_clock(message):
+        return None
+    user_tz, venue_tz = current_timezones(config)
+    kind, day, _ = resolve_day(message, clock.today_in(user_tz), clock.now_in(user_tz).strftime("%H:%M"))
+    date = day.isoformat() if kind == "date" else datetime.fromisoformat(suggested_iso).astimezone(
+        clock.zone(venue_tz)).date().isoformat()
+    try:
+        return plan_edits.parse_when(_when(date, to_clock(message), venue_tz, plan_id), venue_tz).isoformat()
+    except PlanActionError:
+        return None
 
 
 def _accept_time_suggestion(config, plan_id: str, user_id: str, stored: dict) -> dict:
     """The organizer's yes to accepting someone's suggested time, whichever tool the model called next."""
     if _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is not None:
         return {"done": False, "message": "That suggestion is no longer waiting for a yes."}
-    return _guarded(lambda: plan_suggestions.resolve(plan_id, stored["suggestion"], user_id, True))
+    return _guarded(lambda: plan_suggestions.resolve(plan_id, stored["suggestion"], user_id, True,
+                                                     start_at=stored.get("start")))
 
 
 def _plan_tz(plan_id: str) -> str:

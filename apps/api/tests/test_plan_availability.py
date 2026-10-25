@@ -43,7 +43,8 @@ def test_someone_with_no_information_means_proposed_times_are_offered_too():
     r = pa.compute(people, TZ, NOW)
     assert r["sources"]["none"] == ["Nobody"] and r["windows"]                           # the known people still get windows
     assert 2 <= len(r["proposals"]) <= 3
-    assert all(p["free"] == 1 and p["of"] == 1 for p in r["proposals"])                  # Pre is free at each proposed time (weekdays only)
+    # Pre has only usual times: each proposed time fits them, which is counted apart from "free" (that needs a calendar)
+    assert all(p["fits_usual_times"] == 1 and p["of_usual"] == 1 and p["free"] == 0 and p["of"] == 0 for p in r["proposals"])
     assert all("7:00 PM–9:00 PM" in p["label"] for p in r["proposals"])
 
 
@@ -51,7 +52,7 @@ def test_no_overlap_still_offers_the_best_three_evenings():
     people = [{"name": "Mon", "busy": None, "slots": [(at(13, 9), at(13, 12))], "preferred": None},
               {"name": "Wed", "busy": None, "slots": [(at(15, 9), at(15, 12))], "preferred": None}]
     r = pa.compute(people, TZ, NOW)
-    assert r["windows"] == [] and "No shared free time" in r["note"]
+    assert r["windows"] == [] and "No common time is known yet" in r["note"]
     assert len(r["proposals"]) == 3 and [p["start"] for p in r["proposals"]] == sorted(p["start"] for p in r["proposals"])
 
 
@@ -99,3 +100,11 @@ def test_with_no_time_yet_they_are_asked_only_when_nothing_is_in_common():
     weekends = {"name": "Wke", "busy": None, "slots": None, "preferred": ["weekend_morning"]}
     assert pa.compute([weekdays, dict(weekdays, name="Wkd2")], TZ, NOW)["check_with"] == []
     assert sorted(pa.compute([weekdays, weekends], TZ, NOW)["check_with"]) == ["Wkd", "Wke"]   # nothing in common
+
+
+def test_entered_times_are_named_as_such_and_usual_times_never_as_free():
+    entered = {"name": "Slo", "busy": None, "slots": [(at(13, 17), at(13, 20))], "preferred": None}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    assert pa.compute([entered], TZ, NOW)["based_on"] == "entered times"
+    usual_only = pa.compute([pre], TZ, NOW)
+    assert "free" not in usual_only["note"].split(":")[0] and "says nothing about whether anyone is free" in usual_only["note"]

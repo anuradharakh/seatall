@@ -235,3 +235,26 @@ def test_the_organizer_can_decide_a_suggestion_from_the_chat(seeded):
     assert done["done"] is True and done["status"] == "accepted"
     with session_scope() as s:
         assert s.get(Plan, pid).revision == 2
+
+
+def test_accepting_a_suggestion_with_your_own_time_moves_the_plan_once_to_your_time(seeded):
+    # test_001 trace: "let's move it to Sunday at 6:30pm" accepted Beste's suggestion and the summary showed HER time
+    # (7 PM); the organizer's 6:30 was lost
+    from zoneinfo import ZoneInfo
+    from app.agents.tools import decide_suggestion
+    chat = str(sid("group-chat", "college_friends"))
+    jordan = str(sid("user", "jordan"))
+    cfg = lambda u, said="x": {"configurable": {"user_id": u, "thread_id": chat, "run": {"user_message": said}}}
+    resolve_participants.func(config=cfg(jordan), people_text="")
+    with session_scope() as s:
+        pid = s.scalar(select(Plan.id).where(Plan.thread_id == chat, Plan.status != "cancelled").order_by(Plan.created_at.desc()))
+        member = str(s.scalar(select(PlanParticipant.user_id).where(PlanParticipant.plan_id == pid, PlanParticipant.is_organizer.is_(False))))
+    day = (datetime.now() + timedelta(days=5)).strftime("%Y-%m-%d")
+    suggest_change.func(kind="time", date=day, time_of_day="2pm", config=cfg(member, "can we do 2pm?"))
+    ask = decide_suggestion.func(accept=True, config=cfg(jordan, "ok, but at 4:30pm"))
+    assert "4:30 PM" in ask["confirmation"]["summary"]
+    done = confirm_flow(decide_suggestion, cfg(jordan, "ok, but at 4:30pm"), accept=True)
+    assert done["done"] is True and done["status"] == "accepted"
+    with session_scope() as s:
+        plan = s.get(Plan, pid)
+        assert plan.start_at.astimezone(ZoneInfo("America/Chicago")).strftime("%H:%M") == "16:30"

@@ -136,21 +136,35 @@ def compute(people: list[dict], tz_name: str, now: datetime | None = None, days:
             start = datetime.combine(bs.astimezone(tz).date(), PROPOSAL_START, tzinfo=tz)
             if start <= now:
                 continue
-            free_count = sum(1 for free in free_per_person if any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in free))
-            scored.append((-free_count, start.weekday() not in WEEKEND, start, free_count))
-        for _, _, start, free_count in sorted(scored)[:MAX_PROPOSALS]:
-            proposals.append({**_window(start, start + PROPOSAL_LENGTH, tz), "free": free_count, "of": len(free_per_person)})
+            fits = [any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in free) for free in free_per_person]
+            free_count = sum(fits)
+            usual_fits = sum(1 for name, usual in usual_by_name.items()
+                             if any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in usual))
+            scored.append((-free_count, start.weekday() not in WEEKEND, start, free_count, usual_fits))
+        known = len(free_per_person) - len(usual_by_name)
+        for _, _, start, free_count, usual_fits in sorted(scored)[:MAX_PROPOSALS]:
+            # free (a calendar or entered times) and fits_usual_times (usual times only) are counted apart: usual
+            # times say nothing about being free, and one count called both "free"
+            proposals.append({**_window(start, start + PROPOSAL_LENGTH, tz), "free": free_count - usual_fits, "of": known,
+                              "fits_usual_times": usual_fits, "of_usual": len(usual_by_name)})
         proposals.sort(key=lambda w: w["start"])
 
-    if windows and not sources["none"]:
-        note = f"Found common free times for {len(people) - len(sources['none'])} people."
+    # What the windows rest on, in words that don't overclaim: a calendar or entered times show who is free; usual
+    # times only show what people usually prefer ("free" was said for both, and the agent called people free)
+    hard = " and ".join(w for w, on in (("calendars", sources["calendar"]), ("entered times", sources["slots"])) if on)
+    usual = bool(sources["preferred_times"])
+    based_on = (f"{hard} and usual times" if hard and usual else hard if hard else
+                "usual times only" if usual else "nothing yet")
+    if windows and hard and not usual and not sources["none"]:
+        note = f"Times everyone is free, from their {hard}."
+    elif windows and hard:
+        note = (f"Common times: free by {hard} for some, within usual times for the rest"
+                + (", and unknown for others." if sources["none"] else "."))
     elif windows:
-        note = "Common free times for the people whose availability is known; ask the rest, or offer the proposed times."
+        note = ("No calendar or entered times: these times fit everyone's usual times, which says nothing about "
+                "whether anyone is free.")
     else:
-        note = "No shared free time is known yet. Offer the proposed times and let the group pick."
-    known = bool(sources["calendar"] or sources["slots"])
-    based_on = ("calendars and usual times" if known and sources["preferred_times"] else
-                "calendars" if known else "usual times only" if sources["preferred_times"] else "nothing yet")
+        note = "No common time is known yet: offer the proposed times and let the group pick."
     # Who to ask: no calendar or entered times, and the plan's time (or, with no time, any common time) isn't known
     # to work for them. Usual times only count as a fit, never as busy.
     check_with = list(sources["none"])

@@ -95,7 +95,10 @@ def list_for(plan_id: str, user_id: str) -> list[dict]:
         return out
 
 
-def resolve(plan_id: str, suggestion_id: str, user_id: str, accept: bool, expected_version: int | None = None) -> dict:
+def resolve(plan_id: str, suggestion_id: str, user_id: str, accept: bool, expected_version: int | None = None,
+            start_at=None) -> dict:
+    """Accept or dismiss a suggestion. `start_at`: for an accepted time, the time the organizer gave when accepting
+    ("Sunday at 6:30" for a suggested "Sunday"): the plan moves once, to that time, and the suggestion is accepted."""
     uid, sid_ = _uuid(user_id), _uuid(suggestion_id)
     with session_scope() as s:
         plan = plan_edits.locked_plan(s, plan_id, user_id, expected_version)
@@ -108,7 +111,8 @@ def resolve(plan_id: str, suggestion_id: str, user_id: str, accept: bool, expect
         who = s.get(User, part.user_id).display_name if part.user_id else "Someone"
         what = _describe(s, row, plan)
         if accept and row.kind == "time":
-            line = f"{who}'s suggestion was accepted. " + plan_edits.reschedule_in(s, plan, uid, row.proposed_start_at, None)   # resets RSVPs
+            moving_to = plan_edits.parse_when(start_at, plan.timezone) if start_at else row.proposed_start_at
+            line = f"{who}'s suggestion was accepted. " + plan_edits.reschedule_in(s, plan, uid, moving_to, None)   # resets RSVPs
         elif accept and row.kind == "venue":
             plan.selected_option_id, plan.version = row.proposed_option_id, plan.version + 1
             if plan.status == "planning":

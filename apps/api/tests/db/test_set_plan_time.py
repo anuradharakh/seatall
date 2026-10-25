@@ -243,7 +243,7 @@ def test_check_availability_says_usual_times_are_not_calendars_and_who_to_ask(se
     tools.set_plan_time.func(time_of_day="19:00", date=saturday.isoformat(), config=cfg(chat, said="saturday at 7pm"))
     out = tools.check_availability.func(member_ids=[ANU, BESTE, MINHAE], config=cfg(chat))
     assert out["based_on"] in ("usual times only", "calendars and usual times")
-    assert "say nothing about whether anyone is free or busy" in out["usual_times"] and 'never "free" or "busy"' in out["usual_times"]
+    assert "say nothing about whether anyone is free or busy" in out["usual_times"]
     assert out["check_with"] and set(out["check_with"]) <= {"Anu", "Beste", "Minhae"}
     assert "ask them" in out["check_with_note"]
 
@@ -254,3 +254,14 @@ def test_no_one_persons_usual_times_reach_the_model(seeded):
     pref = out["scheduling"]["use_preferred_times"]
     assert all(isinstance(p, str) for p in pref)                                    # names only
     assert "weekday_evening" not in str(out["scheduling"]) and "weekend_morning" not in str(out["scheduling"])
+
+
+def test_usual_times_are_never_handed_over_as_free_windows(seeded):
+    # birthday trace: the list was named common_free_windows even when built only from usual times, and the reply said
+    # "you, Anu, and Minhae are all free"; it is now named for what it is
+    chat = "usual-3"
+    record_participants(chat, ANU, None, [ANU, BESTE, MINHAE])
+    out = tools.check_availability.func(member_ids=[ANU, BESTE, MINHAE], config=cfg(chat))
+    assert out["based_on"] == "usual times only"                                     # nobody here has a calendar
+    assert "common_free_windows" not in out and "within_usual_times" in out
+    assert all("free" not in p for p in out["proposed_times"])
