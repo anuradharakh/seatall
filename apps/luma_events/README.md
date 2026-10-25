@@ -5,7 +5,8 @@ Finds upcoming public events on [Luma](https://luma.com) for SeatAll, through Lu
 `apps/fake_booking`, it stands alone first; SeatAll's agent is connected to it later.
 
 Plan: `EV1` capture the real data, `EV2` keep the token across restarts, `EV3` normalize,
-`EV4` HTTP API, `EV4b` Gemini picks, `EV5` Makefile and docs.
+`EV3b` store the next month's events in Postgres, `EV4` HTTP API, `EV4b` Gemini picks,
+`EV5` Makefile and docs.
 
 ## Auth
 
@@ -18,7 +19,33 @@ The CIMD is hosted on GitHub Pages from the public repo `alberto-avila/luma-mcp-
 private repo (like this one) needs a paid plan, which is why it lives there. Its `client_id` must
 be exactly that URL. If you change the callback port, change `redirect_uris` there too.
 
-## Status: EV1 + EV3 + EV2
+## Status: EV1 + EV3 + EV2 + EV3b
+
+### EV3b: store the next month's events (`scripts/sync.py`, `app/store.py`)
+
+Events are saved in Postgres, schema `luma`, owned by the role `luma_app` (no access to SeatAll's
+`public`), with its own migrations in `migrations/`. Tables and rules: [DATA_MODEL.md](DATA_MODEL.md).
+
+```powershell
+# once (needs the Docker Postgres from the repo root: docker compose up -d)
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m scripts.setup_database     # role luma_app + schema luma
+.\.venv\Scripts\python.exe -m alembic upgrade head       # tables (again after pulling new migrations)
+
+.\.venv\Scripts\python.exe -m scripts.sync               # the 10 default queries, next 30 days, Chicago
+.\.venv\Scripts\python.exe -m scripts.sync --query jazz --days 14
+```
+
+- **Why a sweep.** Luma returns at most 10 events per search, by relevance. The sync searches
+  each query (`SYNC_QUERIES` in `app/config.py`: live music, comedy, food, wine, art, dance party,
+  run club, tech, film, wellness) in each 7-day window: 50 searches, 1 s apart.
+- **Each event once.** A later sync updates the event (guests, sold out, price), adds its query to
+  `queries` and sets `last_seen_at`. `first_seen_at` never changes.
+- **History is kept.** Nothing is deleted, not past events and not events a sync didn't find.
+- **Each run is logged** in `luma.sync_runs`: `ok`, `partial` (some searches failed, the rest are
+  saved) or `failed` (all failed, or not signed in: run `scripts.authorize`).
+- **Tests:** `tests/test_sync.py` runs on `seatall_test` (schema `luma`) with Luma replaced by the
+  recorded fixtures. `pytest -q` needs the Docker Postgres running.
 
 ### EV2: sign in once (`scripts/authorize.py`)
 
