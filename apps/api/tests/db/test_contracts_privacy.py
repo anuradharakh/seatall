@@ -31,7 +31,6 @@ def _private(value, path="result"):
             yield from _private(v, f"{path}[{i}]")
 
 
-@pytest.mark.xfail(strict=True, reason="batch 2: resolve_participants still sends `travel` (home area, travel limit)")
 def test_resolving_people_sends_no_private_profile_data(seeded):
     out = tools.resolve_participants.func(person_names=["Anu", "Minhae"], food_outing=True, config=cfg("priv-1"))
     assert list(_private(out)) == []
@@ -41,3 +40,9 @@ def test_checking_calendars_sends_no_private_profile_data(seeded):
     record_participants("priv-2", BESTE, None, [BESTE, ANU, MINHAE])
     out = tools.check_availability.func(member_ids=[BESTE, ANU, MINHAE], config=cfg("priv-2"))
     assert list(_private(out)) == []
+
+
+def test_in_a_two_person_plan_the_budget_range_isnt_given_away(seeded):
+    out = tools.resolve_participants.func(person_names=["Minhae"], food_outing=True, config=cfg("priv-3"))
+    assert out["member_count"] == 2 and "min" not in out["budget"] and "max" not in out["budget"]
+    assert all(c["description"] == "Budgets differ." for c in out["conflicts"] if c["type"] == "budget")

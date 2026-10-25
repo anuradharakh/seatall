@@ -27,6 +27,8 @@ OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # Batch 2: privacy is in the data now; the strategy files no longer repeat the rule
+        '1b. After resolve_participants, call recall_memory once (query = a few words about the outing) and let the hints nudge your search — they never override what people say now.',
         # Batch 1 (approved 2026-10-25): naming someone adds them; a yes carries out the proposal; suggestions
         '- Adding people to a plan that already exists (private chat): someone joins when the person names them or their group ("add Anu", "add my Thursday group"), now or just before. If resolve_participants says `not_named`, nobody was added: never say they were. Names you add join whoever is already in the plan; to remove someone use exclude_names, and pass replace_people=True only for "just me and X". When the plan already has places, pass options_after_invite="keep" or "refresh" if they said which.',
         '- decide_suggestion: the organizer accepts or dismisses a suggested change; accepting a new time works like reschedule_plan (a summary, then their yes).',
@@ -62,6 +64,8 @@ INTENDED = {
         "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
     ],
     "removed": [
+        # Batch 2: duplicated privacy wording
+        '1b. After resolve_participants, call recall_memory once (query = a few words about the outing) and let the hints nudge your search — they never override what people say now, and you never tell the group whose note something is.',
         # Batch 1: the confirm_invite flow and the old handshake wording
         '- decide_suggestion: the organizer accepts or dismisses a suggested change.',
         "- reschedule_plan / hand_off_plan / cancel_plan: organizer-only plan changes. Like booking, the first call only returns a summary; the organizer's own yes in their next message, then call again with the same details.",

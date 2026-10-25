@@ -76,7 +76,7 @@ def test_what_a_friend_says_about_someone_never_touches_their_profile(seeded):
 def test_a_friends_statement_does_not_override_what_the_person_said_themselves(seeded):
     assert say("one_off", "vibes", ["lively"], speaker=BESTE)["saved"] is True
     out = say("one_off", "vibes", ["quiet"], about="Beste")
-    assert out["saved"] is False and out["reason"] == "they_said_otherwise"
+    assert out["saved"] is False and out["reason"] == "kept_existing" and "Beste" not in out["message"]   # nothing attributed
     assert plan_prefs(BESTE)[0]["vibes"] == ["lively"]
 
 

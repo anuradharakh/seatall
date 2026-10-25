@@ -85,10 +85,11 @@ def _step_for_tool(name: str, result: dict) -> str | None:
             return f"Resolved {who} ({result.get('member_count')} members)"
         return None  # solo — no signal, stay quiet
     if name == "check_availability":
-        nc = result.get("not_connected") or []
-        if nc:
-            return f"Checked calendars ({len(nc)} without one connected)"
-        return "Checked everyone's calendars"
+        by = result.get("people_by_source") or {}
+        without = sum(by.get(k, 0) for k in ("entered_times", "usual_times", "nothing"))
+        if without:
+            return f"Checked calendars ({without} without one connected)"
+        return "Checked everyone's calendars" if by.get("calendar") else None
     if name == "search_places":
         n = result.get("count", 0)
         return f"Found {n} venue{'' if n == 1 else 's'}" if n else None

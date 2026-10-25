@@ -389,9 +389,10 @@ def check_availability(member_ids: list, config: RunnableConfig = None) -> dict:
         # named by what they rest on: "free" only where a calendar or entered times show it (common_free_windows was
         # also used for usual times, and the agent said "you're all free")
         _windows_key(result["based_on"]): [w["label"] for w in result["windows"]],
-        "from_calendar": src["calendar"], "from_entered_times": src["slots"],
-        "from_preferred_times": src["preferred_times"], "no_availability_info": src["none"],
-        "connected": src["calendar"], "not_connected": src["slots"] + src["preferred_times"] + src["none"],
+        # how many people each source covers, not who (the names said whose data comes from where); who to ask is
+        # in check_with, by name, because asking them is the action
+        "people_by_source": {"calendar": len(src["calendar"]), "entered_times": len(src["slots"]),
+                             "usual_times": len(src["preferred_times"]), "nothing": len(src["none"])},
         "proposed_times": [{"label": p["label"],
                             **({"free": p["free"], "of": p["of"]} if p["of"] else {}),
                             **({"fits_usual_times": p["fits_usual_times"], "of_usual": p["of_usual"]}
@@ -1524,6 +1525,23 @@ ALL_TOOLS = [
     hand_off_plan,
     cancel_plan,
 ]
+
+def _for_model(tool):
+    """Every tool's result passes through privacy.for_model (batch 2): private profile data never reaches the model,
+    whichever tool returns it. functools.wraps keeps the signature, which LangChain reads to inject `config`."""
+    import functools
+    from app.agents.privacy import for_model
+    inner = tool.func
+
+    @functools.wraps(inner)
+    def guarded(*args, **kwargs):
+        speaker = current_ids(kwargs.get("config"))[0] if kwargs.get("config") else None
+        return for_model(inner(*args, **kwargs), speaker)
+    tool.func = guarded
+    return tool
+
+
+ALL_TOOLS = [_for_model(t) for t in ALL_TOOLS]
 
 # The restaurant tools (S24b2), bound according to routing's restaurant level (app/agents/routing.restaurant_level):
 # "full" (the default, and routing off or shadow) binds every tool; "search" leaves out the table check and booking

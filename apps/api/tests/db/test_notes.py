@@ -72,7 +72,7 @@ def test_recall_uses_only_people_still_in_the_plan_and_never_names_them(store, s
     texts = [m["text"] for m in out["memories"]]
     assert "this group loves sunday brunch" in texts and "alberto prefers quiet brunch places" in texts
     assert all("beste" not in t for t in texts)                                                            # declined person's data unused
-    assert {m["about"] for m in out["memories"]} == {"the group", "someone in the plan"}                  # no names, no ids
+    assert {m["about"] for m in out["memories"]} == {"the group", "you"}       # the group's and the speaker's own, no ids
     assert ALBERTO not in str(out) and BESTE not in str(out)
     assert store.search(notes.group_ns(gid), limit=1)[0].value["last_used_at"]                             # recall records its use
 
