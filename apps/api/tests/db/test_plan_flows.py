@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.agents.tools import (cancel_plan, hand_off_plan, rank_venues, reschedule_plan, resolve_participants,
+from app.agents.tools import (cancel_plan, hand_off_plan, rank_venues, set_plan_time, resolve_participants,
                               suggest_change)
 from app.db.models import Booking, Message, Notification, Plan, PlanOption, PlanParticipant, PlanSuggestion
 from app.db.session import session_scope
@@ -191,7 +191,7 @@ def test_cancelling_a_plan_without_a_booking_alerts_everyone_else(client, seeded
 # ── the chat tools ───────────────────────────────────────────────────────────
 def test_the_chat_tools_follow_the_same_rules(seeded):
     chat = str(sid("group-chat", "veg_friends"))                    # Alberto (admin) + others
-    cfg = lambda u: {"configurable": {"user_id": u, "thread_id": chat}}
+    cfg = lambda u, said="can we do 1pm": {"configurable": {"user_id": u, "thread_id": chat, "run": {"user_message": said}}}
     resolve_participants.func(config=cfg(ALBERTO), people_text="")
     with session_scope() as s:
         pid = s.scalar(select(Plan.id).where(Plan.thread_id == chat))
@@ -202,10 +202,12 @@ def test_the_chat_tools_follow_the_same_rules(seeded):
     assert mine["done"] is True and mine["status"] == "open"
     assert suggest_change.func(kind="time", config=cfg(others[0]))["done"] is False                          # needs a date and time
 
-    asked = reschedule_plan.func(date=day, time_of_day="1pm", config=cfg(ALBERTO))
-    assert asked["done"] is False and asked["needs_confirmation"] is True
-    assert reschedule_plan.func(date=day, time_of_day="1pm", config=cfg(others[0]))["done"] is False   # not the organizer
-    moved = confirm_flow(reschedule_plan, cfg(ALBERTO), date=day, time_of_day="1pm")
+    first = set_plan_time.func(date=day, time_of_day="7pm", config=cfg(ALBERTO, "dinner at 7pm"))
+    assert first["done"] is True and "needs_confirmation" not in first                  # a first time: saved at once
+    asked = set_plan_time.func(date=day, time_of_day="1pm", config=cfg(ALBERTO))
+    assert asked["done"] is False and asked["needs_confirmation"] is True                 # moving it: their yes first
+    assert set_plan_time.func(date=day, time_of_day="1pm", config=cfg(others[0]))["suggested"] is True   # not the organizer
+    moved = confirm_flow(set_plan_time, cfg(ALBERTO), date=day, time_of_day="1pm")
     assert moved["done"] is True and moved["revision"] == 2
 
     assert cancel_plan.func(config=cfg(ALBERTO))["needs_confirmation"] is True

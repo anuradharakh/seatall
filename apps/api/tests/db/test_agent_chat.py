@@ -165,6 +165,29 @@ def test_the_person_the_agent_asked_can_answer_without_mentioning_it(client, scr
     assert len(calls) == 2
 
 
+def test_a_plain_yes_reaches_the_agent_when_a_proposal_waits_for_it(client, scripted_agent):
+    """test_001 (batch 4b run): "I'll move it to Sunday at 6:30 PM; everyone confirms again" asks for a yes without a
+    question mark, so the organizer's plain "yes" was skipped as chatter and nothing moved."""
+    from datetime import datetime, timedelta, timezone
+    from app.db.models import PendingAction, Plan
+    from app.persistence.plans import record_participants
+    replies, calls = scripted_agent
+    replies += ["I'll move it to Sunday at 6:30 PM. Everyone will be asked to confirm again."]
+    record_participants(GROUP_CHAT, ALBERTO, None, [ALBERTO])
+    post(client, GROUP_CHAT, "@SeatAll move it to Sunday at 6:30pm")
+    post(client, GROUP_CHAT, "ok")                                          # no proposal waiting: not an answer
+    assert len(calls) == 1
+    replies += ["I'll move it to Sunday at 6:30 PM. Everyone will be asked to confirm again."]
+    post(client, GROUP_CHAT, "@SeatAll move it to Sunday at 6:30pm")
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == GROUP_CHAT))
+        now = datetime.now(timezone.utc)
+        s.add(PendingAction(plan_id=plan.id, user_id=__import__("uuid").UUID(ALBERTO), kind="reschedule",
+                            params={"start": "x"}, summary="Move the plan", created_at=now, expires_at=now + timedelta(minutes=10)))
+    post(client, GROUP_CHAT, "yes")
+    assert [c["message"] for c in calls][-1] == "yes"
+
+
 def test_somebody_else_answering_does_not_run_the_agent(client, scripted_agent):
     replies, calls = scripted_agent
     replies += ["What's your phone number?"]

@@ -7,6 +7,7 @@
 
 import logging
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import re
 from typing import Optional
 
@@ -1204,7 +1205,7 @@ def update_plan_details(title: Optional[str] = None, party_size: Optional[int] =
                         occasion: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Change the plan's title, party size, budget tier (1-4) or occasion (ORGANIZER ONLY; anyone may set an occasion
     the plan doesn't have yet). It changes them at once: nobody else's agreement depends on these. For the area,
-    search with area= (it saves it); for the time use reschedule_plan.
+    search with area= (it saves it); for the time use set_plan_time.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)
@@ -1275,7 +1276,7 @@ def decide_suggestion(accept: bool, suggestion_id: Optional[str] = None, config:
     pick = chosen[0]
     if accept and pick["kind"] == "time":
         # moving the plan resets everyone's answer: the organizer's own yes, checked by the server (it used to be a
-        # model-set `confirmed` flag), through the same gate as reschedule_plan
+        # model-set `confirmed` flag), through the same gate as moving the time
         # the organizer's own day and time, when they gave one while accepting ("ok, Sunday at 6:30pm" for a
         # suggested Sunday): the summary used to show the suggestion's 7 PM and the 6:30 was lost
         start = _organizer_time(config, plan_id, pick["proposed_start_at"]) or pick["proposed_start_at"]
@@ -1370,27 +1371,61 @@ def _not_organizer(plan_id: str, user_id: str) -> dict | None:
 
 
 @tool
-def set_plan_time(time_of_day: str, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
-    """Save the day and time the ORGANIZER just gave for a plan that has NO time yet ("dinner Friday at 8").
-
-    `date` is the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD, on the user's calendar; `time_of_day` a clock time ("20:00", "8pm") or a named time
-    ("dinner", "lunch"), at the venue. Nothing needs confirming: nothing was agreed before. If the plan already has
-    a time, use reschedule_plan (the organizer's yes); if someone else gave the time, it's a suggestion
-    (suggest_change), the organizer decides. If the chat has no plan yet, this starts one (in a group chat, with
-    the group), so the time is never lost.
+def set_plan_time(time_of_day: Optional[str] = None, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
+    """The plan's day and time, from the person's own words ("dinner Friday at 8", "can we move it to Sunday at
+    6:30?", "how about lunch instead?"). The server works out what it means from who is speaking and whether the plan
+    has a time, so this is the one tool for a time:
+      - the organizer, and the plan has no time yet: saved at once (nothing was agreed before).
+      - the organizer, and the plan has a time: moving it asks everyone to confirm again, so the first call returns a
+        summary (needs_confirmation); on their own yes in their next message, calling again carries out exactly what
+        was proposed. A new time on the day someone suggested accepts that suggestion. A booked plan can't be moved:
+        the booking has to be cancelled first.
+      - anyone else: it becomes a suggestion (`suggested`); the organizer decides.
+    `date` is the day as the person said it ("Friday", "next Friday", "tomorrow", "the 24th") or YYYY-MM-DD, on the
+    user's calendar (leave it out to keep the plan's own day); `time_of_day` a clock time ("20:00", "8pm") or a named
+    time ("dinner", "lunch"), at the venue (leave it out when they named only a day: the plan's own time is kept). If the chat has no plan yet, this starts one (in a group chat, with the
+    group), so the time is never lost.
     When the plan already has places, `tables_at_new_time` says whether each restaurant or bar still has a table at
     the new time (no_table_at_time with `alternatives`, no_tables_that_day): the group needs to know before voting.
     """
-    date, asked = _day(config, date, time_of_day)
-    if asked:
-        return asked
+    # One tool instead of set_plan_time / reschedule_plan / suggest_change for a time (batch 4b): the model chose
+    # among them by facts the code knows (who is the organizer, whether the plan has a time), and got it wrong some
+    # of the time (test_001: the organizer moved the time with reschedule_plan instead of accepting the suggestion).
     user_id, chat_id = current_ids(config)
     _, venue_tz = current_timezones(config)
     plan_id = _plan_id_or_none(config, chat_id)
-    if plan_id:
-        refused = _not_organizer(plan_id, user_id)
-        if refused:
-            return {**refused, "message": "Only the organizer sets the plan's time; record it as a suggestion (suggest_change)."}
+    organizer = bool(plan_id) and _not_organizer(plan_id, user_id) is None
+    if organizer:
+        stored = _stored(config, plan_id, user_id, "reschedule")          # their yes to a move proposed before
+        if stored and stored.get("suggestion"):
+            return _accept_time_suggestion(config, plan_id, user_id, stored)
+        if stored and _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is None:
+            return _moved(plan_id, lambda: _guarded(lambda: plan_edits.reschedule(plan_id, user_id, stored["start"])))
+    date, asked = _day(config, date, time_of_day)
+    if asked:
+        return asked
+    if plan_id and time_of_day is None and date:
+        time_of_day = _plan_clock(plan_id)             # "can we do Sunday instead?": the plan's own time, on Sunday
+    if time_of_day is None:
+        return {"done": False, "message": "No time was given: check calendars (check_availability) or ask what time "
+                                          "suits them."}
+    if plan_id and not said_a_time_here(config):
+        # a time comes only from the person's own words; a day alone ("can we do Sunday instead?") keeps the plan's time
+        kept = _plan_clock(plan_id) if date and _said_a_day(config) else None
+        if not kept:
+            return {"done": False, "message": "They didn't say a time in this message: don't pick one. Check calendars "
+                                              "(check_availability) or ask what time suits them."}
+        time_of_day = kept
+    if plan_id and not organizer:
+        try:
+            when = _when(date, time_of_day, venue_tz, plan_id)
+        except PlanActionError as exc:
+            return {"done": False, "message": exc.message}
+        out = _guarded(lambda: plan_suggestions.create(plan_id, user_id, "time", when, None, None))
+        return {**out, "suggested": True, "note": "Only the organizer changes the time: this is a suggestion for them."} \
+            if out.get("done", True) else out
+    if plan_id and _start(plan_id) is not None:
+        return _move_time(config, plan_id, user_id, date, time_of_day, venue_tz)
     if not said_a_time_here(config):
         return {"done": False, "message": "They didn't say a time in this message: don't pick one. Check calendars "
                                           "(check_availability) or ask what time suits them."}
@@ -1407,46 +1442,49 @@ def set_plan_time(time_of_day: str, date: Optional[str] = None, config: Runnable
     return _moved(plan_id, lambda: _guarded(lambda: plan_edits.set_first_time(plan_id, user_id, when)))
 
 
-@tool
-def reschedule_plan(time_of_day: str, date: Optional[str] = None, config: RunnableConfig = None) -> dict:
-    """Move the plan to a new date and time (ORGANIZER ONLY). Everyone else is asked to confirm again.
+def _said_a_day(config) -> bool:
+    """Whether the person's own message names a day ("Sunday", "the 30th", "tomorrow")."""
+    from app.services import clock
+    from app.services.time_text import resolve_day
+    user_tz, _ = current_timezones(config)
+    return resolve_day(run_state(config).get("user_message") or "", clock.today_in(user_tz))[0] in ("date", "ambiguous")
 
-    `time_of_day` can be a named time ("lunch", "afternoon", "evening") or a clock time; `date` is only needed
-    for a different day (it is the plan's own day otherwise).
 
-    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
-    their next message, calling it again carries out exactly what was proposed. A booked plan can't be moved: the
-    booking has to be cancelled first.
-    When the plan already has places, `tables_at_new_time` says whether each restaurant or bar still has a table at
-    the new time (no_table_at_time with `alternatives`, no_tables_that_day): the group needs to know before voting.
-    """
-    user_id, chat_id = current_ids(config)
-    _, venue_tz = current_timezones(config)
-    plan_id = _plan_id_or_none(config, chat_id)
-    if not plan_id:
-        return {"done": False, "message": "There is no plan in this chat yet."}
-    refused = _not_organizer(plan_id, user_id)
-    if refused:
-        return refused
-    stored = _stored(config, plan_id, user_id, "reschedule")
-    if stored and stored.get("suggestion"):
-        return _accept_time_suggestion(config, plan_id, user_id, stored)      # they said yes to someone's suggestion
-    if stored:
-        moment = datetime.fromisoformat(stored["start"])
-        if _propose_or_go(config, plan_id, user_id, "reschedule", stored, "") is None:
-            return _moved(plan_id, lambda: _guarded(lambda: plan_edits.reschedule(plan_id, user_id, moment.isoformat())))
-    date, asked = _day(config, date, time_of_day)
-    if asked:
-        return asked
+def _plan_clock(plan_id: str) -> str | None:
+    """The plan's own local clock time ("19:00"), or None when it has no time."""
+    start = _start(plan_id)
+    return start.astimezone(ZoneInfo(_plan_tz(plan_id))).strftime("%H:%M") if start else None
+
+
+def _move_time(config, plan_id: str, user_id: str, date, time_of_day, venue_tz: str) -> dict:
+    """The organizer moves a plan that has a time: a summary first, through the gate. On the day of someone's open
+    time suggestion, it accepts that suggestion (with the organizer's own time) instead of leaving it open."""
+    from app.services import clock
     try:
         when = _when(date, time_of_day, venue_tz, plan_id)
     except PlanActionError as exc:
         return {"done": False, "message": exc.message}
     moment = plan_edits.parse_when(when, venue_tz)
-    blocked = _propose_or_go(config, plan_id, user_id, "reschedule", {"start": moment.isoformat()},
-                             f"Move the plan to {plan_edits.when_text(moment, venue_tz)}. Everyone else will be asked to confirm again.")
+    tz = clock.zone(_plan_tz(plan_id))
+    try:
+        same_day = [x for x in plan_suggestions.list_for(plan_id, user_id) if x["status"] == "open" and
+                    x["kind"] == "time" and x.get("proposed_start_at") and
+                    datetime.fromisoformat(x["proposed_start_at"]).astimezone(tz).date() == moment.astimezone(tz).date()]
+    except PlanActionError:
+        same_day = []
+    text = plan_edits.when_text(moment, venue_tz)
+    if len(same_day) == 1:
+        pick = same_day[0]
+        params = {"start": moment.isoformat(), "suggestion": pick["id"]}
+        summary = f"Move the plan to {text} ({pick['by'] or 'someone'}'s suggestion). Everyone is asked to confirm again."
+    else:
+        params, summary = {"start": moment.isoformat()}, f"Move the plan to {text}. Everyone else will be asked to confirm again."
+    blocked = _propose_or_go(config, plan_id, user_id, "reschedule", params, summary)
     if blocked:
         return {"done": False, **blocked}
+    if params.get("suggestion"):
+        return _moved(plan_id, lambda: _guarded(lambda: plan_suggestions.resolve(plan_id, params["suggestion"], user_id,
+                                                                                 True, start_at=params["start"])))
     return _moved(plan_id, lambda: _guarded(lambda: plan_edits.reschedule(plan_id, user_id, when)))
 
 
@@ -1563,7 +1601,6 @@ ALL_TOOLS = [
     update_plan_details,
     set_plan_time,
     switch_plan,
-    reschedule_plan,
     hand_off_plan,
     cancel_plan,
 ]

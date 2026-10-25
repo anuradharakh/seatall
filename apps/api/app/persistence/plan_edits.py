@@ -92,7 +92,7 @@ def set_first_time(plan_id: str, user_id: str, start_at) -> dict:
         plan = locked_plan(s, plan_id, user_id, statuses=OPEN)
         if plan.start_at is not None:
             raise PlanActionError("conflict", f"The plan already has a time ({when_text(plan.start_at, plan.timezone)}); "
-                                              "to change it, use reschedule_plan")
+                                              "moving it needs the organizer's yes (set_plan_time asks for it)")
         start = parse_when(start_at, plan.timezone)
         if start <= datetime.now(timezone.utc):
             raise PlanActionError("invalid", "That time is already past")

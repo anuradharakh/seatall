@@ -79,6 +79,17 @@ def _needs(summary: str, why: str) -> dict:
     }
 
 
+def waiting_for(user_id: str, plan_ids: list) -> bool:
+    """Whether this person has a proposal in one of these plans still waiting for their yes."""
+    uid, pids = _uuid(user_id), [p for p in map(_uuid, plan_ids) if p]
+    if uid is None or not pids:
+        return False
+    with session_scope() as s:
+        return s.scalar(select(PendingAction.id).where(
+            PendingAction.user_id == uid, PendingAction.plan_id.in_(pids), PendingAction.status == "pending",
+            PendingAction.expires_at > datetime.now(timezone.utc)).limit(1)) is not None
+
+
 def confirmed_proposal(plan_id, user_id: str, kind: str, run: dict | None) -> dict | None:
     """What this person was asked to confirm, if their message in THIS run is a clear yes to it: the latest pending
     proposal of this kind, made in an earlier run and not expired. Its params are what the tool carries out, so the

@@ -6,6 +6,7 @@ Run with local Postgres up:  make test-db
 """
 
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -251,13 +252,15 @@ def test_the_real_runner_never_lets_a_run_approve_its_own_action(env):
         with session_scope() as s:
             return s.get(Plan, uuid.UUID(plan_id)).start_at
 
-    assert start_at() is None
-    run(env, [call("reschedule_plan", **when), say("Shall I move it to Dec 18 at 1 PM?")], "move it to Dec 18 at 1pm")
-    assert start_at() is None                                                # first call: proposed, not done
+    first = datetime(2026, 12, 17, 1, 0, tzinfo=timezone.utc)
+    with session_scope() as s:
+        s.get(Plan, uuid.UUID(plan_id)).start_at = first                   # a plan with a time: moving it needs a yes
+    run(env, [call("set_plan_time", **when), say("Shall I move it to Dec 18 at 1 PM?")], "move it to Dec 18 at 1pm")
+    assert start_at() == first                                               # first call: proposed, not done
 
-    run(env, [call("reschedule_plan", **when), say("Not yet, I need a clear yes")], "hmm, what about everyone else?")
-    assert start_at() is None                                                # an unclear reply is not consent
+    run(env, [call("set_plan_time", **when), say("Not yet, I need a clear yes")], "hmm, what about everyone else?")
+    assert start_at() == first                                               # an unclear reply is not consent
 
-    run(env, [call("reschedule_plan", **{**when, "time_of_day": "3pm"}), say("Moved")], "yes")
-    assert start_at() is not None and start_at().hour in (19, 20)           # 1 PM Chicago: what they said yes to, not
+    run(env, [call("set_plan_time", **{**when, "time_of_day": "3pm"}), say("Moved")], "yes")
+    assert start_at() != first and start_at().hour in (19, 20)           # 1 PM Chicago: what they said yes to, not
                                                                              # the 3 PM the model passed after the yes

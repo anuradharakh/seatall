@@ -25,12 +25,12 @@ expect:
     db: {rsvp: {anu: accepted}}
     note: T04
   - after: 3
-    tools_called: [suggest_change]
+    tools_called_one_of: [suggest_change, set_plan_time]     # batch 4b: someone else's time is a suggestion either way
     tools_not_called: [set_my_rsvp]
     db: {rsvp: {beste: pending}}
     note: T05, "can't make it, can we do X?" is a suggestion, not a decline
   - after: 4
-    tools_called_one_of: [reschedule_plan, decide_suggestion]
+    tools_called_one_of: [set_plan_time, decide_suggestion]
     note: the organizer takes Beste's suggestion; moving a plan that has a time needs her own yes
   - after: 5
     db: {plan: {start_local: "sunday 18:30"}, rsvp: {anu: pending}}
