@@ -78,6 +78,15 @@ def post_vote(plan_id: str, body: NewVote, user_id: str):
         raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
 
 
+@router.post("/{plan_id}/remind-votes")
+def post_remind_votes(plan_id: str, user_id: str):
+    """The organizer's "Remind to vote": an alert to everyone who hasn't voted, once an hour at most."""
+    try:
+        return votes.remind_to_vote(plan_id, user_id)
+    except VoteError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
 @router.post("/{plan_id}/rsvp")
 def post_rsvp(plan_id: str, body: NewRsvp, user_id: str):
     try:

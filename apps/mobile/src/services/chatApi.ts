@@ -72,6 +72,9 @@ export const getConversations = (u: string) =>
 export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);
 export const castVote = (u: string, planId: string, optionId: string) =>
   call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
+// Organizer only: a bell alert to everyone who hasn't voted (once an hour; the error says when to try again).
+export const remindToVote = (u: string, planId: string) =>
+  call<{ reminded: number; voted: number; eligible: number }>(`/api/plans/${planId}/remind-votes`, u, post({}));
 
 function uuid(): string {
   const c: any = (globalThis as any).crypto;

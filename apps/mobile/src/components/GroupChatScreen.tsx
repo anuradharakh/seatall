@@ -3,7 +3,7 @@ import { View, Text, TextInput, Pressable, FlatList, ScrollView, StyleSheet } fr
 
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { castVote, getMessages, getPlan, postMessage } from "../services/chatApi";
+import { castVote, getMessages, getPlan, postMessage, remindToVote } from "../services/chatApi";
 import { subscribe } from "../services/liveStream";
 import { ConvMessage, MyGroup, OptionVenue, PlanView, User, VoteSummary } from "../types";
 import Chip from "./Chip";
@@ -192,6 +192,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
+  const [reminder, setReminder] = useState<string | null>(null);
   const planId = card.plan_id;
   const refresh = useCallback(() => { if (planId) getPlan(me.user_id, planId).then(setPlan).catch(() => {}); }, [planId, me.user_id]);
 
@@ -217,6 +218,15 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
     weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: plan?.timezone,
   }) + ` · party of ${active.party_size}` : "";
   const votes = (id?: string) => plan?.votes.options.find((o) => o.option_id === id)?.votes ?? 0;
+  const isOrganizer = plan?.organizer_id === me.user_id;
+  const showRemind = !!planId && isOrganizer && !closed && !active && !!plan && !plan.votes.all_voted && plan.votes.eligible > 1;
+  const remind = async () => {
+    if (!planId) return;
+    try {
+      const r = await remindToVote(me.user_id, planId);
+      setReminder(r.reminded ? `Reminded ${r.reminded} ${r.reminded === 1 ? "person" : "people"}` : "Everyone has voted");
+    } catch (e: any) { setReminder(e.message); }
+  };
 
   return (
     <View>
@@ -274,6 +284,14 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         );
       })}
     </ScrollView>
+    {showRemind && (
+      <View style={[styles.row, styles.remindRow]}>
+        <Text style={styles.count}>{reminder ?? `${plan!.votes.voted} of ${plan!.votes.eligible} voted`}</Text>
+        <Pressable onPress={remind} style={styles.voteBtn}>
+          <Text style={styles.voteText}>Remind to vote</Text>
+        </Pressable>
+      </View>
+    )}
     </View>
   );
 }
@@ -335,6 +353,7 @@ const styles = StyleSheet.create({
   count: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.muted },
   bookBtn: { marginLeft: "auto", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: COLORS.good },
   bookText: { fontFamily: FONT.bold, fontSize: 12, color: "#fff" },
+  remindRow: { paddingHorizontal: 6, marginTop: 8, gap: 8 },
 
   voteCard: { backgroundColor: COLORS.paperDeep, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: 14, marginBottom: 12 },
   voteKicker: { fontFamily: FONT.bold, fontSize: 10.5, color: COLORS.primary, letterSpacing: 1.2 },

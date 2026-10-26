@@ -89,3 +89,45 @@ def cast_vote(plan_id: str, user_id: str, option_id: str) -> dict:
         save_message(str(conv), user_id, f"{voter} voted for {option.name}. {_headline(card)}", sender_type="system",
                      plan_id=plan_id, card=card, card_type="vote")
     return {**card, "my_vote": str(option.id)}
+
+
+REMIND_EVERY_MINUTES = 60      # one vote reminder per plan an hour, so a tap twice never spams anyone
+REMINDER_TEXT = "asked you to vote on the places"
+
+
+def remind_to_vote(plan_id: str, user_id: str) -> dict:
+    """The organizer's "Remind to vote" (Beste, 2026-10-25): a bell alert to each person in the plan who hasn't voted
+    yet, and one line in the plan chat with counts only, never who. Organizer only; at most once an hour per plan."""
+    from datetime import datetime, timedelta, timezone
+    from app.db.models import Notification
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    with session_scope() as s:
+        plan = s.get(Plan, pid) if pid else None
+        if plan is None:
+            raise VoteError("not_found", "Plan not found")
+        if plan.organizer_id != uid:
+            raise VoteError("forbidden", "Only the organizer can remind people to vote")
+        if plan.status not in OPEN:
+            raise VoteError("conflict", "This plan is no longer open for voting")
+        card = summary(s, plan)
+        if not card["options"]:
+            raise VoteError("conflict", "There are no places to vote on yet")
+        voted = set(s.scalars(select(PlanVote.participant_id).where(PlanVote.plan_id == plan.id)))
+        waiting = [p.user_id for p in _eligible(s, plan.id) if p.id not in voted and p.user_id != uid]
+        if not waiting:
+            return {"reminded": 0, "voted": card["voted"], "eligible": card["eligible"], "message": "Everyone has voted."}
+        last = s.scalar(select(func.max(Notification.created_at)).where(
+            Notification.plan_id == plan.id, Notification.type == "reminder", Notification.body.contains(REMINDER_TEXT)))
+        wait = last + timedelta(minutes=REMIND_EVERY_MINUTES) - datetime.now(timezone.utc) if last else None
+        if wait and wait.total_seconds() > 0:
+            minutes = max(1, round(wait.total_seconds() / 60))
+            raise VoteError("conflict", f"People were reminded recently; you can remind them again in {minutes} min.")
+        name = s.get(User, uid).display_name
+        from app.persistence.plan_edits import when_text
+        what = plan.title or (f"the plan on {when_text(plan.start_at, plan.timezone)}" if plan.start_at else "your plan")
+        plan_chat.notify(s, plan, "reminder", f"{name} {REMINDER_TEXT} for {what}.", actor=uid, only=waiting)
+        conv = plan_chat.conversation_id(s, plan)
+        line = (f"{name} reminded everyone who hasn't voted yet ({card['voted']} of {card['eligible']} "
+                f"{'has' if card['voted'] == 1 else 'have'} voted).")
+    plan_chat.announce(conv, user_id, line, plan_id)
+    return {"reminded": len(waiting), "voted": card["voted"], "eligible": card["eligible"]}
