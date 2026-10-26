@@ -101,9 +101,15 @@ One agent stays in charge; Jev only answers **three short questions in one call*
 
 | `SEATALL_ROUTING` | Effect |
 |---|---|
-| `shadow` (default) | Ask and log only, in a background thread: no added delay, the prompt does not change |
-| `on` | A "# The outing" block in the prompt ("Outing: Bar (Food & Drinks, 0.91). Booked as walk-in or a table…", "Where: …", "Occasion: Birthday (Celebrate someone). …") and the strategy sections: the activity's (`food_drinks`, `things_to_do`, `hangouts`; `hangouts` whenever it is at someone's home) plus `celebrations` when there is an occasion |
+| `on` (default since S24c batch 7) | A "# The outing" block in the prompt ("Outing: Bar (Food & Drinks, 0.91). Booked as walk-in or a table…", "Where: …", "Occasion: Birthday (Celebrate someone). …") and the strategy sections: the activity's (`food_drinks`, `things_to_do`, `hangouts`; `hangouts` whenever it is at someone's home) plus `celebrations` when there is an occasion |
+| `shadow` | Ask and log only, in a background thread: no added delay, the prompt does not change |
 | `off` | Nothing |
+
+**Why on (S24c batch 7, 2026-10-25).** Real Jev on the 126 labelled cases, 3 repeats (`make eval-routing`): What
+99.2%, Where 100%, Occasion 99.2%, the restaurant level 100% (it never left the restaurant tools out of a restaurant
+outing), median 89 ms. The full scenario comparison on the same code: on 63 of 63, off 62 of 63, Gemini input tokens
+about 3% lower with it on. With no outing picked (off, shadow, Jev down, nothing certain) every outing file is in the
+prompt, so switching back is one setting. Open: Jev's price per call, to weigh against the tokens it saves.
 
 The sheet's numbers are the team's estimates: they only ever appear as "typical" hints, never as facts, filters or quotes. Real data (Google Places, the booking service, later SeatGeek) wins. **The restaurant flow and tools only when they're needed (S24b2).** The restaurant flow is two strategy files: `restaurants.md` (finding and ranking places, the venue-card buttons) and `tables.md` (checking a table and booking). Live routing picks a level (`routing.restaurant_level`), and the prompt and the bound tools follow it (`tools.tools_for`; `orchestrator.build_agent` picks the bound model per call, every tool stays registered):
 

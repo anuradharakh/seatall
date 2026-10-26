@@ -79,8 +79,10 @@ BOOKING = {
 
 
 def mode() -> str:
-    m = os.getenv("SEATALL_ROUTING", "shadow").lower()
-    return m if m in ("off", "shadow", "on") else "shadow"
+    # on by default since S24c batch 7 (2026-10-25): real Jev got the restaurant level right in 378 of 378 calls, the
+    # scenarios passed 63 of 63 (off 62), and it used fewer Gemini tokens. Without JEV_API it changes nothing.
+    m = os.getenv("SEATALL_ROUTING", "on").lower()
+    return m if m in ("off", "shadow", "on") else "on"
 
 
 def threshold() -> float:

@@ -170,6 +170,10 @@ costs up to 19% on restaurant flows). The scenarios replay recorded Jev answers,
    planning" (that hides the restaurant tools when they are needed). **Off** otherwise: the per-outing strategy files
    then stay in the prompt for every outing.
 
+**Decided 2026-10-25: on by default.** Step 1: on 63 of 63, off 62 of 63, Gemini input tokens 3.36M vs 3.48M. Step 2,
+real Jev on 126 cases × 3: What 99.2%, Where 100%, Occasion 99.2%, the restaurant level 100% (it never called a
+restaurant outing "home" or "not planning"), median 89 ms, p95 135 ms. Still open: Jev's price per call.
+
 ## Decisions needed
 
 Agreed 2026-10-24 (Beste: "start with batch 0 and continue until you complete all batches"): the plan as written,
