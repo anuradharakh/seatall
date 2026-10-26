@@ -19,6 +19,22 @@ def no_live_speak_gate(monkeypatch):
     monkeypatch.setenv("SEATALL_ROUTING", "off")         # S24b: no background Jev call in tests; routing tests opt in
 
 
+class _NoLiveAgent:
+    def __getattr__(self, name):
+        raise RuntimeError("the live agent (Gemini) is off in tests: swap in a scripted model or fake run_agent_stream")
+
+
+@pytest.fixture(autouse=True)
+def no_live_agent(monkeypatch):
+    """The real agent calls Gemini, and its memory is bound to the DATABASE_URL of its first import (the dev
+    database in a full run). Tests never use it: a chat message that reaches it gets the "Sorry" reply. Agent
+    tests swap in a scripted model (`runner.agent`) or fake `run_agent_stream`."""
+    import sys
+    runner = sys.modules.get("app.agents.runner")      # importing it here would build the real agent
+    if runner is not None:
+        monkeypatch.setattr(runner, "agent", _NoLiveAgent())
+
+
 from app.data import directory
 from tests.fixtures.mock_users import GUESTS, USERS
 from tests.fixtures.mock_groups import GROUPS
