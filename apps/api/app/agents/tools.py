@@ -1109,8 +1109,9 @@ def get_plan_status(config: RunnableConfig = None) -> dict:
     """Where the current plan's group decision stands, read from the database now: RSVP counts and
     who hasn't answered, vote counts per option, who hasn't voted, the leading option (several on a
     tie), open suggestions, any booking, `blocks_booking` (no_options, no_time: a booking needs a place and a
-    time) and `open_items` (pending_rsvps, votes_missing, vote_tie, open_suggestions: worth mentioning, but votes
-    are advisory and the organizer may book anyway). `rsvp.participants` counts everyone on the plan.
+    time; no_votes: nobody has voted yet) and `open_items` (pending_rsvps, votes_missing, vote_tie, open_suggestions:
+    worth mentioning; the organizer may still book the top choice). `vote_rule` says how votes decide what can be
+    booked. `rsvp.participants` counts everyone on the plan.
     Call it before nudging people or telling the group how things stand. Report in aggregate
     ("3 of 5 are in, 1 hasn't voted"); never say which option a particular person voted for.
     """
@@ -1125,7 +1126,8 @@ def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
     rank_venues). One vote per person; voting again moves it. Use it only when the person in the message
     addressed to you picks an option for themselves ("I vote Alpha", "Beta for me"); never for what
     someone else said they want, and never because the chat seems to agree. The voter is always the
-    speaker, known from the chat, and the group sees a vote card. Votes are advisory: the organizer books.
+    speaker, known from the chat, and the group sees a vote card. The organizer votes like anyone, at any time. To
+    book, the place needs at least one vote and must be the top choice (a tie for the top is fine).
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)

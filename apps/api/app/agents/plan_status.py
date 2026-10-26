@@ -147,14 +147,40 @@ def _deciding(f: dict) -> str:
         after.append(f"{r['pending']} of {r['participants']} haven't said if they're in")
     tail = ("; " + "; ".join(after)) if after else ""
     leading = v["leading"]
-    if len(leading) > 1:
-        return f"places to vote on, tied between {' and '.join(o['name'] or 'an option' for o in leading)}: the organizer picks which to book{tail}"
+    if v["eligible"] <= 1:
+        return f"places to choose from: the organizer can book whichever they like{tail}"       # alone: no vote needed
     if not v["voted"]:
-        return f"places to vote on and no votes yet (votes are advisory: the organizer may book any time){tail}"
+        return (f"places to vote on and no votes yet: booking needs at least one vote, and anyone in the plan can "
+                f"vote, the organizer too (cast_my_vote){tail}")
+    if len(leading) > 1:
+        return (f"{v['voted']} of {v['eligible']} have voted, tied for the top: "
+                f"{' and '.join(o['name'] or 'an option' for o in leading)}; the organizer can book either{tail}")
     if not v["all_voted"]:
-        return (f"{v['voted']} of {v['eligible']} have voted, most votes so far: {leading[0]['name']}; the organizer can "
-                f"book it now or wait for the others{tail}")
-    return f"everyone has voted: {leading[0]['name']} is the group's pick; the organizer books it (book_reservation){tail}"
+        return (f"{v['voted']} of {v['eligible']} have voted, top choice so far: {leading[0]['name']}; the organizer can "
+                f"book it now or wait for more votes{tail}")
+    return f"everyone has voted: {leading[0]['name']} is the top choice; the organizer can book it (book_reservation){tail}"
+
+
+VOTE_RULE = "To book, the place needs at least one vote and must be the top choice (a tie for the top is fine)."
+
+
+def vote_refusal(tally: dict, option_id: str) -> dict | None:
+    """The booking rule for votes (pure; Beste, 2026-10-26), the same for the Book button and the chat. None = this
+    option may be booked. Not required: everyone voting, the organizer waiting (they vote like anyone, at any time,
+    first too), everyone answering the invite. Someone planning alone books without a vote."""
+    if tally["eligible"] <= 1:
+        return None                                              # alone: their choice is the vote
+    leading = tally["leading_option_ids"]
+    if not leading:
+        return {"reason": "no_votes", "message": "No votes yet. " + VOTE_RULE + " Anyone in the plan can vote, "
+                                                 "the organizer too (cast_my_vote)."}
+    if option_id not in leading:
+        names = {o["option_id"]: o["name"] for o in tally["options"]}
+        top = " and ".join(names.get(i) or "another place" for i in leading)
+        return {"reason": "not_top_choice", "top_choice": [names.get(i) for i in leading],
+                "message": f"{names.get(option_id) or 'That place'} isn't the top choice ({top} has the most votes). "
+                           + VOTE_RULE + " A vote for it can change that."}
+    return None
 
 
 def booking_warnings(f: dict, option_id: str) -> list[dict]:
@@ -167,11 +193,6 @@ def booking_warnings(f: dict, option_id: str) -> list[dict]:
     if pending:
         out.append({"code": PENDING_RSVPS, "key": f"{PENDING_RSVPS}:{','.join(sorted(pending))}",
                     "text": f"{len(pending)} of {f['rsvp']['participants']} haven't answered yet ({', '.join(pending)})."})
-    leading = f["votes"]["leading"]
-    if leading and option_id not in {o["option_id"] for o in leading}:
-        names = " and ".join(o["name"] or "another option" for o in leading)
-        out.append({"code": "not_leading", "key": f"not_leading:{','.join(sorted(o['option_id'] for o in leading))}",
-                    "text": f"This isn't the group's top pick: most votes went to {names}."})
     return out
 
 
@@ -187,10 +208,12 @@ def status_for(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
             return {"found": False, "message": "Only people in this plan can see where it stands."}
         f = facts(s, plan)
     found = blockers(f)
-    # Only no places and no time stop a booking: votes are advisory and the organizer may book over pending answers
-    # and open suggestions (a "Heads up" in the summary), so one list named "blockers" made the model hold back.
-    return {"found": True, **f, "blocks_booking": [b for b in found if b in BLOCKS_BOOKING],
-            "open_items": [b for b in found if b not in BLOCKS_BOOKING]}
+    # What stops a booking: no place, no time, and no vote at all (VOTE_RULE). Pending answers, missing votes, a tie
+    # and open suggestions don't: the organizer may book the top choice over them (a "Heads up" in the summary).
+    no_votes = bool(f["votes"]["options"]) and not f["votes"]["voted"] and f["votes"]["eligible"] > 1
+    return {"found": True, **f, "blocks_booking": [b for b in found if b in BLOCKS_BOOKING] + (["no_votes"] if no_votes else []),
+            "open_items": [b for b in found if b not in BLOCKS_BOOKING and not (no_votes and b == VOTES_MISSING)],
+            "vote_rule": VOTE_RULE}
 
 
 def group_pick(tally: dict) -> dict:

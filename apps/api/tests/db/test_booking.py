@@ -21,7 +21,7 @@ from app.db.models import PlanOption, Booking, Plan
 from app.db.session import session_scope
 from app.services import clock
 from scripts.seed import sid
-from tests.db.confirm import confirm_flow, later
+from tests.db.confirm import confirm_flow, later, vote
 
 ALBERTO = str(sid("user", "alberto"))
 BESTE = str(sid("user", "beste"))
@@ -178,6 +178,7 @@ def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(opt
     chat = "booking-chat-3"
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     opt = rank_venues.func(venues=[CHEAP], config=cfg(chat=chat))["ranked_venues"][0]["option_id"]
+    vote(chat, ALBERTO, opt)
     out = confirm_flow(book_reservation, cfg(chat=chat), option_id=opt, date=DAY, time_of_day="6:30pm", party_size=2,
                        phone="312-555-0101")
     assert out["booked"] is True
@@ -191,7 +192,8 @@ def test_booking_and_cancelling_notify_the_other_people_and_post_to_the_chat(opt
         system = s.scalars(select(Message).where(Message.plan_id == plan_id, Message.sender_type == "system")).all()
         booked = [m for m in system if "Alberto booked Cheap Eats" in m.text]
         assert len(booked) == 1                                                                     # posted in the chat thread
-        assert [m.text for m in system if m not in booked] == ["Alberto invited Beste to this plan."]   # S22c: the invite
+        assert [m.text for m in system if m not in booked and "voted for" not in m.text] == \
+            ["Alberto invited Beste to this plan."]                                                # S22c: the invite
 
     confirm_flow(cancel_booking, cfg(chat=chat))
     with session_scope() as s:

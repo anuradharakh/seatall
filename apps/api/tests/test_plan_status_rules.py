@@ -110,16 +110,30 @@ def test_next_step_says_nothing_once_booked():
 
 
 def test_next_step_once_there_are_places_says_where_the_decision_stands():
-    """Batch 5: the plan block went quiet after the search and the agent improvised."""
-    assert ps.next_step(_facts()).startswith("everyone has voted: Alpha is the group's pick; the organizer books it")
+    """Batch 5: the plan block went quiet after the search and the agent improvised. The words follow the vote rule
+    (Beste, 2026-10-26): one vote is enough, the organizer votes like anyone, a tie for the top is fine."""
+    assert ps.next_step(_facts()).startswith("everyone has voted: Alpha is the top choice; the organizer can book it")
     some = ps.next_step(_facts(votes={"voted": 1, "all_voted": False}))
-    assert some.startswith("1 of 3 have voted, most votes so far: Alpha; the organizer can book it now or wait")
-    assert "no votes yet" in ps.next_step(_facts(votes={"voted": 0, "all_voted": False}))
+    assert some.startswith("1 of 3 have voted, top choice so far: Alpha; the organizer can book it now or wait")
+    none = ps.next_step(_facts(votes={"voted": 0, "all_voted": False, "leading": []}))
+    assert "no votes yet: booking needs at least one vote" in none and "the organizer too" in none
     tie = ps.next_step(_facts(votes={"leading": [{"option_id": "a", "name": "Alpha"}, {"option_id": "b", "name": "Beta"}]}))
-    assert "tied between Alpha and Beta: the organizer picks" in tie
+    assert "tied for the top: Alpha and Beta; the organizer can book either" in tie
+    alone = ps.next_step(_facts(votes={"voted": 0, "eligible": 1, "all_voted": False, "leading": []}))
+    assert "the organizer can book whichever they like" in alone
     busy = ps.next_step(_facts(open_suggestions=1, rsvp={"pending": 1, "pending_names": ["Beste"]}))
     assert "1 suggested change waits for the organizer" in busy and "1 of 3 haven't said if they're in" in busy
     assert "Beste" not in busy                                                     # counts, never who
+
+
+def test_the_vote_rule():
+    tally = lambda leading, eligible=3: {"eligible": eligible, "leading_option_ids": leading,
+                                         "options": [{"option_id": "a", "name": "Alpha"}, {"option_id": "b", "name": "Beta"}]}
+    assert ps.vote_refusal(tally([]), "a")["reason"] == "no_votes"
+    assert ps.vote_refusal(tally(["b"]), "a")["reason"] == "not_top_choice"
+    assert ps.vote_refusal(tally(["a"]), "a") is None                              # one vote is enough
+    assert ps.vote_refusal(tally(["a", "b"]), "b") is None                         # a tie for the top is fine
+    assert ps.vote_refusal(tally([], eligible=1), "a") is None                     # planning alone: no vote needed
 
 
 def test_next_step_a_new_area_after_the_places_were_found_is_a_new_search():

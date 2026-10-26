@@ -18,3 +18,14 @@ def confirm_flow(tool, cfg: dict, message: str = "yes, go ahead", **args):
         return first
     time.sleep(0.02)
     return tool.func(**args, config=later(cfg, message))
+
+
+def vote(chat: str, user_id: str, option_id: str) -> None:
+    """A vote in the chat's plan, so it can be booked (the vote rule, plan_status.vote_refusal)."""
+    from sqlalchemy import select
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.persistence import votes
+    with session_scope() as s:
+        plan_id = str(s.scalar(select(Plan.id).where(Plan.thread_id == chat).order_by(Plan.created_at.desc())))
+    votes.cast_vote(plan_id, user_id, option_id)

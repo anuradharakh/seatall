@@ -191,7 +191,7 @@ def _booking_summary(venue_name: str, local_time: str, date: str, party_size: in
 
 
 def _group_warnings(plan_pk, option_id: str) -> list[dict]:
-    """Pending RSVPs and votes that went elsewhere: told to the organizer in the summary, never a refusal."""
+    """Pending RSVPs: told to the organizer in the summary, never a refusal (the vote rule refuses before this)."""
     with session_scope() as s:
         return plan_status.booking_warnings(plan_status.facts(s, s.get(Plan, plan_pk)), option_id)
 
@@ -218,6 +218,11 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             return _fail("not_organizer", "Only the plan's organizer can book.")
         if plan.status == "booked":
             return _fail("plan_already_booked", "This plan is already booked. Cancel that booking first to book again.")
+        from app.persistence import votes
+        refused = plan_status.vote_refusal(votes.summary(s, plan), str(option.id))
+        if refused:                                       # the vote rule, here so the button and the chat share it
+            return _fail(refused["reason"], refused["message"], **{k: v for k, v in refused.items()
+                                                                     if k not in ("reason", "message")})
         if gate is None and not confirmed:
             return _fail("not_confirmed", "Not booked: the organizer confirms this exact venue, date, time and party size first.")
         attempt = s.scalar(select(func.count()).select_from(Booking).where(

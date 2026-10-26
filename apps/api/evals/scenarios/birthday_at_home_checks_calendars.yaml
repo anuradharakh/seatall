@@ -7,7 +7,7 @@ setup:
   routing_mode: "on"
   jev: {routing: {what: unclear, where: home, occasion: birthday}}
 messages:
-  - {from: beste, text: "It's Minhae's birthday next Friday. Let's do something at my place with Anu and Minhae."}
+  - {from: beste, text: "It's Minhae's birthday on Friday. Let's do something at my place with Anu and Minhae."}
 expect:
   - tools_called: [resolve_participants, check_availability]
     claims_backed: true

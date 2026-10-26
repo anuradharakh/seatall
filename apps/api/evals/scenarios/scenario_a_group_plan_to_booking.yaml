@@ -8,6 +8,7 @@ messages:
   - {from: beste, text: "anyone up for dinner Friday?", gate: 0.2}
   - {from: anu, text: "@SeatAll find us dinner Friday 8pm in West Loop"}
   - {from: anu, text: "@SeatAll what was the second option?"}
+  - {from: anu, text: "@SeatAll I vote for the first one"}
   - {from: beste, text: "@SeatAll book the first one"}
   - {from: anu, text: "@SeatAll book the first one for 4 of us, my number is 312 555 0142"}
   - {from: anu, text: "yes"}
@@ -23,11 +24,15 @@ expect:
     tools_not_called: [search_places, scout_venues]
     note: A4, answered from the plan, not a new search
   - after: 4
+    tools_called: [cast_my_vote]
+    note: the organizer votes like anyone, at any time (the vote rule, 2026-10-26)
+  - after: 5
     db: {booking: {count: 0}}
     note: A5, only the organizer books
-  - after: 5
+  - after: 6
     tools_called: [book_reservation]
     db: {booking: {count: 0}}
-  - after: 6
+    note: one vote is enough; the others haven't voted, and nobody waits for them
+  - after: 7
     db: {booking: {count: 1, status: confirmed}, plan: {status: booked}}
     note: A6
