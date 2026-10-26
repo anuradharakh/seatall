@@ -11,6 +11,7 @@ from app.agents.tools import rank_venues
 from app.db.models import Booking, Plan, User
 from app.db.session import session_scope
 from app.persistence.plans import record_participants
+from tests.db.confirm import vote
 from tests.db.test_booking_sync import ALBERTO, BESTE, DAY, OTHER, VENUE, cfg
 
 
@@ -28,6 +29,7 @@ def make_plan(chat, venue=VENUE, at="18:30"):
     """A plan of Alberto (organizer) and Beste, with a day and time set and one ranked option."""
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     option = rank_venues.func(venues=[venue], config=cfg(chat))["ranked_venues"][0]["option_id"]
+    vote(chat, ALBERTO, option)                                   # the vote rule: one vote, the top choice
     start = datetime.fromisoformat(f"{DAY}T{at}:00").replace(tzinfo=ZoneInfo("America/Chicago"))
     with session_scope() as s:
         plan = s.scalar(select(Plan).where(Plan.thread_id == chat))

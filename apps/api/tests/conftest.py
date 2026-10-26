@@ -25,10 +25,13 @@ class _NoLiveAgent:
 
 
 @pytest.fixture(autouse=True)
-def no_live_agent(monkeypatch):
+def no_live_agent(monkeypatch, request):
     """The real agent calls Gemini, and its memory is bound to the DATABASE_URL of its first import (the dev
     database in a full run). Tests never use it: a chat message that reaches it gets the "Sorry" reply. Agent
-    tests swap in a scripted model (`runner.agent`) or fake `run_agent_stream`."""
+    tests swap in a scripted model (`runner.agent`) or fake `run_agent_stream`. The one exception is the scenario
+    runner (`make eval-scenarios`, the `live_agent` fixture): it asks for the real agent on the test database."""
+    if "live_agent" in request.fixturenames:
+        return
     import sys
     runner = sys.modules.get("app.agents.runner")      # importing it here would build the real agent
     if runner is not None:

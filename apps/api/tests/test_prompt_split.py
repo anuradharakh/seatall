@@ -24,11 +24,15 @@ def _content_lines(text: str) -> Counter:
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # The vote rule (Beste, 2026-10-26): one vote, the top choice, a tie is fine
+        '- To book, the place needs at least one vote and must be the top choice (a tie for the top is fine). Anyone in the plan can vote, the organizer too, at any time; nobody has to wait for everyone. When booking is refused for that (no_votes, not_top_choice), say so in a few words.',
+        '- A "Heads up" in the summary (people haven\'t answered yet): say it plainly; it doesn\'t stop the booking.',
         # 6b run: "before anything else" back as its own line (routing off skipped resolve_participants)
         '- Call resolve_participants before anything else whenever people, a friend or a group are named, and in a group chat whenever someone says "us", "we" or "let\'s go out" (that means the group in this chat: don\'t ask who\'s joining).',
         "- In a private chat, when the plan is for more than one person but nobody is named, ask who's coming first (a named restaurant is no exception): you need them to check calendars and send reminders.",
     ],
     "removed": [
+        '- A "Heads up" in the summary (people haven\'t answered, most votes went elsewhere): say it plainly and let the organizer decide; votes are advisory.',
         '- With no plan yet: when people, a friend or a group are named, start with resolve_participants. In a group chat, "let\'s go out" / "us" / "we" means the group in this chat: resolve it right away, don\'t ask who\'s joining. In a private chat, when the plan is for more than one person but nobody is named, ask who\'s coming first (a named restaurant is no exception): you need them to check calendars and send reminders.',
     ],
 }

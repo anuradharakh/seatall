@@ -13,7 +13,7 @@ from app.db.models import Booking
 from app.db.session import session_scope
 from app.services import booking_provider
 from tests.db.conftest import SERVICE_KEY, provider_env, start_provider
-from tests.db.confirm import confirm_flow, later
+from tests.db.confirm import confirm_flow, later, vote
 from tests.db.test_booking_sync import DAY, OTHER, VENUE, ALBERTO, BESTE, booking_of, cfg, new_booking
 
 KEY = {"X-Service-Key": SERVICE_KEY}
@@ -96,6 +96,7 @@ def test_double_tapping_yes_books_once(own_provider):
     from app.persistence.plans import record_participants
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     option = rank_venues.func(venues=[VENUE], config=cfg(chat))["ranked_venues"][0]["option_id"]
+    vote(chat, ALBERTO, option)
     args = dict(option_id=option, date=DAY, time_of_day="8pm", party_size=2, phone="312-555-0101")
     proposal = book_reservation.func(**args, config=cfg(chat))
     assert proposal["reason"] == "needs_confirmation"
@@ -117,6 +118,7 @@ def test_a_slot_that_fills_up_before_we_book_leaves_nothing_behind(own_provider,
     from app.persistence.plans import record_participants
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     option = rank_venues.func(venues=[OTHER], config=cfg(chat))["ranked_venues"][0]["option_id"]
+    vote(chat, ALBERTO, option)
     args = dict(option_id=option, date=DAY, time_of_day="6:30pm", party_size=4, phone="312-555-0101")
 
     def full(*a, **k):

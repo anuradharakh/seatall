@@ -16,7 +16,7 @@ from app.db.session import session_scope
 from app.persistence.plans import record_participants
 from app.services import booking_provider, booking_sync, clock
 from scripts.seed import sid
-from tests.db.confirm import confirm_flow
+from tests.db.confirm import confirm_flow, vote
 
 ALBERTO = str(sid("user", "alberto"))
 BESTE = str(sid("user", "beste"))
@@ -44,6 +44,7 @@ def new_booking(chat, venue=VENUE, time_of_day="6:30pm"):
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     ranked = rank_venues.func(venues=[venue, OTHER], config=cfg(chat))["ranked_venues"]
     option = next(v["option_id"] for v in ranked if v["name"] == venue["name"])
+    vote(chat, ALBERTO, option)                                   # the vote rule: one vote, the top choice
     out = confirm_flow(book_reservation, cfg(chat), option_id=option, date=DAY, time_of_day=time_of_day,
                        party_size=2, phone="312-555-0101")
     assert out["booked"] is True, out

@@ -209,6 +209,8 @@ def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) ->
     for h, option in p.votes.items():
         vote_store.cast_vote(plan_id, ctx.users[h], options[option])
     if p.booking:
+        if not p.votes:      # the vote rule: a booked plan had at least one vote for its place (the organizer's here)
+            vote_store.cast_vote(plan_id, organizer, options[p.booking.option])
         _book(ctx, plan_id, organizer, options[p.booking.option], day, p.time, len(people))
     with session_scope() as db:
         plan = db.get(Plan, uuid.UUID(plan_id))
