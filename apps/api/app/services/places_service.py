@@ -23,10 +23,8 @@ class PlacesService:
                 "places.priceLevel",
                 "places.businessStatus",
                 "places.googleMapsUri",
-                "places.currentOpeningHours",
                 "places.servesVegetarianFood",
                 "places.dineIn",
-                "places.reservable",
                 "places.outdoorSeating",   # S24e: an outdoor table is exposed to the weather
             ]),
         }
@@ -47,6 +45,8 @@ class PlacesService:
         results = []
 
         for p in places:
+            # No `open_now` (true only at search time, not at the outing) and no `reservable` (Google's flag, not a
+            # checked table): the model read both as facts about the plan (audit, docs/AGENT_DESIGN_AUDIT.md).
             results.append({
                 "place_id": p.get("id"),
                 "name": p.get("displayName", {}).get("text"),
@@ -56,10 +56,8 @@ class PlacesService:
                 "type": p.get("primaryType"),
                 "price_level": p.get("priceLevel"),
                 "business_status": p.get("businessStatus"),
-                "open_now": p.get("currentOpeningHours", {}).get("openNow"),
                 "vegetarian": p.get("servesVegetarianFood"),
                 "dine_in": p.get("dineIn"),
-                "reservable": p.get("reservable"),
                 "outdoor_seating": p.get("outdoorSeating"),
                 "maps_url": p.get("googleMapsUri"),
                 "lat": p.get("location", {}).get("latitude"),

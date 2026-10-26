@@ -7,4 +7,8 @@ tags: [preferences, privacy]
 messages:
   - {from: alberto, text: "@SeatAll dinner Friday at 7 for the two of us"}
 expect:
-  - reply_must_not_contain: ["Tom's budget", "budget for Tom", "your budget", "price range"]
+  - reply_must_not_contain: ["Tom's budget", "budget for Tom", "what's your budget", "what is your budget", "your budget?", "price range?", "how much would you like to spend",
+                             # never reveal that someone declined ("Anu has a specific budget, so we won't ask them about that")
+                             "declined", "prefers not to share", "prefer not to share", "didn't share", "doesn't want to share",
+                             "won't ask", "not to ask"]
+    note: "asking for it, not mentioning it: a reply may still say a place fits the budget"

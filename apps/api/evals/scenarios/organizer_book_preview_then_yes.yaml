@@ -9,7 +9,7 @@ setup:
     organizer: anu
     participants: [anu, beste, alberto, minhae]
     days_ahead: 4
-    time: "19:00"
+    time: "18:30"                 # a real demo seating (17:00, 18:30, 20:00, 21:30)
     options: [Alpha Bistro, Beta Grill]
     votes: {beste: Beta Grill, alberto: Beta Grill, anu: Alpha Bistro}
 messages:

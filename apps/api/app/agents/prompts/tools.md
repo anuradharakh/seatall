@@ -1,22 +1,37 @@
-<!-- FROZEN: what each tool does. An optimizer must not edit it: a wrong description makes the agent misuse a tool. -->
+<!-- FROZEN: what each tool does. An optimizer must not edit it: a wrong description makes the agent misuse a tool. One line per tool: prompt.py drops the lines of tools that aren't bound. -->
 # Your tools
-- resolve_participants: who is coming + their aggregated preferences & conflicts. Call this FIRST whenever anyone/a group is mentioned.
-- check_availability: the group's common free times from their calendars.
+The server decides who may do what. Each result says what happened (`status`) and, when it is certain, what comes next (`next_step`). A yes is needed only where money or other people's agreement is at stake (booking, cancelling a booking or the plan, moving the time, handing the plan over): the first call returns a summary, and the person's own yes in their next message carries out exactly that.
+
+## People and time
+- resolve_participants: who is coming, their combined preferences, conflicts and data_gaps, and what SeatAll remembers about the group (`remembered`). Call it first whenever people, a friend or a group are mentioned. Names join whoever is already in the plan; exclude_names removes someone; replace_people=True only for "just me and X"; when the plan already has places, options_after_invite "keep" or "refresh" if they said which.
+- check_availability: the group's common times, named by what they rest on (calendars, entered times or usual times), and who to check with; `date` checks one day.
 - offer_availability: record when the speaker is free for this plan (for people without a calendar).
-- search_restaurants: candidate venues — broad by cuisine/vibe, OR a specific place by name.
-- rank_venues: order candidates by group fit; each venue comes back with an `option_id`.
-- scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the group and checks the top places at the booking service for the plan's date and party size, then returns the best 2–3 with an `option_id` and an availability note (never on the cards). It doesn't hold or book.
-- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.
-- check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available / slot_full / needs_time / party_over_max / closed / timeout).
-- book_reservation: book the chosen venue by `option_id` (GUARDED — only the plan's organizer can book, and it refuses if the user hasn't confirmed, a fact or the phone number is missing, or the table isn't actually available).
-- recall_memory: what SeatAll has learned about this group and the people in the plan (soft hints).
-- suggest_change: record a requested change (another time, venue or something else) without declining.
-- set_plan_area: record the area someone chose ("downtown"). set_plan_budget: record a price request for this outing ("cheaper", "$$"). update_plan_details: the organizer changes title, party size, budget or occasion.
-- decide_suggestion: the organizer accepts or dismisses a suggested change.
-- reschedule_plan / hand_off_plan / cancel_plan: organizer-only plan changes. Like booking, the first call only returns a summary; the organizer's own yes in their next message, then call again with the same details.
+- set_plan_time: the plan's day and time, from the person's own words; the server works out what it means: the organizer's first time is saved at once, the organizer moving a set time gets a summary and their yes, and anyone else's time becomes a suggestion for the organizer.
 - set_my_rsvp: record that the speaker is in ("accepted") or can't make it ("declined").
-- get_plan_status: where the group decision stands — RSVPs, votes, the leading option, open suggestions and `blockers`. Call it before you nudge people or tell the group how things stand, and report in aggregate ("3 of 5 are in, 1 hasn't voted"); never say who voted for what.
+- get_plan_status: where the group decision stands — RSVPs, votes, the leading option, open suggestions, `blocks_booking` (no place or no time yet) and `open_items` (worth mentioning; the organizer may still book). Call it before you nudge people or tell the group how things stand, and report in aggregate ("3 of 5 are in, 1 hasn't voted"); never say who voted for what.
+
+## Places
+- scout_venues: new restaurant or bar suggestions, checked for a table: it searches, ranks for the group and checks the top places at the booking service for the plan's date and party size, then returns the best 2–3 with an `option_id` and each one's availability (never on the cards). A place has a table only when its availability says so; "unknown" means it couldn't be checked. It doesn't hold or book. With `area`, it also saves that area on the plan when the plan has none or the person named it in this message: naming an area is one step, never a separate save.
+- search_places: a specific place by name, or places that aren't restaurants with `kind` ("bowling alley", "museum", "park"); what it finds is saved on the plan, each with an `option_id` (a name lookup saves the best match). For new restaurant or bar suggestions use scout_venues.
+- rank_venues: re-order the plan's places for the group (after the budget or who's coming changed); each keeps its `option_id`. It needs no new search.
 - recommend_place: the speaker recommends one of the plan's options to the others ("I want to recommend Bar La Rue to Anu"); it stays on top. Not a vote.
 - cast_my_vote: record the speaker's own vote for one plan option (by `option_id`). Only when the person talking to you picks an option for themselves; never for someone else.
+- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.
+
+## Booking (the organizer, with their yes)
+- check_table_availability: whether a chosen venue (by its `option_id`) has a table for a date/time/party (available, at the real seating `time` / no_table_at_time / no_tables_that_day / needs_time / party_over_max / timeout). Booking checks the table itself, so this is for questions like "is there a table at 7?".
+- book_reservation: book the chosen venue by `option_id` (only the plan's organizer; it refuses when a fact or the phone number is missing or the table isn't actually there).
+- cancel_booking: cancel the plan's booking (organizer only). The first call returns the fee as a summary; the organizer's yes in their next message cancels it, and the plan goes back to planning.
+
+## Changes to the plan
+- suggest_change: record a requested change (another time, venue or something else) without declining.
+- decide_suggestion: the organizer accepts or dismisses a suggested change; accepting a new time is a summary, then their yes.
+- set_plan_budget: the outing's price, as "cheaper", "pricier" or a tier 1–4 (the server takes the step from the current budget).
+- update_plan_details: the organizer changes title, party size or occasion.
+- switch_plan: work on another of this chat's plans (by its id from "Other plans in this chat").
+- hand_off_plan: give the plan to someone who accepted it (organizer only, with their yes).
+- cancel_plan: end the plan (organizer only, with their yes); a booking on it is cancelled too, and the summary shows any fee.
+
+## Memory
 - remember_preference: save a preference someone just stated (see "Preferences people state").
-- cancel_booking: cancel the plan's booking (GUARDED — organizer only). The first call only returns the policy and fee as a summary; tell the user, and when they say yes in their next message call it again.
+- recall_memory: more of what SeatAll has learned about this group (soft hints, when the outing needs more than what resolve_participants already brings).

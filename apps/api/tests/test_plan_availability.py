@@ -43,7 +43,8 @@ def test_someone_with_no_information_means_proposed_times_are_offered_too():
     r = pa.compute(people, TZ, NOW)
     assert r["sources"]["none"] == ["Nobody"] and r["windows"]                           # the known people still get windows
     assert 2 <= len(r["proposals"]) <= 3
-    assert all(p["free"] == 1 and p["of"] == 1 for p in r["proposals"])                  # Pre is free at each proposed time (weekdays only)
+    # Pre has only usual times: each proposed time fits them, which is counted apart from "free" (that needs a calendar)
+    assert all(p["fits_usual_times"] == 1 and p["of_usual"] == 1 and p["free"] == 0 and p["of"] == 0 for p in r["proposals"])
     assert all("7:00 PM–9:00 PM" in p["label"] for p in r["proposals"])
 
 
@@ -51,7 +52,7 @@ def test_no_overlap_still_offers_the_best_three_evenings():
     people = [{"name": "Mon", "busy": None, "slots": [(at(13, 9), at(13, 12))], "preferred": None},
               {"name": "Wed", "busy": None, "slots": [(at(15, 9), at(15, 12))], "preferred": None}]
     r = pa.compute(people, TZ, NOW)
-    assert r["windows"] == [] and "No shared free time" in r["note"]
+    assert r["windows"] == [] and "No common time is known yet" in r["note"]
     assert len(r["proposals"]) == 3 and [p["start"] for p in r["proposals"]] == sorted(p["start"] for p in r["proposals"])
 
 
@@ -71,3 +72,57 @@ def test_short_gaps_are_dropped_and_weekend_preferences_only_apply_to_weekends()
 def test_nobody_asked_means_no_windows_and_a_note():
     r = pa.compute([], TZ, NOW)
     assert r["windows"] == [] and len(r["proposals"]) == 3
+
+
+def test_windows_say_what_they_are_based_on():
+    cal = {"name": "Cal", "busy": [], "slots": None, "preferred": None}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    assert pa.compute([cal], TZ, NOW)["based_on"] == "calendars"
+    assert pa.compute([cal, pre], TZ, NOW)["based_on"] == "calendars and usual times"
+    assert pa.compute([pre], TZ, NOW)["based_on"] == "usual times only"
+    assert pa.compute([], TZ, NOW)["based_on"] == "nothing yet"
+
+
+def test_a_time_outside_someones_usual_times_means_asking_them_not_calling_them_busy():
+    # test_001 traces: "this Saturday evening" for a group that usually goes out on weekday evenings became "nobody's
+    # free Saturday". Usual times are a preference: Saturday isn't busy, it is just not known to work for them.
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    cal = {"name": "Cal", "busy": [], "slots": None, "preferred": None}
+    nobody = {"name": "Nobody", "busy": None, "slots": None, "preferred": None}
+    saturday, tuesday = at(17, 19), at(13, 19)
+    assert pa.compute([pre, cal], TZ, NOW, at=saturday)["check_with"] == ["Pre"]   # a calendar is never asked
+    assert pa.compute([pre, cal], TZ, NOW, at=tuesday)["check_with"] == []          # their usual time: fine
+    assert pa.compute([pre, nobody], TZ, NOW, at=tuesday)["check_with"] == ["Nobody"]
+
+
+def test_with_no_time_yet_they_are_asked_only_when_nothing_is_in_common():
+    weekdays = {"name": "Wkd", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    weekends = {"name": "Wke", "busy": None, "slots": None, "preferred": ["weekend_morning"]}
+    assert pa.compute([weekdays, dict(weekdays, name="Wkd2")], TZ, NOW)["check_with"] == []
+    assert sorted(pa.compute([weekdays, weekends], TZ, NOW)["check_with"]) == ["Wkd", "Wke"]   # nothing in common
+
+
+def test_entered_times_are_named_as_such_and_usual_times_never_as_free():
+    entered = {"name": "Slo", "busy": None, "slots": [(at(13, 17), at(13, 20))], "preferred": None}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    assert pa.compute([entered], TZ, NOW)["based_on"] == "entered times"
+    usual_only = pa.compute([pre], TZ, NOW)
+    assert "free" not in usual_only["note"].split(":")[0] and "says nothing about whether anyone is free" in usual_only["note"]
+
+
+def test_a_day_asked_about_is_checked_alone_even_weeks_ahead():
+    """Only the next 7 days were checked, so "can everyone do the 20th?" three weeks out had no answer (batch 4)."""
+    from datetime import date, timedelta
+    day = NOW.astimezone(Z).date() + timedelta(days=21)
+    bounds = pa.bounds_for(NOW, Z, day=day)
+    assert [b[0].date() for b in bounds] == [day] and bounds[0][0].hour == pa.DAY_START
+    assert pa.bounds_for(NOW, Z, day=date(2020, 1, 1)) == []                                   # past: nothing
+    assert pa.bounds_for(NOW, Z, day=day + timedelta(days=pa.MAX_DAYS_AHEAD)) == []           # too far
+
+
+def test_the_plans_own_day_is_checked_when_it_is_beyond_the_week():
+    from datetime import timedelta
+    at = NOW + timedelta(days=20)
+    days = [b[0].date() for b in pa.bounds_for(NOW, Z, at=at)]
+    assert len(days) == pa.DAYS_AHEAD + 1 and days[-1] == at.astimezone(Z).date()
+    assert len(pa.bounds_for(NOW, Z, at=NOW + timedelta(days=2))) == pa.DAYS_AHEAD           # within the week: as before

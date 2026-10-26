@@ -23,6 +23,11 @@ VENUES = [{"place_id": "b-a", "name": "Alpha Bar", "address": "1 A St", "rating"
           {"place_id": "b-b", "name": "Beta Lounge", "address": "2 B St", "rating": 4.8, "price_level": "PRICE_LEVEL_EXPENSIVE"}]
 
 
+def _said(cfg, message):
+    """The same config with the person's own message in this run (naming someone is what adds them)."""
+    return {"configurable": {**cfg["configurable"], "run": {"user_message": message}}}
+
+
 def _cfg(user, chat):
     return {"configurable": {"user_id": user, "thread_id": chat}}
 
@@ -39,8 +44,8 @@ def test_cheaper_then_adding_a_friend_keeps_the_budget(seeded):
     assert out["done"] and out["budget_tier"] == 1
     assert _step_for_tool("set_plan_budget", out) == "Set the budget to $"
 
-    added = resolve_participants.func(people_text="add Anu", person_names=["Anu"], confirm_invite=True,
-                                      config=_cfg(SAM, chat))                 # "let's add Anu", then "yes"
+    added = resolve_participants.func(people_text="add Anu", person_names=["Anu"],
+                                      config=_said(_cfg(SAM, chat), "let's add Anu"))
     assert added["status"] == "resolved" and ANU in added["member_ids"]
     assert added["budget"]["tier"] == 1 and added["budget"]["source"] == "plan"        # not the default $$
     assert _plan(chat).budget_tier == 1
@@ -53,8 +58,8 @@ def test_the_plan_budget_wins_over_profiles_and_can_be_raised_again(seeded):
     chat = "chat_budget_2"
     resolve_participants.func(people_text="Beste", person_names=["Beste"], config=_cfg(SAM, chat))
     assert set_plan_budget.func(tier=3, config=_cfg(SAM, chat))["done"]               # "let's splurge"
-    again = resolve_participants.func(people_text="Beste and Anu", person_names=["Beste", "Anu"], confirm_invite=True,
-                                      config=_cfg(SAM, chat))
+    again = resolve_participants.func(people_text="Beste and Anu", person_names=["Beste", "Anu"],
+                                      config=_said(_cfg(SAM, chat), "Beste and Anu"))
     assert ANU in again["member_ids"]
     assert again["budget"] == {**again["budget"], "tier": 3, "source": "plan"}
     assert set_plan_budget.func(tier=3, config=_cfg(SAM, chat))["changed"] == []         # same value: nothing to say
@@ -79,3 +84,31 @@ def test_bad_values_and_outsiders_are_refused(seeded):
         "user_id": MAYA, "thread_id": chat, "run": {"plan_id": str(_plan(chat).id)}}})
     assert refused["done"] is False and "in the plan" in refused["message"]
     assert _plan(chat).budget_tier is None
+
+
+def test_cheaper_and_pricier_are_stepped_by_the_server(seeded):
+    """Batch 4c: the model did the arithmetic from one of two sources; now the server steps from the plan's budget,
+    else the group's, and stops at $ and $$$$."""
+    chat = "budget-steps"
+    rank_venues.func(venues=VENUES, config=_cfg(ALBERTO, chat))
+    first = set_plan_budget.func(change="cheaper", config=_cfg(ALBERTO, chat))
+    assert first["done"] is True and _plan(chat).budget_tier == first["budget_tier"] >= 1
+    while _plan(chat).budget_tier > 1:
+        set_plan_budget.func(change="cheaper", config=_cfg(ALBERTO, chat))
+    floor = set_plan_budget.func(change="cheaper", config=_cfg(ALBERTO, chat))
+    assert floor["done"] is False and floor["budget_tier"] == 1                         # already as low as it goes
+    assert set_plan_budget.func(change="pricier", config=_cfg(ALBERTO, chat))["budget_tier"] == 2
+    assert set_plan_budget.func(config=_cfg(ALBERTO, chat))["done"] is False             # nothing given
+
+
+def test_a_price_for_this_outing_said_as_a_preference_becomes_the_plans_budget(seeded):
+    from app.agents.tools import remember_preference
+    from app.db.models import UserPreferences
+    chat = "budget-pref"
+    rank_venues.func(venues=VENUES, config=_cfg(ALBERTO, chat))
+    out = remember_preference.func(kind="one_off", field="budget_tier", values=["$"], quote="cheap tonight",
+                                   config=_cfg(ALBERTO, chat))
+    assert out["saved_as"] == "the plan's budget" and _plan(chat).budget_tier == 1
+    with session_scope() as s:                                                           # never Alberto's profile
+        prefs = s.scalar(select(UserPreferences).where(UserPreferences.user_id == uuid.UUID(ALBERTO)))
+        assert prefs is None or prefs.budget_tier != 1 or prefs.field_meta.get("budget_tier", {}).get("source") != "chat"

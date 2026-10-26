@@ -76,7 +76,7 @@ def test_it_says_what_is_missing_and_offers_other_times_when_full(client):
 
     r = client.post(f"/api/plans/{plan}/book", params={"user_id": ALBERTO},
                     json={"option_id": option, "phone": "312-555-0101", "time": "11:00"}).json()
-    assert r["reason"] == "slot_full" and "18:30" in r["alternatives"]            # nothing at 11 am: here are the times that exist
+    assert r["reason"] == "no_table_at_time" and "18:30" in r["alternatives"]            # nothing at 11 am: here are the times that exist
 
 
 def test_confirm_books_it_once_and_the_plan_becomes_booked(client):

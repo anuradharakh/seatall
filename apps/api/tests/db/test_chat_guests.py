@@ -24,7 +24,7 @@ def cfg(chat=CHAT, user=ANU):
 
 
 def test_what_you_say_about_someone_off_seatall_is_kept_on_the_plan_and_accumulates(seeded):
-    out = resolve_participants.func(config=cfg(), people_text="me and Lena",
+    out = resolve_participants.func(config=cfg(), people_text="me and Lena", food_outing=True,   # a meal (4b)
                                     guest_preferences=[{"name": "Lena", "dietary": ["vegan"], "cuisines": ["Thai"]}])
     user_db.store_guest_prefs(CHAT, [{"name": "lena", "avoid": ["Seafood"], "budget_per_person": 30}], ANU)    # later, same person
     (rec,) = chat_guests.records(CHAT)

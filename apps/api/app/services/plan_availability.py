@@ -8,6 +8,11 @@ Each person is covered by the best source we have, in this order:
 Free times are intersected across everyone covered. If someone is not covered, or there is no
 overlap, the answer also carries 2-3 concrete proposed times for the group to pick from.
 Only group-level results leave this module — never one person's calendar or slots.
+
+Usual times are a preference, not availability: a day outside them is not "busy" (the agent said "nobody's free
+Saturday" for a group that usually goes out on weekdays). So the answer says what the windows are `based_on`, and
+`check_with` names who to ask (no calendar or entered times, and the plan's time, or any common time, isn't known to
+work for them), names only, never why one person in particular.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
@@ -17,6 +22,7 @@ DAY_START, DAY_END = 9, 22
 MIN_WINDOW = timedelta(minutes=60)
 MAX_WINDOWS, MAX_PROPOSALS = 8, 3
 DAYS_AHEAD = 7
+MAX_DAYS_AHEAD = 90           # how far a day asked about (or the plan's own day) may be checked
 PART_OF_DAY = {"morning": (9, 12), "afternoon": (12, 17), "evening": (17, 22)}
 PROPOSAL_START, PROPOSAL_LENGTH = time(19, 0), timedelta(hours=2)
 WEEKEND = (4, 5, 6)           # Fri, Sat, Sun evenings are the natural first proposals
@@ -31,6 +37,26 @@ def _bounds(now: datetime, tz: ZoneInfo, days: int) -> list[tuple[datetime, date
         end = datetime.combine(day, time(DAY_END), tzinfo=tz)
         if end > start:
             out.append((start, end))
+    return out
+
+
+def _day_bounds(day: date, now: datetime, tz: ZoneInfo) -> list[tuple[datetime, datetime]]:
+    """One day's 9:00-22:00, or nothing when it is past or too far ahead."""
+    today = now.astimezone(tz).date()
+    if not today <= day <= today + timedelta(days=MAX_DAYS_AHEAD):
+        return []
+    return _bounds(now, tz, (day - today).days + 1)[-1:] if day != today else _bounds(now, tz, 1)
+
+
+def bounds_for(now: datetime, tz: ZoneInfo, days: int = DAYS_AHEAD, day: date | None = None,
+               at: datetime | None = None) -> list[tuple[datetime, datetime]]:
+    """The days checked: the day asked about alone; else the next `days`, plus the plan's own day when it is further
+    ahead (only the next 7 days were checked, so a plan three weeks out could never be checked)."""
+    if day is not None:
+        return _day_bounds(day, now, tz)
+    out = _bounds(now, tz, days)
+    if at is not None and (not out or at.astimezone(tz).date() > out[-1][0].date()):
+        out += _day_bounds(at.astimezone(tz).date(), now, tz)
     return out
 
 
@@ -94,13 +120,15 @@ def _window(start, end, tz) -> dict:
     return {"start": start.astimezone(timezone.utc).isoformat(), "end": end.astimezone(timezone.utc).isoformat(), "label": _label(start, end, tz)}
 
 
-def compute(people: list[dict], tz_name: str, now: datetime | None = None, days: int = DAYS_AHEAD) -> dict:
-    """people: [{name, busy: [(s,e)]|None (calendar), slots: [(s,e)]|None, preferred: [str]|None}]."""
+def compute(people: list[dict], tz_name: str, now: datetime | None = None, days: int = DAYS_AHEAD,
+            at: datetime | None = None, day: date | None = None) -> dict:
+    """people: [{name, busy: [(s,e)]|None (calendar), slots: [(s,e)]|None, preferred: [str]|None}]. `at`: the plan's
+    start, when it has one (who to check with is about that time). `day`: only that day (the day asked about)."""
     tz = ZoneInfo(tz_name)
     now = now or datetime.now(timezone.utc)
-    bounds = _bounds(now, tz, days)
+    bounds = bounds_for(now, tz, days, day, at)
     sources = {"calendar": [], "slots": [], "preferred_times": [], "none": []}
-    free_per_person = []
+    free_per_person, usual_by_name = [], {}
     for p in people:
         if p.get("busy") is not None:
             sources["calendar"].append(p["name"])
@@ -110,7 +138,9 @@ def compute(people: list[dict], tz_name: str, now: datetime | None = None, days:
             free_per_person.append(_clip(p["slots"], bounds))
         elif p.get("preferred"):
             sources["preferred_times"].append(p["name"])
-            free_per_person.append(_from_preferred(p["preferred"], bounds, tz))
+            usual = _from_preferred(p["preferred"], bounds, tz)
+            free_per_person.append(usual)
+            usual_by_name[p["name"]] = usual
         else:
             sources["none"].append(p["name"])
 
@@ -127,16 +157,44 @@ def compute(people: list[dict], tz_name: str, now: datetime | None = None, days:
             start = datetime.combine(bs.astimezone(tz).date(), PROPOSAL_START, tzinfo=tz)
             if start <= now:
                 continue
-            free_count = sum(1 for free in free_per_person if any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in free))
-            scored.append((-free_count, start.weekday() not in WEEKEND, start, free_count))
-        for _, _, start, free_count in sorted(scored)[:MAX_PROPOSALS]:
-            proposals.append({**_window(start, start + PROPOSAL_LENGTH, tz), "free": free_count, "of": len(free_per_person)})
+            fits = [any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in free) for free in free_per_person]
+            free_count = sum(fits)
+            usual_fits = sum(1 for name, usual in usual_by_name.items()
+                             if any(s <= start and start + PROPOSAL_LENGTH <= e for s, e in usual))
+            scored.append((-free_count, start.weekday() not in WEEKEND, start, free_count, usual_fits))
+        known = len(free_per_person) - len(usual_by_name)
+        for _, _, start, free_count, usual_fits in sorted(scored)[:MAX_PROPOSALS]:
+            # free (a calendar or entered times) and fits_usual_times (usual times only) are counted apart: usual
+            # times say nothing about being free, and one count called both "free"
+            proposals.append({**_window(start, start + PROPOSAL_LENGTH, tz), "free": free_count - usual_fits, "of": known,
+                              "fits_usual_times": usual_fits, "of_usual": len(usual_by_name)})
         proposals.sort(key=lambda w: w["start"])
 
-    if windows and not sources["none"]:
-        note = f"Found common free times for {len(people) - len(sources['none'])} people."
+    # What the windows rest on, in words that don't overclaim: a calendar or entered times show who is free; usual
+    # times only show what people usually prefer ("free" was said for both, and the agent called people free)
+    hard = " and ".join(w for w, on in (("calendars", sources["calendar"]), ("entered times", sources["slots"])) if on)
+    usual = bool(sources["preferred_times"])
+    based_on = (f"{hard} and usual times" if hard and usual else hard if hard else
+                "usual times only" if usual else "nothing yet")
+    if windows and hard and not usual and not sources["none"]:
+        note = f"Times everyone is free, from their {hard}."
+    elif windows and hard:
+        note = (f"Common times: free by {hard} for some, within usual times for the rest"
+                + (", and unknown for others." if sources["none"] else "."))
     elif windows:
-        note = "Common free times for the people whose availability is known; ask the rest, or offer the proposed times."
+        note = ("No calendar or entered times: these times fit everyone's usual times, which says nothing about "
+                "whether anyone is free.")
     else:
-        note = "No shared free time is known yet. Offer the proposed times and let the group pick."
-    return {"windows": windows, "sources": sources, "proposals": proposals, "note": note}
+        note = "No common time is known yet: offer the proposed times and let the group pick."
+    # Who to ask: no calendar or entered times, and the plan's time (or, with no time, any common time) isn't known
+    # to work for them. Usual times only count as a fit, never as busy.
+    check_with = list(sources["none"])
+    for name, usual in usual_by_name.items():
+        if at is not None:
+            fits = any(s <= at and at + PROPOSAL_LENGTH <= e for s, e in usual)
+        else:
+            fits = bool(windows)
+        if not fits:
+            check_with.append(name)
+    return {"windows": windows, "sources": sources, "proposals": proposals, "note": note, "based_on": based_on,
+            "check_with": check_with}

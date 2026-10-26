@@ -127,8 +127,9 @@ def record(thread_id: str, speaker_id: str, kind: str, field: str, values: list,
                 if part.user_id == speaker:
                     about = None                                   # they named themselves; handled below
                 elif part.plan_prefs_source == "self" and part.plan_prefs and field in part.plan_prefs:
-                    return {"saved": False, "reason": "they_said_otherwise",
-                            "message": f"{about} already told me their own preference for this plan; I'll keep theirs."}
+                    # neutral: it used to tell the speaker that a named person had privately stated this
+                    return {"saved": False, "reason": "kept_existing",
+                            "message": "Not saved: this plan already has a preference set for that."}
                 else:
                     _set_plan_prefs(part, field, value, "stated_by_friend")
                     return {"saved": True, "where": "this_plan_only", "field": field, "values": shown,

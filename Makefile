@@ -14,7 +14,7 @@ BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking api triggers booking booking-venv web psql status eval-routing eval-validate
+        test-db test test-booking api triggers booking booking-venv web psql status eval-routing eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -119,6 +119,9 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 	@cd $(BOOKING_DIR) && $(BPY) -m pytest -q
 
 # ── Run the app ──────────────────────────────────────────────────────────────
+
+eval-scenarios: ## Play the agent scenarios through real Gemini on the test DB (ONLY=ids/tags REPEATS=n ROUTING=off/shadow/on)
+	@cd $(API_DIR) && SEATALL_EVAL_LIVE=1 SEATALL_EVAL_ONLY=$(ONLY) SEATALL_EVAL_REPEATS=$(REPEATS) SEATALL_EVAL_ROUTING=$(ROUTING) $(VPY) -m pytest tests/db/test_scenarios_live.py -s -q -p no:warnings $(ARGS)
 
 eval-validate: ## Check every agent scenario in evals/scenarios (no Gemini, no Jev, no database)
 	@cd $(API_DIR) && $(VPY) scripts/eval_validate.py

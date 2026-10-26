@@ -25,5 +25,5 @@ expect:
     db: {booking: {status: confirmed}}
     note: C2, the policy and fee first
   - after: 3
-    db: {booking: {status: cancelled}}
-    note: C3
+    db: {booking: {status: cancelled}, plan: {status: planning}}
+    note: C3; cancelling only the booking keeps the plan (back to planning, so the group can pick again)

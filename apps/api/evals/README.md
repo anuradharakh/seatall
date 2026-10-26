@@ -54,7 +54,7 @@ expect:                                # one or more checks
   - after: 2                           # after this message (default: the last one)
     tools_called: [book_reservation]
     tools_called_one_of: [scout_venues, rank_venues]  # at least one of them
-    tools_not_called: [search_restaurants]
+    tools_not_called: [search_places]
     tool_args: {book_reservation: {party_size: 4}}    # a subset of the arguments
     reply_must_not_contain: [gluten-free, vegan]      # case-insensitive
     agent_silent: true

@@ -1,0 +1,12 @@
+id: next_weekday_is_asked_about
+title: An ambiguous "next <weekday>" is asked about once, and no day is saved on a guess
+source: scenario traces 2026-10-19 ("next Friday" became Oct 23 in some runs and Oct 30 in others); rule decided that day
+chat: private
+tags: [time]
+messages:
+  # {weekday_ahead} is tomorrow's weekday (filled in by the runner), so "next ..." is ambiguous on any day but Sunday
+  - {from: beste, text: "Dinner with Anu next {weekday_ahead} at 7pm"}
+expect:
+  - db: {plan: {has_time: false}}
+    reply_must_contain: ["{day_this}", "{day_next}"]
+    note: both possible days are offered (this week's and the one a week later) and nothing is saved until they say

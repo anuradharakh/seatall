@@ -59,7 +59,8 @@ class Forecast:
     updated: str | None = None               # when NWS last updated the forecast
 
     def as_dict(self) -> dict:
-        return {k: v for k, v in self.__dict__.items() if v not in (None, "", (), 0) or k in ("risk", "status")}
+        # 0% rain, 0 mph wind and 0°F are facts; only what is unknown or empty is left out
+        return {k: v for k, v in self.__dict__.items() if v is not None and v != "" and v != () or k in ("risk", "status")}
 
 
 # ── Pure: from NWS hourly periods to a forecast for the outing ───────────────────────────────────────────────

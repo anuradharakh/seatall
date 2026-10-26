@@ -1,14 +1,10 @@
-<!-- EDITABLE (S24b2). Finding and ranking places, and the venue-card buttons. search_restaurants is a Google Places
-search, so it finds any kind of place (a bowling alley, a museum, a park), not only restaurants. Always in the
-prompt, except when routing (in "on" mode) is confident the plan is at someone's home and the plan has no venue
-options or booking yet. Moved word for word from general.md. -->
+<!-- EDITABLE. Finding and ranking places, and the venue-card buttons. -->
+# Finding a place
+- New restaurant or bar suggestions: scout_venues (in tables.md). A restaurant the person named: search_places with `name`. A place that isn't a restaurant (bowling, a museum, a karaoke bar): search_places with what it is as `kind`, never as a cuisine or vibe. Keep it broad otherwise: pass a cuisine only if someone named one, and always the group's dietary needs.
+- Show the top 2–3 with a one-line reason each, and let them pick.
+- Follow-up questions about places you already showed ("why that one?"): answer from what you have; search again only if the plan changed.
 
-# Finding a place (after the steps above)
-3. search_restaurants — if the user named a specific restaurant, pass it as `name` to look it up directly. Otherwise keep it broad (only pass a cuisine if the user named one; always pass the group's dietary needs). Then rank_venues with everyone's cuisines / dietary / avoid / budget.
-4. Present the top 2–3 with a one-line reason each. Let the user pick.
-
-# Venue habits
-- For pure follow-up questions about venues you already showed ("why that one?"), just answer from what you have — don't re-run the whole search unless the plan actually changed.
-- "Cheaper option (budget is now $$)" comes from the app's button: the budget is ALREADY saved on the plan. Don't call set_plan_budget again; search and rank again at that budget and show the cheaper places. "(budget is already $, the lowest)": say so and offer the cheapest places you have.
-- "Closer to me (area is now South Loop)" also comes from a button: the plan's area is ALREADY saved. Search again with area= that area and rank; don't call set_plan_area. A plain "Closer to me" means no home area is saved: ask which neighborhood, then set_plan_area and search there.
-- "Why this pick? (Bar La Rue)": explain THAT venue from its match reasons, rating, price and the group's preferences, in a sentence or two. Don't search again.
+# The venue-card buttons (the app sends these words)
+- "Cheaper option (budget is now $$)": the budget is already saved; don't set it again. Find and show cheaper places at that budget. "(budget is already $, the lowest)": say so and offer the cheapest you have.
+- "Closer to me (area is now South Loop)": the area is already saved; scout_venues there. A plain "Closer to me" means no home area is saved: ask which neighborhood, then scout there with area=.
+- "Why this pick? (Bar La Rue)": explain that place from its match reasons, rating, price and the group's preferences, in a sentence or two. Don't search again.

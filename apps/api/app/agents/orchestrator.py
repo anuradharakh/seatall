@@ -14,7 +14,7 @@ from langgraph.config import get_config
 from langgraph.prebuilt import create_react_agent
 
 from app.agents import plan_context
-from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state
+from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state, save_routing_occasion
 from app.agents.tools import ALL_TOOLS, tools_for
 from app.agents.prompt import build_system_prompt
 from app.persistence.checkpoint import get_checkpointer
@@ -27,6 +27,10 @@ def _build_llm():
         project=os.getenv("GCP_PROJECT_ID"),
         location=os.getenv("GCP_LOCATION", "us-central1"),
         temperature=0.3,  # a little warmth in the conversation; tools are deterministic
+        # a Gemini call that never answers used to hang the run (and the person's message) for hours: give up after
+        # this long and retry twice; a run that still fails ends with "Sorry, I couldn't finish that"
+        timeout=float(os.getenv("SEATALL_LLM_TIMEOUT_SECONDS", "60")),
+        max_retries=int(os.getenv("SEATALL_LLM_RETRIES", "2")),
     )
 
 
@@ -57,6 +61,25 @@ def trim(messages: list) -> list:
                          start_on="human", include_system=False, allow_partial=False)
 
 
+def _said_when(message: str | None, user_tz: str) -> str | None:
+    """The day AND time the person gave in this message, worked out in code ("Sat Oct 24, evening"), or None: both
+    are needed (a day alone, or "next Friday" when it's ambiguous, is not a time to save)."""
+    from app.agents.tools import said_a_time
+    from app.services import clock
+    from app.services.time_text import _resolve, to_clock
+    if not message or not said_a_time({"user_message": message}):
+        return None
+    kind, day, _, _ = _resolve(message, clock.today_in(user_tz), clock.now_in(user_tz).strftime("%H:%M"))
+    if kind != "date":
+        return None
+    import re
+    clock_time = re.search(r"\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\bat \d{1,2}(:\d{2})?\b", message, re.I)   # "8pm" wins
+    named = re.search(r"\b(noon|midnight|breakfast|brunch|lunch|dinner|supper|morning|afternoon|evening|tonight|night)\b",
+                      message, re.I)
+    time = (clock_time or named).group(0) if (clock_time or named) else (to_clock(message) or "")
+    return f"{day:%a %b} {day.day}, {time}".rstrip(", ")
+
+
 def _prompt(state, config: RunnableConfig = None):
     """Build the system prompt fresh for every model call.
 
@@ -68,9 +91,13 @@ def _prompt(state, config: RunnableConfig = None):
     user_tz, venue_tz = current_timezones(config)
     user_id, chat_id = current_ids(config)
     messages = state.get("messages", []) if isinstance(state, dict) else getattr(state, "messages", [])
-    block = plan_context.build(chat_id, current_plan_ref(config), user_id)
+    save_routing_occasion(run_state(config))            # a plan made by the last tool call gets routing's occasion
     routing = run_state(config).get("routing")          # live routing mode only (S24b); None otherwise
-    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing))] + trim(clean_history(list(messages)))
+    block = plan_context.build(chat_id, current_plan_ref(config), user_id, routing,
+                               at_home=bool(run_state(config).get("at_home")),          # said by resolve_participants
+                               said_when=_said_when(run_state(config).get("user_message"), user_tz))
+    said = run_state(config).get("user_message")       # the person's own words this turn (their day, worked out in code)
+    return [SystemMessage(content=build_system_prompt(user_tz, venue_tz, block, routing, said))] + trim(clean_history(list(messages)))
 
 
 def build_agent(llm, checkpointer):
@@ -85,7 +112,9 @@ def build_agent(llm, checkpointer):
             bound[key] = llm.bind_tools(tools)
         return bound[key]
 
-    return create_react_agent(model, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
+    graph = create_react_agent(model, tools=ALL_TOOLS, prompt=_prompt, checkpointer=checkpointer)
+    graph.seatall_llm = llm               # for one reply-only call when a run ends with no words (runner._write_reply)
+    return graph
 
 
 agent = build_agent(_build_llm(), get_checkpointer())  # Postgres memory: survives restarts, shared across instances

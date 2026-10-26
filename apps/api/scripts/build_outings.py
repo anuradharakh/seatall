@@ -34,6 +34,7 @@ COLUMNS = {
     "Price (per person)": "typical_price_pp",
     "Indoor / Outdoor": "indoor_outdoor",
     "Agent notes": "notes",
+    "Food (yes / maybe / no)": "food",      # does the outing involve eating: dietary needs come up only for "yes"
 }
 # Categories -> the strategy section in app/agents/prompts/strategy/ (an at-home plan always uses "hangouts",
 # a plan with an occasion also gets "celebrations": app/agents/routing.py decides that)

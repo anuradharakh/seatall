@@ -40,13 +40,10 @@ def _plan_chat(chat=CHAT):
 
 def test_an_invite_carries_the_conversation_into_the_shared_chat(env):
     run_private(env, [call("rank_venues", venues=[ALPHA, BETA]), say("Alpha or Beta?")], "drinks tonight")
-    asked = run_private(env, [call("resolve_participants", person_names=["Anu"]), say("Should I invite Anu?")],
-                        "i want to invite anu")
-    assert "shared_chat" not in asked                                    # only asked: nothing to move to yet
-
-    done = run_private(env, [call("resolve_participants", person_names=["Anu"], confirm_invite=True),
+    # naming Anu in her own message is the yes: she is invited in that run (no question, no confirm_invite flag)
+    done = run_private(env, [call("resolve_participants", person_names=["Anu"]),
                              call("rank_venues", venues=[ALPHA, BETA]),
-                             say("Anu's invited. Still Alpha or Beta?")], "yes lets do it")
+                             say("Anu's invited. Still Alpha or Beta?")], "i want to invite anu")
     conv, lines, plan_id = _plan_chat()
     assert done["shared_chat"] == {"conversation_id": str(conv), "with": ["Anu"]}       # the app offers the button
 
@@ -78,7 +75,7 @@ def test_nothing_personal_said_in_the_private_chat_reaches_the_shared_chat(env):
                       say("I'm sorry you're feeling sad. A cosy bar could help: Alpha or Beta?")],
                 "I'm so sad today, I don't want to be alone. Find somewhere for drinks", chat=c)
     run_private(env, [call("set_plan_budget", tier=1), say("Keeping it cheap.")], "cheaper option", chat=c)
-    run_private(env, [call("resolve_participants", person_names=["Anu"], confirm_invite=True),
+    run_private(env, [call("resolve_participants", person_names=["Anu"]),
                       say("Anu's invited. Since you're feeling sad, I kept it cosy.")], "yes invite anu", chat=c)
 
     _, lines, _ = _plan_chat(c)
@@ -86,3 +83,27 @@ def test_nothing_personal_said_in_the_private_chat_reaches_the_shared_chat(env):
     for private in ("sad", "alone", "sorry", "feeling", "cosy"):
         assert private not in shown, private
     assert "budget: $ (cheap)" in shown                                                 # what was asked for, as plan data
+
+
+def test_seatall_writes_the_invite_line_and_the_model_is_not_told_to(env):
+    """Found in the scenario traces: the tool told the model "Tell the person ... they got an invite", and the model
+    did just that and ended its turn before the plan's next step (checking calendars). Now code writes the line, and
+    the tool result only says not to repeat it. The line also no longer claims the private reply is in the plan chat."""
+    script = [call("resolve_participants", person_names=["Anu"]), say("Which evening suits you both?")]
+    model = ScriptedModel(script=list(script), seen=[])
+    env["mp"].setattr(runner, "agent", orchestrator.build_agent(model, env["saver"]))
+    out = None
+    for event, payload in runner.run_agent_stream(BESTE, "chat_handoff_line", "dinner with anu friday", "America/Chicago",
+                                                  shared=False, persist=False):
+        if event == "result":
+            out = payload
+    assert out["reply"] == ("I invited Anu, and you now share a plan chat where you can all carry on.\n\n"
+                            "Which evening suits you both?")
+    tool_result = next(m.content for m in model.seen[1] if m.__class__.__name__ == "ToolMessage")
+    assert "Tell the person" not in tool_result and "carry on with the plan" in tool_result
+    assert "also posted" not in out["reply"]
+
+
+def test_the_invite_line_names_everyone():
+    assert runner.invite_line(["Minhae", "Anu"]).startswith("I invited Minhae and Anu,")
+    assert runner.invite_line(["A", "B", "C"]).startswith("I invited A, B and C,")

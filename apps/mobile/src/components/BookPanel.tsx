@@ -103,7 +103,7 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
 
   const preview = async () => {
     setBusy(true); setError(null);
-    try { setAsking((await cancelBooking(userId, planId, false)).message.replace(/ Ask the user.*$/, "")); }
+    try { setAsking((await cancelBooking(userId, planId, false)).message); }
     catch (e: any) { setError(e.message); }
     setBusy(false);
   };

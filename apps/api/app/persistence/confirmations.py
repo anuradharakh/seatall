@@ -74,9 +74,43 @@ def _needs(summary: str, why: str) -> dict:
     return {
         "needs_confirmation": True,
         "confirmation": {"summary": summary, "expires_in_minutes": int(TTL.total_seconds() // 60)},
-        "message": f"{why} Show the person this summary and wait for their own clear 'yes' in their next message. "
-                   "Do not try again in this turn; when they say yes, call again with exactly the same details.",
+        # facts and the next step, not an order to reply (the old "show this summary…" ended runs on the tool's
+        # words, batch 1/5): the reply is the model's, and it has to show the summary to get an informed yes
+        "message": f"{why} The summary is what the person agrees to; nothing changes before their own clear yes "
+                   "in their next message.",
+        "next_step": "their yes in the next message: the same call then carries out exactly this summary "
+                     "(not again in this turn)",
     }
+
+
+def waiting_for(user_id: str, plan_ids: list) -> bool:
+    """Whether this person has a proposal in one of these plans still waiting for their yes."""
+    uid, pids = _uuid(user_id), [p for p in map(_uuid, plan_ids) if p]
+    if uid is None or not pids:
+        return False
+    with session_scope() as s:
+        return s.scalar(select(PendingAction.id).where(
+            PendingAction.user_id == uid, PendingAction.plan_id.in_(pids), PendingAction.status == "pending",
+            PendingAction.expires_at > datetime.now(timezone.utc)).limit(1)) is not None
+
+
+def confirmed_proposal(plan_id, user_id: str, kind: str, run: dict | None) -> dict | None:
+    """What this person was asked to confirm, if their message in THIS run is a clear yes to it: the latest pending
+    proposal of this kind, made in an earlier run and not expired. Its params are what the tool carries out, so the
+    model never has to repeat the details (at the yes it had to, from a trimmed history: "an issue with the option
+    ID"). Calling gate() with these params then confirms it. None otherwise."""
+    run = run or {}
+    started, message = run.get("started_at"), run.get("user_message") or ""
+    if started is None or not is_affirmative(message):
+        return None
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    with session_scope() as s:
+        latest = s.scalar(select(PendingAction).where(
+            PendingAction.plan_id == pid, PendingAction.user_id == uid, PendingAction.kind == kind,
+            PendingAction.status == "pending").order_by(PendingAction.created_at.desc()))
+        if latest is None or latest.created_at >= started or latest.expires_at <= datetime.now(timezone.utc):
+            return None
+        return dict(latest.params)
 
 
 def gate(plan_id, user_id: str, kind: str, params: dict, summary: str, run: dict | None) -> dict | None:

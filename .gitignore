@@ -94,3 +94,5 @@ htmlcov/
 # IDE settings
 .vscode/
 .idea/
+# Scenario runner traces (make eval-scenarios): replies and tool results from test runs
+apps/api/evals/traces/

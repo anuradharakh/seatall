@@ -65,9 +65,9 @@ class Fire:
 
 def all_responded(f: dict, now: datetime, cfg: dict) -> Fire | None:
     r = f["rsvp"]
-    if r["invited"] < 2 or r["pending"]:
+    if r["participants"] < 2 or r["pending"]:
         return None
-    return Fire("all_responded", f"invited={r['invited']}",
+    return Fire("all_responded", f"participants={r['participants']}",
                 f"Everyone has answered: {r['accepted']} in, {r['declined']} can't make it.", "plan_updated", "organizer")
 
 

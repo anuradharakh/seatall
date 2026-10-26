@@ -1,8 +1,9 @@
-"""S24a: the prompt was split into files (identity, rules, tools, strategy) with no change to what the model is told.
+"""S24a: the prompt was split into files (identity, rules, tools, strategy) with no change to what the model is told;
+S24c batch 6: the prompt was rewritten on purpose (docs/PROMPT_DRAFT_BATCH6.md, approved by Beste).
 
-tests/fixtures/prompt_before_s24a.txt is the prompt exactly as it was before the split. Every line in it must
-appear in the assembled prompt word for word, and nothing new may appear, apart from section headings and the
-lines in INTENDED (changes made on purpose later, each with its step).
+tests/fixtures/prompt_after_batch6.txt is the approved text (the S24a original, prompt_before_s24a.txt, is kept for
+the record). Every line in it must appear in the assembled prompt word for word, and nothing new may appear, apart
+from section headings and the lines in INTENDED (changes made on purpose later, each with its step).
 """
 
 import re
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from app.agents import prompt
 
-BEFORE = (Path(__file__).parent / "fixtures" / "prompt_before_s24a.txt").read_text(encoding="utf-8")
+BEFORE = (Path(__file__).parent / "fixtures" / "prompt_after_batch6.txt").read_text(encoding="utf-8")
 
 
 def _content_lines(text: str) -> Counter:
@@ -20,34 +21,15 @@ def _content_lines(text: str) -> Counter:
                    if line.strip() and not line.lstrip().startswith("# ") and line.strip() != "{time_context}")
 
 
-OLD_GROUP_RULE = ('- Group chats: messages look like "[Name · user_id] text". A preference someone states applies to THAT '
-                  'person only. Talk about the group\'s needs in aggregate ("one vegan, budget $$") — don\'t reveal one '
-                  'member\'s profile details to the others.')
-
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
-        # privacy fix: needs in aggregate in every chat
-        '- Group chats: messages look like "[Name · user_id] text". A preference someone states applies to THAT person only.',
-        '- In EVERY chat, group or private: talk about people\'s needs in aggregate ("one vegan, one gluten-free, budget $$"). '
-        'Never say whose need it is ("Anu\'s gluten-free needs"), unless that person said it themselves in this chat — not '
-        'even to the organizer planning for friends.',
-        # S24d: the Venue Scout
-        "- scout_venues: new restaurant or bar suggestions that can actually seat the group: it searches, ranks for the "
-        "group and checks the top places at the booking service for the plan's date and party size, then returns the "
-        "best 2–3 with an `option_id` and an availability note (never on the cards). It doesn't hold or book.",
-        "- For new restaurant or bar suggestions, call scout_venues instead of search_restaurants and rank_venues: it "
-        "searches, ranks for the group and keeps only places with a table, in one call (pass the same cuisine / "
-        "dietary / vibe / area and everyone's cuisines / avoid / budget). If it says none_available, tell them why and "
-        "offer another day, time or area; if availability is unknown, say you couldn't check tables. For a restaurant "
-        "the user named, keep search_restaurants with `name`.",
-        # S24e: weather
-        "- check_weather: the National Weather Service forecast for the plan's place and time, with a `risk` (none, rain, wind, cold, heat) and whether the plan is outdoor-exposed (outdoor seating, a rooftop, a park). Its facts are the only weather you may state.",
-        "- Weather: for an outdoor-exposed plan (outdoor seating, a rooftop, a park, the beach) or when someone asks, call check_weather. Bring it up only when it says `mention` (a real risk for an exposed plan), and then offer an indoor backup (for a meal, places with indoor tables). Never state weather it didn't return; if it's unknown or too far ahead, say so.",
+        # 6b run: "before anything else" back as its own line (routing off skipped resolve_participants)
+        '- Call resolve_participants before anything else whenever people, a friend or a group are named, and in a group chat whenever someone says "us", "we" or "let\'s go out" (that means the group in this chat: don\'t ask who\'s joining).',
+        "- In a private chat, when the plan is for more than one person but nobody is named, ask who's coming first (a named restaurant is no exception): you need them to check calendars and send reminders.",
     ],
     "removed": [
-        # privacy fix: the aggregate rule now covers every chat, not only group chats
-        OLD_GROUP_RULE,
+        '- With no plan yet: when people, a friend or a group are named, start with resolve_participants. In a group chat, "let\'s go out" / "us" / "we" means the group in this chat: resolve it right away, don\'t ask who\'s joining. In a private chat, when the plan is for more than one person but nobody is named, ask who\'s coming first (a named restaurant is no exception): you need them to check calendars and send reminders.',
     ],
 }
 

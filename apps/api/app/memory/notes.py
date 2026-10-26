@@ -82,20 +82,23 @@ def recall_for_plan(thread_id: str, speaker_id: str, query: str = "", plan_id: s
             people = [str(u) for u in s.scalars(select(PlanParticipant.user_id).where(
                 PlanParticipant.plan_id == plan.id, PlanParticipant.user_id.is_not(None),
                 PlanParticipant.response_status.in_(("accepted", "pending"))))] or people
-    namespaces = ([group_ns(group_id)] if group_id else []) + [user_ns(u) for u in people]
+    # the group's notes and the speaker's own: notes about another person are theirs, and their text could name or
+    # describe them ("someone in the plan" named the person in a two-person plan)
+    namespaces = ([group_ns(group_id)] if group_id else []) + [user_ns(speaker_id)]
     try:
         notes = recall(store_mod.get_store(), namespaces, query)
     except Exception:
         log.exception("memory recall failed (thread=%s)", thread_id)
         return {"memories": [], "count": 0, "note": "Long-term memory is unavailable right now; plan without it."}
-    memories = [{"text": n["text"], "kind": n["kind"], "about": "the group" if n["scope"] == "group" else "someone in the plan"}
+    memories = [{"text": n["text"], "kind": n["kind"], "about": "the group" if n["scope"] == "group" else "you"}
                 for n in notes]
     out = {"memories": memories, "count": len(memories)}
     try:
         with session_scope() as s:
             leaning = signals.lean(s, [uuid.UUID(u) for u in people if _uuid(u)])
-        if leaning:
-            out["people_lean"] = leaning       # e.g. {"signal": "likes:italian_restaurant", "people": 2, "of": 3}
+        if leaning and len(people) >= 4:
+            # counts only in a group big enough that "2 of 3" doesn't point at someone
+            out["people_lean"] = leaning       # e.g. {"signal": "likes:italian_restaurant", "people": 2, "of": 4}
     except Exception:
         log.exception("could not read learned signals (thread=%s)", thread_id)
     return out

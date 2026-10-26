@@ -101,9 +101,15 @@ One agent stays in charge; Jev only answers **three short questions in one call*
 
 | `SEATALL_ROUTING` | Effect |
 |---|---|
-| `shadow` (default) | Ask and log only, in a background thread: no added delay, the prompt does not change |
-| `on` | A "# The outing" block in the prompt ("Outing: Bar (Food & Drinks, 0.91). Booked as walk-in or a table…", "Where: …", "Occasion: Birthday (Celebrate someone). …") and the strategy sections: the activity's (`food_drinks`, `things_to_do`, `hangouts`; `hangouts` whenever it is at someone's home) plus `celebrations` when there is an occasion |
+| `on` (default since S24c batch 7) | A "# The outing" block in the prompt ("Outing: Bar (Food & Drinks, 0.91). Booked as walk-in or a table…", "Where: …", "Occasion: Birthday (Celebrate someone). …") and the strategy sections: the activity's (`food_drinks`, `things_to_do`, `hangouts`; `hangouts` whenever it is at someone's home) plus `celebrations` when there is an occasion |
+| `shadow` | Ask and log only, in a background thread: no added delay, the prompt does not change |
 | `off` | Nothing |
+
+**Why on (S24c batch 7, 2026-10-25).** Real Jev on the 126 labelled cases, 3 repeats (`make eval-routing`): What
+99.2%, Where 100%, Occasion 99.2%, the restaurant level 100% (it never left the restaurant tools out of a restaurant
+outing), median 89 ms. The full scenario comparison on the same code: on 63 of 63, off 62 of 63, Gemini input tokens
+about 3% lower with it on. With no outing picked (off, shadow, Jev down, nothing certain) every outing file is in the
+prompt, so switching back is one setting. Open: Jev's price per call, to weigh against the tokens it saves.
 
 The sheet's numbers are the team's estimates: they only ever appear as "typical" hints, never as facts, filters or quotes. Real data (Google Places, the booking service, later SeatGeek) wins. **The restaurant flow and tools only when they're needed (S24b2).** The restaurant flow is two strategy files: `restaurants.md` (finding and ranking places, the venue-card buttons) and `tables.md` (checking a table and booking). Live routing picks a level (`routing.restaurant_level`), and the prompt and the bound tools follow it (`tools.tools_for`; `orchestrator.build_agent` picks the bound model per call, every tool stays registered):
 
@@ -115,7 +121,7 @@ The sheet's numbers are the team's estimates: they only ever appear as "typical"
 
 `tools.md` drops the lines of the tools that are not bound. The rules are never trimmed, and the booking guards are in code, so a wrong route can only make SeatAll less helpful for one reply. The live A/B (`scripts/ab_routing.py`, real Gemini and Jev) measured per model call: at home −23%, out of the house −11 to −13%, food +3–4%, unsure +7–8%, with the replies the same or better. Overall that is roughly token-neutral when most plans are food, so routing stays in shadow mode by default.
 
-**Venue Scout (S24d).** `scout_venues` gives new restaurant or bar suggestions that can actually seat the group: one deterministic call searches Google Places, ranks for the group, checks the top 5 at the booking service for the plan's date and party size (`app/services/venue_scout.py`) and returns the best 3, a table near the time first. Only those become plan options, so nobody votes for a full place. The availability note (the open times) is for the agent, never on the cards. It never holds, books or votes; the user's pick still goes through `check_table_availability` and the confirmation gate. Fails soft: the booking service down → ranked places marked unknown, and the agent says so; nothing fits → `none_available` with the reasons. A venue named by the user still uses `search_restaurants`. Logged as `point = scout`.
+**Venue Scout (S24d).** `scout_venues` gives new restaurant or bar suggestions that can actually seat the group: one deterministic call searches Google Places, ranks for the group, checks the top 5 at the booking service for the plan's date and party size (`app/services/venue_scout.py`) and returns the best 3, a table near the time first. Only those become plan options, so nobody votes for a full place. The availability note (the open times) is for the agent, never on the cards. It never holds, books or votes; the user's pick still goes through `check_table_availability` and the confirmation gate. Fails soft: the booking service down → ranked places marked unknown, and the agent says so; nothing fits → `none_available` with the reasons. A venue named by the user still uses `search_places`. Logged as `point = scout`.
 
 **Weather (S24e).** `check_weather` asks the National Weather Service (`app/services/weather.py`, free and keyless, cached an hour) for the plan's place and time and returns a risk: rain (≥ 50%), wind (≥ 20 mph sustained), cold (< 40°F), heat (> 90°F) or none, plus `too_far_ahead` (beyond about a week) and `unknown` (no answer, never a guess). A plan is outdoor-exposed when the venue has outdoor seating or is a rooftop, or routing's label is an outdoor outing; the agent brings the weather up only when both apply (`mention`), and then offers an indoor backup. It never states weather the tool didn't return. Logged as `point = weather`.
 

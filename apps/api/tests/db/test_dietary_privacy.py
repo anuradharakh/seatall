@@ -29,7 +29,7 @@ def _mentions_a_diet(record: dict) -> bool:
 
 
 def test_a_private_plan_for_friends_gets_combined_needs_and_no_names_next_to_them(seeded):
-    out = tools.resolve_participants.func(person_names=["Anu", "Minhae"], config={"configurable": {
+    out = tools.resolve_participants.func(person_names=["Anu", "Minhae"], food_outing=True, config={"configurable": {
         "user_id": BESTE, "thread_id": "privacy-1", "chat_id": "privacy-1", "shared": False}})
     assert {"gluten_free", "vegan"} <= set(out["dietary_must_accommodate"])          # the constraint is there...
     leaks = [path for path, rec in _named_records(out) if _mentions_a_diet(rec)]

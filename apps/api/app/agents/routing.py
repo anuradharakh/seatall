@@ -79,8 +79,10 @@ BOOKING = {
 
 
 def mode() -> str:
-    m = os.getenv("SEATALL_ROUTING", "shadow").lower()
-    return m if m in ("off", "shadow", "on") else "shadow"
+    # on by default since S24c batch 7 (2026-10-25): real Jev got the restaurant level right in 378 of 378 calls, the
+    # scenarios passed 63 of 63 (off 62), and it used fewer Gemini tokens. Without JEV_API it changes nothing.
+    m = os.getenv("SEATALL_ROUTING", "on").lower()
+    return m if m in ("off", "shadow", "on") else "on"
 
 
 def threshold() -> float:
@@ -188,6 +190,11 @@ def _booking(how: str) -> str:
     return " or ".join(BOOKING.get(h.strip(), h.strip()) for h in how.split(" or ")) if how else ""
 
 
+CARRY_ON = ("Carry on as usual (who's coming, then check_availability before asking about a time); if you need it, "
+            "ask once, briefly, what they'd like to do.")
+ASKED_ONCE = "You already asked once: carry on with general planning, don't ask again."
+
+
 def plan_lines(f: RoutingFacts) -> list[str]:
     """The plan block's lines about the outing (live mode). Facts and hints, never an order."""
     if f.status == "unknown":
@@ -196,8 +203,11 @@ def plan_lines(f: RoutingFacts) -> list[str]:
     p = f"{f.decision.probability:.2f}" if f.decision.probability is not None else "?"
     cur = f.current
     if f.status in ("clear", "kept") and cur is not None and cur.key.startswith("any_"):
+        # Only the category is known ("let's go out Saturday evening"). Same as "unclear": a bare "ask what they'd
+        # like to do" made the agent ask questions instead of starting the plan (scenario traces).
         maybe = " or ".join(outings.lookup(k).name for k in f.decision.maybe if outings.lookup(k))
-        lines.append(f"Outing: {cur.name}" + (f" (maybe {maybe})" if maybe else "") + ". If it matters for the plan, ask what they'd like to do.")
+        lines.append(f"Outing: {cur.name}" + (f" (maybe {maybe})" if maybe else "") + ", activity not said. "
+                     + (ASKED_ONCE if f.asked_before else CARRY_ON))
     elif f.status in ("clear", "kept") and cur is not None:
         line = f"Outing: {cur.name} ({cur.category}, {p})."
         if cur.how_to_book and f.where != "home":
@@ -215,16 +225,15 @@ def plan_lines(f: RoutingFacts) -> list[str]:
     elif f.status == "mixed":
         lines.append("Outing: mixed (more than one place or activity). Plan each part; book only what your tools can.")
     elif f.status == "unclear":
-        lines.append("Outing: unclear. You already asked once: carry on with general planning, don't ask again."
-                     if f.asked_before else "Outing: unclear. Carry on as usual (who's coming, the time); if you need "
-                                            "it, ask once, briefly, what they'd like to do.")
+        lines.append("Outing: unclear. " + (ASKED_ONCE if f.asked_before else CARRY_ON))
     if f.status != "not_planning":
         if f.where == "home":
             lines.append("Where: at someone's home. No venue search: coordinate who's coming, the host's address and who brings what.")
         elif f.where == "not_said" and cur is not None and cur.where == "Either":
             lines.append("Where: not said (out, or at someone's home). Ask if it matters for the next step.")
     if f.occasion is not None:
-        lines.append(f"Occasion: {f.occasion.name} ({f.occasion.rule_name}). {f.occasion.does}")
+        lines.append(f"Occasion: {f.occasion.name} ({f.occasion.rule_name}), saved on the plan for you: don't set it "
+                     f"with update_plan_details, carry on with the plan. {f.occasion.does}")
     return lines
 
 
@@ -378,7 +387,8 @@ def _history(plan_id: str | None, chat_id: str) -> History:
     activity = next((r["output"]["label"] for r in reversed(rows) if r["route"] in ("clear", "changed", "flip_flop")), None)
     where = next((r["output"].get("where") for r in reversed(rows) if r["output"].get("where") in ("out", "home")), None)
     occasion = next((r["output"].get("occasion") for r in reversed(rows) if r["output"].get("occasion")), None)
-    return History(activity, where, occasion, any(r["route"] == "unclear" for r in rows),
+    asked = any(r["route"] == "unclear" or str(r["output"].get("label") or "").startswith("any_") for r in rows)
+    return History(activity, where, occasion, asked,
                    sum(1 for r in rows[-FLIP_FLOP_WINDOW:] if r["route"] in ("changed", "flip_flop")))
 
 
@@ -460,7 +470,8 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
 
 def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:
     """What an agent run needs from routing. Shadow: label in the background and return None (no delay, no
-    prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt. Off: nothing."""
+    prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt (plus "occasion" and
+    "food", the activity's yes / maybe / no from the outing sheet, when known). Off: nothing."""
     m = mode()
     if m == "off":
         return None
@@ -469,4 +480,8 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
         return None
     f = route(chat_id, plan_id, user_id, message)
     line, secs = plan_line(f), sections(f)
-    return {"line": line, "sections": secs, "restaurants": f.restaurants} if (line or secs or f.restaurants != FULL) else None
+    # does the activity involve eating (the outing sheet's food column): dietary needs come up only for "yes"
+    food = f.current.facts.get("food") if f.status in ("clear", "kept") and f.current is not None else None
+    out = {"line": line, "sections": secs, "restaurants": f.restaurants,
+           **({"occasion": f.occasion.name} if f.occasion is not None else {}), **({"food": food} if food else {})}
+    return out if (line or secs or f.restaurants != FULL or f.occasion is not None or food) else None

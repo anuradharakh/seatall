@@ -105,6 +105,7 @@ def test_the_chat_tools_record_free_times_and_report_sources_without_details(cli
     assert offer_availability.func(date=d, start_time="1pm", end_time="2pm", config={"configurable": {"user_id": ALBERTO, "thread_id": "no-plan"}})["saved"] is False
 
     avail = check_availability.func(member_ids=[ANU, BESTE, ALBERTO], config=cfg(ANU))
-    assert "Alberto" in avail["from_entered_times"] and "Beste" in avail["from_entered_times"]
-    assert set(avail) >= {"common_free_windows", "proposed_times", "no_availability_info", "note"}
-    assert d not in str(avail["from_entered_times"])                                                     # sources are names, never the times themselves
+    # how many people each source covers, never who or their times (batch 2: the names said whose data was whose)
+    assert avail["people_by_source"]["entered_times"] == 2 and "Alberto" not in str(avail.get("people_by_source"))
+    assert set(avail) >= {"proposed_times", "people_by_source", "based_on", "note"}
+    assert d not in str(avail["people_by_source"])

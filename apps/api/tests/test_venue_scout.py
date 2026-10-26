@@ -32,7 +32,7 @@ def test_venues_with_tables_are_kept_in_rank_order(monkeypatch):
     fake_service(monkeypatch, {})
     r = vs.scout(PLACES, WANTED, "2026-10-30", 4, "19:00")
     assert r.status == "ok" and names(r) == ["Alpha", "Beta", "Gamma"] and r.checked == 5
-    assert r.venues[0]["availability_status"] == "open" and r.venues[0]["availability"].startswith("a table near 19:00")
+    assert r.venues[0]["availability_status"] == "open" and r.venues[0]["availability"].startswith("a dining table near 19:00")
 
 
 def test_the_top_venue_full_is_skipped(monkeypatch):
@@ -54,7 +54,7 @@ def test_tables_near_the_time_come_before_other_times_that_day(monkeypatch):
     fake_service(monkeypatch, {n: ["17:00"] for n in ("Alpha", "Beta", "Gamma", "Delta")})
     r = vs.scout(PLACES, WANTED, "2026-10-30", 4, "19:00")
     assert names(r)[0] == "Eps" and r.venues[1]["availability_status"] == "other_times"
-    assert r.venues[1]["availability"] == "no table near 19:00; open 17:00"
+    assert r.venues[1]["availability"] == "no dining table near 19:00; tables open 17:00"
 
 
 def test_nothing_available_says_why(monkeypatch):
@@ -101,6 +101,46 @@ def test_classify(times, want, status):
 
 
 def test_the_note_lists_the_open_times():
-    assert vs.summary(Check("open", ("17:00", "18:30", "20:00")), None) == "tables open 17:00, 18:30, 20:00"
+    assert vs.summary(Check("open", ("17:00", "18:30", "20:00")), None) == "dining tables open 17:00, 18:30, 20:00"
     many = tuple(f"{h}:00" for h in range(12, 22))
-    assert vs.summary(Check("open", many), None) == "tables open 12:00–21:00"
+    assert vs.summary(Check("open", many), None) == "dining tables open 12:00–21:00"
+
+
+def test_a_place_that_isnt_a_restaurant_is_never_table_checked(monkeypatch):
+    # scenario traces: the demo booking service accepts any place, so a bowling alley "had openings at 5:00, 6:30 PM"
+    seen = []
+    fake_service(monkeypatch, {})
+    real = vs._check_venue
+    monkeypatch.setattr(vs, "_check_venue", lambda p, *a: (seen.append(p["name"]), real(p, *a))[1])
+    places = [{**PLACES[0], "type": "bowling_alley"}, {**PLACES[1], "type": "restaurant"},
+              {**PLACES[2], "type": "american_restaurant"}, {**PLACES[3], "type": "museum"}]
+    r = vs.scout(places, WANTED, "2026-10-30", 4, "19:00")
+    assert sorted(seen) == ["Beta", "Gamma"]                                        # only the places to eat
+    assert names(r) == ["Beta", "Gamma", "Alpha"] and r.status == "ok"             # tables first, then the rest
+    assert r.venues[2]["availability"] == "not a restaurant: no table to check (they book on the venue's site)"
+
+
+def test_only_places_that_arent_restaurants_say_so():
+    places = [{**p, "type": "bowling_alley"} for p in PLACES]
+    r = vs.scout(places, WANTED, "2026-10-30", 4, "19:00")
+    assert r.status == "no_tables_to_check" and {v["availability_status"] for v in r.venues} == {"not_a_restaurant"}
+
+
+def test_the_search_query_says_what_kind_of_place():
+    # "bowling" as a cuisine searched "bowling restaurants", so Google returned restaurants with lanes
+    from app.agents.tools import _restaurant_query
+    assert _restaurant_query(kind="bowling alley", area="South Loop") == "bowling alley in South Loop"
+    assert _restaurant_query(cuisine="Thai", area="West Loop") == "Thai restaurants in West Loop"     # the default
+    assert _restaurant_query(name="Alinea", kind="museum") == "Alinea"                               # a name wins
+
+
+def test_a_places_outage_is_a_fact_not_a_crashed_run(monkeypatch):
+    # a Places error or timeout used to crash the run ("Sorry, I couldn't finish that"); both searches say so instead
+    from app.agents import tools
+
+    def down(**kw):
+        raise RuntimeError("Google Places is unavailable")
+    monkeypatch.setattr(tools._places, "search_restaurants", down)
+    cfg = {"configurable": {"user_id": "u", "thread_id": "t", "chat_id": "t", "run": {"user_message": "dinner"}}}
+    for out in (tools.search_places.func(cuisine="thai", config=cfg), tools.scout_venues.func(cuisine="thai", config=cfg)):
+        assert out["status"] == "search_unavailable" and out["venues"] == [] and "none are made up" in out["message"]

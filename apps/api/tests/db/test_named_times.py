@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import select
 
-from app.agents.tools import _when, rank_venues, reschedule_plan, suggest_change
+from app.agents.tools import _when, rank_venues, set_plan_time, suggest_change
 from app.chat.agent_runner import _plan_options_card
 from app.db.models import Plan, PlanSuggestion
 from app.db.session import session_scope
@@ -37,8 +37,8 @@ def plan(seeded):
         return str(p.id)
 
 
-def cfg(user):
-    return {"configurable": {"user_id": user, "thread_id": CHAT}}
+def cfg(user, said="can we do lunch instead?"):
+    return {"configurable": {"user_id": user, "thread_id": CHAT, "run": {"user_message": said}}}
 
 
 @pytest.mark.parametrize("said, expected", [
@@ -72,9 +72,9 @@ def test_suggesting_afternoon_lunch_records_the_suggestion_without_asking_for_a_
 
 
 def test_the_organizer_can_reschedule_to_lunch_without_a_date(plan):
-    first = reschedule_plan.func(time_of_day="lunch", config=cfg(ANU))
+    first = set_plan_time.func(time_of_day="lunch", config=cfg(ANU))
     assert first["needs_confirmation"] is True and "12:30 PM" in first["confirmation"]["summary"]
-    done = confirm_flow(reschedule_plan, cfg(ANU), time_of_day="lunch")
+    done = confirm_flow(set_plan_time, cfg(ANU), time_of_day="lunch")
     assert done["done"] is True, done
     with session_scope() as s:
         start = s.scalar(select(Plan.start_at).where(Plan.thread_id == CHAT)).astimezone(ZoneInfo("America/Chicago"))

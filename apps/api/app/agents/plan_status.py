@@ -22,6 +22,7 @@ PENDING_RSVPS = "pending_rsvps"      # someone invited hasn't said whether they'
 VOTES_MISSING = "votes_missing"      # someone who can vote hasn't
 VOTE_TIE = "vote_tie"                # two or more options share the most votes
 OPEN_SUGGESTIONS = "open_suggestions"  # a requested change waits for the organizer
+BLOCKS_BOOKING = (NO_OPTIONS, NO_TIME)  # the others are open items the organizer may book over
 
 
 def facts(session, plan: Plan) -> dict:
@@ -50,7 +51,7 @@ def facts(session, plan: Plan) -> dict:
         "when": when_text(plan.start_at, plan.timezone) if plan.start_at else None,
         "organizer": next((name(p) for p in parts if p.is_organizer), None),
         "rsvp": {
-            "invited": len(parts),
+            "participants": len(parts),         # everyone on the plan, the organizer and anyone who declined too
             "accepted": sum(p.response_status == "accepted" for p in parts),
             "declined": sum(p.response_status == "declined" for p in parts),
             "pending": sum(p.response_status == "pending" for p in parts),
@@ -90,6 +91,72 @@ def blockers(f: dict) -> list[str]:
     return out
 
 
+def _same_area(a: str | None, b: str | None) -> bool:
+    return (a or "").strip().lower() == (b or "").strip().lower()
+
+
+def next_step(f: dict, area: str | None = None, can_search: bool = True,
+              found_for: list[str | None] | None = None, organizer_said: str | None = None,
+              usual_area: str | None = None) -> str | None:
+    """The plan's next step when the data makes it certain (pure), for the plan block: the planning order lived only
+    in the prompt, and the scenario traces showed the agent improvising after resolving people (asking the time
+    without checking calendars, asking about the activity) and saving an area without searching. None otherwise.
+    `can_search` is False when routing leaves the venue search out (a plan at someone's home). `found_for` is the
+    area each option was found for (None when an option predates that record: then nothing is said about it).
+    `organizer_said`: the day and time the ORGANIZER gave in this message, worked out in code ("Sat Oct 24, evening"):
+    the model had to judge that itself, checked calendars first, and never saved "this Saturday evening".
+    `usual_area`: the group's usual area (its norms). With no area chosen, places are found there and the agent says
+    so; with neither, it searches across Chicago and offers to narrow it down by area (decided 2026-10-24: never default
+    silently to the organizer's own neighbourhood, and never hold back places someone asked for)."""
+    if f["status"] not in plan_store.OPEN or f["booking"] is not None:
+        return None
+    if not f["when"]:
+        if organizer_said:
+            return (f"no time yet, and the organizer gave one in this message ({organizer_said}): save it with "
+                    "set_plan_time first, then check calendars and mention anyone who may not be free then")
+        if f["rsvp"]["participants"] < 2:
+            return None                      # who's coming comes first (a private chat may not have said yet)
+        return "no time yet: call check_availability before asking anyone what time suits them"
+    if not f["votes"]["options"] and area and can_search:
+        return f"a time and an area ({area}) but no places yet: search for places in {area} in this reply"
+    if not f["votes"]["options"] and not area and can_search:
+        if usual_area:
+            return (f"a time but no area chosen yet: find places in {usual_area}, where this group usually goes, and "
+                    "say so in a few words so they can pick another area")
+        return "a time but no area chosen yet: find places across Chicago, and offer to narrow it down by area"
+    if f["votes"]["options"] and area and can_search and found_for and None not in found_for \
+            and not any(_same_area(a, area) for a in found_for if a != ""):
+        before = ", ".join(sorted({a for a in found_for if a})) or ""
+        when = f"for {before}" if before else "before an area was set"
+        return (f"the places so far were found {when}; the plan's area is now {area}: search for places in {area} "
+                "in this reply")
+    if f["votes"]["options"] and f["when"]:
+        return _deciding(f)
+    return None
+
+
+def _deciding(f: dict) -> str:
+    """Where the group's decision stands once there are places and a time (batch 5): before, the plan block said
+    nothing after the search, and the agent improvised. Facts and who acts next, never a line to read out."""
+    v, r = f["votes"], f["rsvp"]
+    after = []
+    if f["open_suggestions"]:
+        after.append(f"{f['open_suggestions']} suggested change{'s' if f['open_suggestions'] > 1 else ''} wait"
+                     f"{'' if f['open_suggestions'] > 1 else 's'} for the organizer (decide_suggestion)")
+    if r["pending"]:
+        after.append(f"{r['pending']} of {r['participants']} haven't said if they're in")
+    tail = ("; " + "; ".join(after)) if after else ""
+    leading = v["leading"]
+    if len(leading) > 1:
+        return f"places to vote on, tied between {' and '.join(o['name'] or 'an option' for o in leading)}: the organizer picks which to book{tail}"
+    if not v["voted"]:
+        return f"places to vote on and no votes yet (votes are advisory: the organizer may book any time){tail}"
+    if not v["all_voted"]:
+        return (f"{v['voted']} of {v['eligible']} have voted, most votes so far: {leading[0]['name']}; the organizer can "
+                f"book it now or wait for the others{tail}")
+    return f"everyone has voted: {leading[0]['name']} is the group's pick; the organizer books it (book_reservation){tail}"
+
+
 def booking_warnings(f: dict, option_id: str) -> list[dict]:
     """What the organizer should know before booking `option_id` over the group (pure).
 
@@ -99,7 +166,7 @@ def booking_warnings(f: dict, option_id: str) -> list[dict]:
     pending = f["rsvp"]["pending_names"]
     if pending:
         out.append({"code": PENDING_RSVPS, "key": f"{PENDING_RSVPS}:{','.join(sorted(pending))}",
-                    "text": f"{len(pending)} of {f['rsvp']['invited']} haven't answered yet ({', '.join(pending)})."})
+                    "text": f"{len(pending)} of {f['rsvp']['participants']} haven't answered yet ({', '.join(pending)})."})
     leading = f["votes"]["leading"]
     if leading and option_id not in {o["option_id"] for o in leading}:
         names = " and ".join(o["name"] or "another option" for o in leading)
@@ -119,7 +186,11 @@ def status_for(chat_id: str, user_id: str, plan_ref: str | None) -> dict:
         if member is None:
             return {"found": False, "message": "Only people in this plan can see where it stands."}
         f = facts(s, plan)
-    return {"found": True, **f, "blockers": blockers(f)}
+    found = blockers(f)
+    # Only no places and no time stop a booking: votes are advisory and the organizer may book over pending answers
+    # and open suggestions (a "Heads up" in the summary), so one list named "blockers" made the model hold back.
+    return {"found": True, **f, "blocks_booking": [b for b in found if b in BLOCKS_BOOKING],
+            "open_items": [b for b in found if b not in BLOCKS_BOOKING]}
 
 
 def group_pick(tally: dict) -> dict:
@@ -142,5 +213,6 @@ def pick_line(pick: dict) -> str:
         else f"{pick['voted']} of {pick['eligible']} have voted"
     if pick["status"] == "tie":
         return f"{who}; tied between {' and '.join(o['name'] for o in pick['leading'])} — ask the organizer which one"
-    return (f"{who}; the group's pick is {pick['name']} (option_id {pick['option_id']}). \"Book it\", \"that one\" "
+    lead = "the group's pick is" if pick["everyone"] else "most votes so far:"     # 1 of 5 is not "the group's pick"
+    return (f"{who}; {lead} {pick['name']} (option_id {pick['option_id']}). \"Book it\", \"that one\" "
             "or \"the one we picked\" means this option: don't ask which")
