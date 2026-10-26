@@ -27,6 +27,10 @@ def _build_llm():
         project=os.getenv("GCP_PROJECT_ID"),
         location=os.getenv("GCP_LOCATION", "us-central1"),
         temperature=0.3,  # a little warmth in the conversation; tools are deterministic
+        # a Gemini call that never answers used to hang the run (and the person's message) for hours: give up after
+        # this long and retry twice; a run that still fails ends with "Sorry, I couldn't finish that"
+        timeout=float(os.getenv("SEATALL_LLM_TIMEOUT_SECONDS", "60")),
+        max_retries=int(os.getenv("SEATALL_LLM_RETRIES", "2")),
     )
 
 

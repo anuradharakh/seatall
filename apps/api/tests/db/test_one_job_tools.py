@@ -58,3 +58,32 @@ def test_who_is_coming_brings_the_groups_remembered_hints(seeded, monkeypatch):
     assert out["remembered"]["memories"][0]["text"] == "Likes quiet places"
     monkeypatch.setattr(notes, "recall_for_plan", lambda chat, user, query="", plan_id=None: {"memories": [], "count": 0})
     assert "remembered" not in tools.resolve_participants.func(people_text="", config=cfg("one-job-5"))
+
+
+def test_what_they_said_is_kept_when_the_search_is_down(seeded, monkeypatch):
+    """6b run: "find us dinner Friday 7pm in West Loop" with Places down lost the day, time and area with the places."""
+    def down(query, city, max_results):
+        raise RuntimeError("places down")
+    monkeypatch.setattr(tools._places, "search_restaurants", down)
+    chat = "one-job-down"
+    config = {"configurable": {**cfg(chat)["configurable"], "user_timezone": "America/Chicago",
+                               "run": {"user_message": "find us dinner friday 7pm in West Loop"}}}
+    out = tools.scout_venues.func(area="West Loop", date="friday", time_of_day="7pm", config=config)
+    assert out["status"] == "search_unavailable" and out["saved_on_plan"]["area"] == "West Loop" and out["saved_on_plan"]["time"]
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        assert plan.area_preference == "West Loop" and plan.start_at is not None
+    assert options(chat) == []                                                           # nothing invented
+
+
+def test_two_tools_starting_a_plan_at_once_make_one_plan(seeded):
+    """test_001 (batch 6b run): resolve_participants and set_plan_time ran in parallel in one model turn, each made a
+    plan, and the time went on the one the run didn't continue with."""
+    from concurrent.futures import ThreadPoolExecutor
+    from app.persistence import plans as plan_store
+    chat = "one-job-race"
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        ids = list(pool.map(lambda _: plan_store.open_plan_id(chat, BESTE), range(6)))
+    assert len(set(ids)) == 1
+    with session_scope() as s:
+        assert len(list(s.scalars(select(Plan).where(Plan.thread_id == chat)))) == 1

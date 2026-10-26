@@ -99,6 +99,9 @@ def _time_context(user_tz: str, venue_tz: str) -> str:
     return "\n".join(lines)
 
 
+OUTING_SECTIONS = ("food_drinks", "things_to_do", "celebrations", "hangouts")
+
+
 def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", routing: dict | None = None,
                         message: str | None = None) -> str:
     """The system prompt for one turn, with that turn's clocks resolved and the plan's real state. `message` is the
@@ -108,7 +111,11 @@ def build_system_prompt(user_tz: str, venue_tz: str, plan_context: str = "", rou
     (what, where, occasion) before the plan block, and may leave (part of) the restaurant flow out ("restaurants": "search" or "none").
     Without it the prompt is unchanged."""
     routing = routing or {}
-    prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(routing.get("sections"), routing.get("restaurants", "full"))])
+    # With no outing picked (routing off, shadow, or on with nothing certain), every outing file is in the prompt:
+    # routing off used to leave them all out, so a memorial had no tone guidance (batch 6). They are short and the
+    # same every turn, so they are cached; routing on picks the ones for the outing.
+    sections = routing.get("sections") or list(OUTING_SECTIONS)
+    prompt = "\n\n".join([_part("identity.md"), _time_context(user_tz, venue_tz), static_prompt(sections, routing.get("restaurants", "full"))])
     if routing.get("line"):
         prompt += "\n\n# The outing\n- " + routing["line"]
     prompt += "\n\n" + plan_context if plan_context else ""

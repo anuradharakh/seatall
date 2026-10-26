@@ -10,7 +10,7 @@ import logging
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, User
 from app.db.session import session_scope
@@ -77,6 +77,12 @@ def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = No
     if not organizer or session.get(User, organizer) is None:
         return None
     plan = current_plan(session, thread_id, plan_id)
+    if (plan is None or plan.status not in OPEN) and plan_id is None:
+        # Two tools of one model turn run in parallel ("we're all in Chicago" + "Saturday evening": resolve_participants
+        # and set_plan_time), and each made a plan: the time went on one and the run carried on with the other
+        # (test_001, batch 6b run). One creator per chat at a time, then look again (held until this transaction ends).
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"seatall:new-plan:{thread_id}"})
+        plan = current_plan(session, thread_id)
     if plan is None or plan.status not in OPEN:
         plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
         session.add(plan)

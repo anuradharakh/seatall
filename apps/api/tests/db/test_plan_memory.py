@@ -218,7 +218,8 @@ def test_a_confirmation_stays_with_the_plan_that_was_being_discussed(env):
     assert result2["plan_id"] == str(old.id)                                      # …but the follow-up stays with the plan being discussed
     shown = [m.content for m in model2.seen[0] if not isinstance(m, SystemMessage)]
     assert "It's free to cancel. Sure?" in shown                                  # and it sees the question it just asked (carried over)
-    assert str(old.id) in model2.seen[0][0].content.split("Other plans")[0]
+    block = model2.seen[0][0].content.split("# This plan")[1]                      # the plan block, not tools.md
+    assert str(old.id) in block.split("\n\nOther plans in this chat")[0]
 
     with session_scope() as s:
         s.get(Plan, old.id).status = "cancelled"                                  # once it is closed the focus lapses

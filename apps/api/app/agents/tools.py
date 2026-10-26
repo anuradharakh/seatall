@@ -507,7 +507,8 @@ def search_places(
     query = _restaurant_query(name, cuisine, vibe, dietary, area, kind)
     results = _find_places(query)
     if results is None:
-        return {"query": query, "status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN}
+        return {"query": query, "status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN,
+                **_kept_when_search_fails(config, None if name else area)}
     _remember_searched(config, results)
     user_id, chat_id = current_ids(config)
     # one call instead of search then rank (batch 4d): Google's best match for a name, else ranked for the group
@@ -520,6 +521,19 @@ def search_places(
 
 
 SEARCH_DOWN = "The place search isn't answering right now: no places were found, and none are made up."
+
+
+def _kept_when_search_fails(config, area=None, date=None, time_of_day=None) -> dict:
+    """What the person said with a search (the area, the day and time) is saved even when Places is down: it was only
+    saved after a successful search, so "dinner Friday 7pm in West Loop" was lost along with the places (batch 6b
+    run). Starts the plan for it, as set_plan_time does."""
+    if not (area or (date and time_of_day)):
+        return {}
+    user_id, chat_id = current_ids(config)
+    if not plan_store.open_plan_id(chat_id, user_id, current_plan_ref(config), lambda pid: bind_plan(config, pid)):
+        return {}
+    saved = _adopt_plan_facts(config, chat_id, user_id, area=area, date=date, time_of_day=time_of_day)
+    return {"saved_on_plan": saved} if saved else {}
 
 
 def _find_places(query: str, max_results: int = 5) -> list | None:
@@ -764,7 +778,8 @@ def scout_venues(
     with decisions.timed() as t:
         results = _find_places(query)
         if results is None:
-            return {"status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN}
+            return {"status": "search_unavailable", "count": 0, "venues": [], "message": SEARCH_DOWN,
+                    **_kept_when_search_fails(config, area, date, time_of_day)}
         _remember_searched(config, results)
         plan_date, plan_time, plan_party = _plan_when(chat_id, current_plan_ref(config))
         day = date or plan_date

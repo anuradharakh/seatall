@@ -191,7 +191,9 @@ def test_the_line_states_facts_and_marks_estimates():
 def test_the_prompt_is_unchanged_without_routing_and_gains_the_sections_with_it():
     base = prompt.build_system_prompt("America/Chicago", "America/Chicago", "# This plan\n- x")
     assert base == prompt.build_system_prompt("America/Chicago", "America/Chicago", "# This plan\n- x", None)
-    assert "# Food and drinks" not in base and "# The outing" not in base
+    # with no outing picked, every outing file is in (batch 6: routing off left them all out)
+    assert all(h in base for h in ("# Food and drinks", "# Things to do", "# Occasions", "# Hangouts"))
+    assert "# The outing" not in base
     live = prompt.build_system_prompt("America/Chicago", "America/Chicago", "# This plan\n- x",
                                       {"sections": ["food_drinks", "celebrations"], "line": "Outing: Bar.\n- Occasion: Birthday."})
     assert "# Food and drinks" in live and "# Occasions" in live and "# Hangouts" not in live
@@ -200,8 +202,8 @@ def test_the_prompt_is_unchanged_without_routing_and_gains_the_sections_with_it(
 
 # ── S24b2: the restaurant flow and tools, by routing's restaurant level ─────────────────────────────────────────
 
-FLOW = "book_reservation checks the table itself"
-SEARCH_STEP = "3. search_places"
+FLOW = "# Places with a table, and booking"
+SEARCH_STEP = "# Finding a place"
 
 
 def test_the_restaurant_flow_has_its_own_files_and_is_in_todays_prompt():
@@ -213,10 +215,10 @@ def test_the_restaurant_flow_has_its_own_files_and_is_in_todays_prompt():
     none = prompt.static_prompt(restaurants="none")
     assert SEARCH_STEP not in none and FLOW not in none and "- search_places:" not in none
     for trimmed in (search, none):
-        assert "call resolve_participants before anything else" in trimmed      # the shared steps stay
+        assert "Call resolve_participants before anything else" in trimmed      # the shared steps stay
         assert prompt._part("rules.md") in trimmed                              # the rules are never trimmed
     full = len(prompt.static_prompt().split())
-    assert full - 650 > len(none.split()) and full - 400 > len(search.split()) > len(none.split())
+    assert full - 600 > len(none.split()) and full - 300 > len(search.split()) > len(none.split())   # batch 6: shorter files
 
 
 @pytest.mark.parametrize("decision, previous, where, level", [

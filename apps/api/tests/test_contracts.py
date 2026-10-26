@@ -44,7 +44,6 @@ def test_no_tool_takes_a_yes_from_the_model():
 
 # ── Rule 1 / 6: the prompt describes the tools that exist ──────────────────────────────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason="batch 6: tools.md becomes a one-line map of every tool (switch_plan is missing)")
 def test_tools_md_lists_every_tool():
     named = set(re.findall(r"\b([a-z]+(?:_[a-z]+)+):", _visible(PROMPTS / "tools.md")))
     assert TOOL_NAMES - named == set()
