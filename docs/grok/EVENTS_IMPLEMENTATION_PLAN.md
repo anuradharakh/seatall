@@ -123,12 +123,11 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | E4 | Ingest + compile core: fetch, save to the source table, compile into `seatall_events` (`app/landing.py`, `app/compile.py`, `make compile`); migration `0003` drops `event_sources`. SeatGeek and Choose Chicago live-run through it (free) | done |
 | E5 | Grok into `grok_events` (replayed the saved response; same pipeline) | done |
 | E6 | Luma: Alberto's code moved (`git mv`, his history kept) to `app/sources/luma`; the sweep is the adapter's `fetch`, rows land in `events.luma_events`, his tests and recorded fixtures kept; `apps/luma_events`, its migration and its own tables are gone. **Live run waits for the SeatAll Luma sign-in** (`python -m scripts.luma_authorize`) | done in code |
-| E7 | Muse: the webhook writes `events.muse_events`; code moves to `app/sources/muse` and `webhook/` | |
+| E7 | Muse: code moved (`git mv`) to `app/sources/muse` and `webhook/`; the webhook writes `events.muse_events` and the delivery log `events.muse_deliveries` (migration 0004), then compiles; events are `unconfirmed`, one row per user, merged into one compiled event; `apps/muse_webhook` and its JSON store are gone; `make webhook` | done |
 | E8 | Cross-source dedupe (fuzzy), golden cases | |
 | E9 | Embeddings into `seatall_events.embedding` (optional) | |
 | E10 | Docs, diagram, `events_reader` role for the main-app branch | |
 
-Alberto's folders `apps/luma_events` and `apps/muse_webhook` stay as they are until E6 and E7 move them, so every commit keeps its tests green.
 
 ### Result of the first full run through the new pipeline (2026-10-27)
 - Landing rows: `seatgeek_events` 108, `chicago_events` 300, `grok_events` 3 (`luma_events` and `muse_events` empty until E6/E7).

@@ -12,11 +12,8 @@ delivery, look at `/deliveries` (below) and tighten the parser to match.
 ## Run it
 
 ```bash
-cd apps/muse_webhook
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
-uvicorn main:app --port 8097
+make db-up && make migrate       # from the repo root: the webhook writes to Postgres (schema events)
+make webhook                     # :8097
 ```
 
 In a second terminal, expose it. This needs a free ngrok account; run the
@@ -31,13 +28,13 @@ ngrok prints a public URL like `https://abcd-1234.ngrok-free.app`. Print each
 user's webhook URL with:
 
 ```bash
-python show_urls.py https://abcd-1234.ngrok-free.app
+cd apps/events && python -m scripts.muse_show_urls https://abcd-1234.ngrok-free.app
 ```
 
 Paste a user's URL into **that user's** Muse webhook setting. Each URL
 contains a secret token that identifies the user, so treat it like a
 password. On ngrok's free plan the URL changes every time ngrok restarts;
-when it does, rerun `show_urls.py` and update Muse.
+when it does, rerun `scripts.muse_show_urls` and update Muse.
 
 ## Endpoints
 
@@ -82,27 +79,28 @@ curl "https://<ngrok-domain>/v1/inbox/<token>/events"
 
 ## Data and secrets
 
-Everything lives in `data/` (gitignored): `tokens.json` (the four user
-tokens, created on first run) and `store.json` (events plus every delivery's
-raw body). To revoke a URL, delete that user's entry from `tokens.json` and
+Tokens live in `apps/events/data/tokens.json` (gitignored, created on first run). Events land in
+`events.muse_events` and every delivery in `events.muse_deliveries` (raw body kept for accepted ones, never for rejected
+ones); each delivery is then compiled into `events.seatall_events` as `unconfirmed`. To revoke a URL, delete that user's entry from `tokens.json` and
 restart; a new token is generated.
 
 ## Tests
 
 ```bash
-pytest
+make test-events      # tests/test_muse_webhook.py
 ```
 
 ## Files
 
 ```text
-apps/muse_webhook/
-├── main.py           FastAPI app and routes
-├── show_urls.py      prints each user's webhook URL
-├── app/
-│   ├── config.py     settings, test users, token generation
-│   ├── payload.py    turns any body into events
-│   ├── store.py      JSON store and delivery log
-│   └── extraction/   regex extractor (copied from apps/archive/muse_inbound)
-└── tests/
+apps/events/
+├── webhook/main.py                 FastAPI app and routes (port 8097)
+├── scripts/muse_show_urls.py       prints each user's webhook URL
+├── app/sources/muse/
+│   ├── __init__.py                 MuseAdapter: stored event -> Event (unconfirmed)
+│   ├── settings.py                 settings, test users, token generation
+│   ├── payload.py                  turns any body into events
+│   ├── store.py                    muse_events / muse_deliveries in Postgres
+│   └── extraction/                 regex extractor (copied from apps/archive/muse_inbound)
+└── tests/test_muse_webhook.py
 ```

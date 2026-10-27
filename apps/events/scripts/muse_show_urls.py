@@ -1,13 +1,13 @@
 """Print each test user's webhook URL, to paste into that user's Muse webhook setting.
 
-    python show_urls.py https://abcd-1234.ngrok-free.app
+    python -m scripts.muse_show_urls https://abcd-1234.ngrok-free.app
 
 The URLs contain each user's secret token. Share each one only with its user.
 """
 
 import sys
 
-from app.config import INTERNAL_USERS, load_or_create_tokens, load_settings
+from app.sources.muse.settings import INTERNAL_USERS, load_or_create_tokens, load_settings
 
 
 def main(argv: list[str]) -> int:
