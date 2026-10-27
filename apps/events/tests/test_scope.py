@@ -67,13 +67,13 @@ def test_ingest_applies_the_scope_to_every_provider_and_reports_it(events_db, mo
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
     monkeypatch.delenv("EVENTS_SCOPE", raising=False)
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
     result = ingest.run(events_db, FakeAdapter(), Window(date(2026, 11, 1), date(2026, 11, 30)), today=date(2026, 10, 19))
     assert (result["fetched"], result["inserted"], result["out_of_scope"], result["dropped"]) == (4, 1, 3, 0)
     with events_db.connect() as c:
-        assert c.execute(text("SELECT title FROM events.events")).scalars().all() == ["Dubbie & Friends"]
+        assert c.execute(text("SELECT title FROM events.seatall_events")).scalars().all() == ["Dubbie & Friends"]
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
 
 
 def at(title, lat, lng):

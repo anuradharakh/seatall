@@ -21,13 +21,13 @@ def make(source="grok", source_id="g1", **over):
 @pytest.fixture
 def db(events_db):
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
     yield events_db
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
 
 
-def rows(db, sql="SELECT * FROM events.events"):
+def rows(db, sql="SELECT * FROM events.seatall_events"):
     with db.connect() as c:
         return c.execute(text(sql)).mappings().all()
 

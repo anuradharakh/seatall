@@ -139,10 +139,10 @@ def test_failures_have_clean_messages_without_the_key():
 @pytest.fixture
 def db(events_db):
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
     yield events_db
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
 
 
 def test_ingest_saves_events_and_records_the_run(db, monkeypatch):
@@ -151,7 +151,7 @@ def test_ingest_saves_events_and_records_the_run(db, monkeypatch):
     assert result["fetched"] == 7 and result["inserted"] == 3 and result["dropped"] == 4 and result["cost_usd"] == 0.247
     assert result["usage"]["input_tokens"] == 10_000                                   # the real usage is shown, to check the cost estimate
     with db.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM events.events")).scalar() == 3
+        assert c.execute(text("SELECT count(*) FROM events.seatall_events")).scalar() == 3
         run = c.execute(text("SELECT fetched, inserted, estimated_cost_usd, error FROM events.ingest_runs")).one()
     assert (run[0], run[1], float(run[2]), run[3]) == (7, 3, 0.247, None)
     assert ingest.run(db, adapter()[0], WINDOW, today=TODAY)["inserted"] == 0                      # running again adds nothing
