@@ -6,37 +6,33 @@ fills blanks, and a source may always refresh what it said itself. Confidence on
 corroborated beats unconfirmed, and two different sources agreeing make it at least corroborated.
 """
 
-import json
 from datetime import date, datetime, timezone
 
 from sqlalchemy import Engine, text
 
 from app.events import Event
 
+# Lower index wins. Exact times and prices come from the ticket sellers first; "free" from Choose Chicago first.
+_TIME = ("seatgeek", "luma", "choose_chicago", "grok", "muse")
 FIELD_PRIORITY = {
-    "start_at": ("seatgeek", "choose_chicago", "grok"),
-    "end_at": ("seatgeek", "choose_chicago", "grok"),
-    "all_day": ("seatgeek", "choose_chicago", "grok"),
-    "price_text": ("seatgeek", "choose_chicago", "grok"),
-    "price_min_cents": ("seatgeek", "choose_chicago", "grok"),
-    "is_free": ("choose_chicago", "seatgeek", "grok"),
-    "summary": ("grok", "choose_chicago", "seatgeek"),
-    "venue_name": ("seatgeek", "choose_chicago", "grok"),
-    "address": ("seatgeek", "choose_chicago", "grok"),
-    "neighborhood": ("seatgeek", "choose_chicago", "grok"),
-    "lat": ("seatgeek", "choose_chicago", "grok"),
-    "lng": ("seatgeek", "choose_chicago", "grok"),
-    "url": ("seatgeek", "choose_chicago", "grok"),
-    "image_url": ("seatgeek", "choose_chicago", "grok"),
-    "category": ("seatgeek", "choose_chicago", "grok"),
-    "series_key": ("choose_chicago", "seatgeek", "grok"),
+    "start_at": _TIME, "end_at": _TIME, "all_day": _TIME,
+    "price_text": _TIME, "price_min_cents": _TIME,
+    "is_free": ("choose_chicago", "luma", "seatgeek", "grok", "muse"),
+    "summary": ("grok", "choose_chicago", "luma", "seatgeek", "muse"),
+    "venue_name": _TIME, "address": _TIME, "neighborhood": _TIME, "lat": _TIME, "lng": _TIME,
+    "url": _TIME, "image_url": _TIME, "category": _TIME,
+    "series_key": ("choose_chicago", "luma", "seatgeek", "grok", "muse"),
 }
+# The landing table of each source (the link from a source row to its compiled event lives there).
+SOURCE_TABLES = {"grok": "grok_events", "seatgeek": "seatgeek_events", "choose_chicago": "chicago_events",
+                 "luma": "luma_events", "muse": "muse_events"}
 CONFIDENCE_RANK = {"unconfirmed": 0, "corroborated": 1, "official": 2}
 _COLUMNS = ["title", *FIELD_PRIORITY]
 
 
 def _rank(field: str, source: str) -> int:
-    return FIELD_PRIORITY[field].index(source)
+    order = FIELD_PRIORITY[field]
+    return order.index(source) if source in order else len(order)
 
 
 def _confidence(current: str | None, incoming: str, source_count: int) -> str:
@@ -47,15 +43,21 @@ def _confidence(current: str | None, incoming: str, source_count: int) -> str:
 
 
 def _find(conn, event: Event):
-    row = conn.execute(text(
-        "SELECT e.* FROM events.seatall_events e JOIN events.event_sources s ON s.event_id = e.id "
-        "WHERE s.source = :s AND s.source_id = :i"), {"s": event.source, "i": event.source_id}).mappings().first()
-    return row or conn.execute(text("SELECT * FROM events.seatall_events WHERE dedupe_key = :k"), {"k": event.key}).mappings().first()
+    """The compiled event this source row already became (by its link), else the one with the same dedupe key."""
+    table = SOURCE_TABLES.get(event.source)
+    if table:
+        row = conn.execute(text(
+            f"SELECT e.* FROM events.seatall_events e JOIN events.{table} s ON s.seatall_event_id = e.id WHERE s.event_id = :i"),
+            {"i": event.source_id}).mappings().first()
+        if row:
+            return row
+    return conn.execute(text("SELECT * FROM events.seatall_events WHERE dedupe_key = :k"), {"k": event.key}).mappings().first()
 
 
 def _insert(conn, event: Event) -> str:
     values = {c: getattr(event, c) for c in _COLUMNS}
-    values.update(dedupe_key=event.key, confidence=event.confidence, timezone=event.timezone)
+    values.update(dedupe_key=event.key, confidence=event.confidence, timezone=event.timezone,
+                  sources=[event.source], source_count=1)
     cols = list(values)
     return str(conn.execute(text(
         f"INSERT INTO events.seatall_events ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)}) RETURNING id"), values).scalar_one())
@@ -63,7 +65,7 @@ def _insert(conn, event: Event) -> str:
 
 def _merge(conn, existing, event: Event) -> bool:
     """Update the stored event from `event`; True if anything changed."""
-    sources = [r[0] for r in conn.execute(text("SELECT source FROM events.event_sources WHERE event_id = :e"), {"e": existing["id"]})]
+    sources = list(existing["sources"] or [])
     changes = {}
     for field in FIELD_PRIORITY:
         new, old = getattr(event, field), existing[field]
@@ -72,8 +74,10 @@ def _merge(conn, existing, event: Event) -> bool:
         best_existing = min((_rank(field, s) for s in sources), default=99)
         if old is None or _rank(field, event.source) <= best_existing:
             changes[field] = new
-    count = len(set(sources) | {event.source})
-    confidence = _confidence(existing["confidence"], event.confidence, count)
+    all_sources = sorted(set(sources) | {event.source})
+    if all_sources != sources:
+        changes["sources"], changes["source_count"] = all_sources, len(all_sources)
+    confidence = _confidence(existing["confidence"], event.confidence, len(all_sources))
     if confidence != existing["confidence"]:
         changes["confidence"] = confidence
     if existing["status"] == "past" and event.start_at >= datetime.now(timezone.utc):
@@ -84,36 +88,30 @@ def _merge(conn, existing, event: Event) -> bool:
     return bool(changes)
 
 
-def _record_source(conn, event_id: str, event: Event) -> bool:
-    """Link the event to its source; True if this (source, source_id) is new."""
-    row = conn.execute(text(
-        "INSERT INTO events.event_sources (event_id, source, source_id, source_url, raw) "
-        "VALUES (:e, :s, :i, :u, CAST(:r AS jsonb)) ON CONFLICT (source, source_id) DO UPDATE "
-        "SET source_url = EXCLUDED.source_url, raw = EXCLUDED.raw, fetched_at = now() RETURNING (xmax = 0)"),
-        {"e": event_id, "s": event.source, "i": event.source_id, "u": event.source_url, "r": json.dumps(event.raw, default=str)}).scalar_one()
-    return bool(row)
-
-
-def upsert_events(engine: Engine, events: list[Event]) -> dict:
-    """Save a batch in one transaction. Returns counts: inserted, updated (something changed or a new source), skipped."""
-    counts = {"inserted": 0, "updated": 0, "skipped": 0}
+def upsert_events_with_ids(engine: Engine, events: list[Event]) -> tuple[dict, dict]:
+    """Save a batch in one transaction. Returns (counts, ids): counts of inserted, updated (something changed or a
+    new source joined) and skipped, and ids = {(source, source_id): compiled event id} for linking the source rows."""
+    counts, ids = {"inserted": 0, "updated": 0, "skipped": 0}, {}
     with engine.begin() as conn:
         for event in events:
             existing = _find(conn, event)
             if existing is None:
-                event_id = _insert(conn, event)
-                _record_source(conn, event_id, event)
+                ids[(event.source, event.source_id)] = _insert(conn, event)
                 counts["inserted"] += 1
                 continue
-            changed = _merge(conn, existing, event)
-            new_source = _record_source(conn, str(existing["id"]), event)
-            counts["updated" if changed or new_source else "skipped"] += 1
-    return counts
+            ids[(event.source, event.source_id)] = str(existing["id"])
+            counts["updated" if _merge(conn, existing, event) else "skipped"] += 1
+    return counts, ids
+
+
+def upsert_events(engine: Engine, events: list[Event]) -> dict:
+    """Same as upsert_events_with_ids, counts only."""
+    return upsert_events_with_ids(engine, events)[0]
 
 
 def delete_expired(engine: Engine, earliest: date) -> int:
     """Delete events that are over before `earliest` (Chicago date: today and earlier when `earliest` is tomorrow);
-    their sources go with them. A multi-day event still running stays. Returns how many were deleted."""
+    their landing rows keep the raw data and lose only the link. A multi-day event still running stays. Returns how many were deleted."""
     with engine.begin() as conn:
         return conn.execute(text(
             "DELETE FROM events.seatall_events WHERE (COALESCE(end_at, start_at) AT TIME ZONE 'America/Chicago')::date < :earliest"),
@@ -134,3 +132,6 @@ def finish_run(engine: Engine, run_id: str, fetched: int, counts: dict, cost_usd
             "estimated_cost_usd = :c, error = :e WHERE id = :id"),
             {"f": fetched, "i": counts.get("inserted", 0), "u": counts.get("updated", 0), "k": counts.get("skipped", 0),
              "c": cost_usd, "e": (error or None) and error[:500], "id": run_id})
+
+
+from app.landing import save_source_rows  # noqa: E402,F401  (kept here so callers use one module: store.save_source_rows)

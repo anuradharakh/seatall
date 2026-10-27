@@ -65,8 +65,7 @@ def candidates(engine: Engine, q: Query) -> list[dict]:
         where.append("(e.lat IS NULL OR (e.lat BETWEEN :la AND :lb AND e.lng BETWEEN :ma AND :mb))")
         params.update(la=q.lat - dlat, lb=q.lat + dlat, ma=q.lng - dlng, mb=q.lng + dlng)
     rank = "ts_rank_cd(e.search_text, websearch_to_tsquery('english', :kw), 32)" if params["kw"] else "0"
-    sql = (f"SELECT e.*, {rank} AS text_rank, "
-           "(SELECT array_agg(s.source ORDER BY s.source) FROM events.event_sources s WHERE s.event_id = e.id) AS sources "
+    sql = (f"SELECT e.*, {rank} AS text_rank "
            f"FROM events.seatall_events e WHERE {' AND '.join(where)} ORDER BY e.start_at LIMIT :n")
     with engine.connect() as c:
         return [dict(r) for r in c.execute(text(sql), params).mappings()]

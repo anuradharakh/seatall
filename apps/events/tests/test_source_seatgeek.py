@@ -150,7 +150,7 @@ def test_ingest_saves_them_and_a_grok_duplicate_merges_into_one_event(db):
     assert result["fetched"] == 2 and result["inserted"] == 1 and result["updated"] == 1 and result["cost_usd"] == 0.0
     with db.connect() as c:
         rows = c.execute(text("SELECT title, all_day, extract(hour from start_at at time zone 'America/Chicago') AS hour, summary, url, "
-                              "(SELECT count(*) FROM events.event_sources s WHERE s.event_id = e.id) AS sources FROM events.seatall_events e ORDER BY start_at")).mappings().all()
+                              "e.source_count AS sources FROM events.seatall_events e ORDER BY start_at")).mappings().all()
     dubbie = next(r for r in rows if r["title"] == "Dubbie & Friends")
     assert (dubbie["all_day"], dubbie["hour"], dubbie["sources"]) == (False, 20, 2)       # SeatGeek wins the time; both sources are kept
     assert dubbie["summary"] == "Hip-hop, Afrobeats and R&B night" and dubbie["url"] == "https://seatgeek.com/e/1"

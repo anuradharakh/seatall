@@ -52,6 +52,7 @@ def _get(url: str, timeout: int = 30) -> dict:
 
 class SeatGeekAdapter:
     name = "seatgeek"
+    table = "seatgeek_events"
 
     def __init__(self, client_id: str | None = None, limit: int = 15, get=_get, sleep=time.sleep):
         self._client_id, self.limit, self._get, self._sleep = client_id, min(max(limit, 1), 100), get, sleep
@@ -131,6 +132,20 @@ class SeatGeekAdapter:
             )
         except (ValueError, KeyError):
             return None
+
+    def landing_row(self, item: dict, event: Event) -> dict:
+        """The typed row saved to events.seatgeek_events (the raw item goes with it, so the compile can be redone)."""
+        venue, stats = item.get("venue") or {}, item.get("stats") or {}
+        return {
+            "event_id": str(item["id"]), "title": event.title, "short_title": item.get("short_title"), "type": item.get("type"),
+            "taxonomies": [t["name"] for t in item.get("taxonomies") or [] if t.get("name")], "status": item.get("status"),
+            "start_at": event.start_at, "time_tbd": bool(item.get("time_tbd") or item.get("datetime_tbd")), "timezone": event.timezone,
+            "url": event.url, "image_url": event.image_url, "venue_name": event.venue_name, "address": event.address,
+            "city": venue.get("city"), "state": venue.get("state"), "lat": event.lat, "lng": event.lng,
+            "performers": [p["name"] for p in item.get("performers") or [] if p.get("name")],
+            "popularity": item.get("popularity"), "score": item.get("score"), "lowest_price": stats.get("lowest_price"),
+            "average_price": stats.get("average_price"), "highest_price": stats.get("highest_price"), "raw": item,
+        }
 
     @staticmethod
     def _category(names: list[str], event_type: str | None, title: str) -> str:

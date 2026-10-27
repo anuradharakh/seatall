@@ -16,7 +16,7 @@ EPY        := $(abspath $(EVENTS_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking test-events events-venv ingest api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
+        test-db test test-booking test-events events-venv ingest compile api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -130,6 +130,9 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 
 ingest: events-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--months 2"
 	@cd $(EVENTS_DIR) && $(EPY) -m app.ingest --source $(SOURCE) $(ARGS)
+
+compile: events-venv ## Rebuild seatall_events from the source tables (free: nothing is fetched)
+	@cd $(EVENTS_DIR) && $(EPY) -m app.compile
 
 test-events: events-venv ## Events Scout tests (needs db-up)
 	@cd $(EVENTS_DIR) && $(EPY) -m pytest -q

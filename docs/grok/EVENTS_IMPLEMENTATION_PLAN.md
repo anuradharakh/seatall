@@ -120,8 +120,8 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | E1 | Branch `events`, our code + docs, Luma commits, Muse webhook | done |
 | E2 | `app/adapters` renamed `app/sources` | done |
 | E3 | Migration `0002`: `events` -> `seatall_events` (+ `sources`, `source_count`), source tables `luma_events`, `seatgeek_events`, `chicago_events`, `grok_events`, `muse_events` (each with raw JSON, run id and `seatall_event_id`), `ingest_runs` widened to five sources | done |
-| E4 | Ingest + compile core: fetch, save to the source table, compile into `seatall_events`; SeatGeek and Choose Chicago first | next |
-| E5 | Grok into `grok_events` (replay the saved response) | |
+| E4 | Ingest + compile core: fetch, save to the source table, compile into `seatall_events` (`app/landing.py`, `app/compile.py`, `make compile`); migration `0003` drops `event_sources`. SeatGeek and Choose Chicago live-run through it (free) | done |
+| E5 | Grok into `grok_events` (replayed the saved response; same pipeline) | done |
 | E6 | Luma: Alberto's sync writes `events.luma_events`; code moves to `app/sources/luma` | |
 | E7 | Muse: the webhook writes `events.muse_events`; code moves to `app/sources/muse` and `webhook/` | |
 | E8 | Cross-source dedupe (fuzzy), golden cases | |
@@ -129,3 +129,9 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | E10 | Docs, diagram, `events_reader` role for the main-app branch | |
 
 Alberto's folders `apps/luma_events` and `apps/muse_webhook` stay as they are until E6 and E7 move them, so every commit keeps its tests green.
+
+### Result of the first full run through the new pipeline (2026-10-27)
+- Landing rows: `seatgeek_events` 108, `chicago_events` 300, `grok_events` 3 (`luma_events` and `muse_events` empty until E6/E7).
+- Compiled `seatall_events`: 283 events (Choose Chicago 184, SeatGeek 96, Grok 3), 23 free, 266 with an exact time; Choose Chicago's daily repeats collapse (141 rows) and same-day showings fold into one event at the earliest time (12 rows).
+- `make compile` rebuilds the compiled table from the landing rows with no fetching; a second run changes nothing.
+- No event is in more than one source yet (Choose Chicago runs are one series row while SeatGeek keeps each date): the fuzzy cross-source match is E8.
