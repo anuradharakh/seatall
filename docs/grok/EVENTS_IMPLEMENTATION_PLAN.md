@@ -122,7 +122,7 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | E3 | Migration `0002`: `events` -> `seatall_events` (+ `sources`, `source_count`), source tables `luma_events`, `seatgeek_events`, `chicago_events`, `grok_events`, `muse_events` (each with raw JSON, run id and `seatall_event_id`), `ingest_runs` widened to five sources | done |
 | E4 | Ingest + compile core: fetch, save to the source table, compile into `seatall_events` (`app/landing.py`, `app/compile.py`, `make compile`); migration `0003` drops `event_sources`. SeatGeek and Choose Chicago live-run through it (free) | done |
 | E5 | Grok into `grok_events` (replayed the saved response; same pipeline) | done |
-| E6 | Luma: Alberto's sync writes `events.luma_events`; code moves to `app/sources/luma` | |
+| E6 | Luma: Alberto's code moved (`git mv`, his history kept) to `app/sources/luma`; the sweep is the adapter's `fetch`, rows land in `events.luma_events`, his tests and recorded fixtures kept; `apps/luma_events`, its migration and its own tables are gone. **Live run waits for the SeatAll Luma sign-in** (`python -m scripts.luma_authorize`) | done in code |
 | E7 | Muse: the webhook writes `events.muse_events`; code moves to `app/sources/muse` and `webhook/` | |
 | E8 | Cross-source dedupe (fuzzy), golden cases | |
 | E9 | Embeddings into `seatall_events.embedding` (optional) | |

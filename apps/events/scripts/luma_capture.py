@@ -3,7 +3,7 @@
     python -m scripts.capture                       # jazz, food, tech in Chicago, next 14 days
     python -m scripts.capture --query "comedy" --query "wine" --city Chicago --days 30
 
-Uses the saved sign-in (run `python -m scripts.authorize` first), then writes to tests/fixtures/:
+Uses the saved sign-in (run `python -m scripts.luma_authorize` first), then writes to tests/fixtures/:
   luma_tools.json           every tool's name and description, plus the discovery tools' input schemas
   luma_search_<query>.json  the arguments sent and the raw search_events result
 
@@ -17,9 +17,9 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from app import config
-from app.errors import LumaNotAuthorized, LumaUnavailable
-from app.luma_client import SEARCH_TOOL, connect, discovery_tools, search_args, search_events
+from app.sources.luma import settings as config
+from app.sources.luma.errors import LumaNotAuthorized, LumaUnavailable
+from app.sources.luma.client import SEARCH_TOOL, connect, discovery_tools, search_args, search_events
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 DEFAULT_QUERIES = ["jazz", "food", "tech"]

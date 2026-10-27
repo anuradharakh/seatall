@@ -60,8 +60,9 @@ def adapters_for_compile() -> list:
     """Adapters used only for their `normalize` / `finalize` (no network, no keys needed), one per landing table in use."""
     from app.sources.choose_chicago import ChooseChicagoAdapter
     from app.sources.grok import GrokAdapter
+    from app.sources.luma import LumaAdapter
     from app.sources.seatgeek import SeatGeekAdapter
-    return [SeatGeekAdapter(client_id="compile"), ChooseChicagoAdapter(delay=0), GrokAdapter(api_key="compile")]
+    return [SeatGeekAdapter(client_id="compile"), ChooseChicagoAdapter(delay=0), GrokAdapter(api_key="compile"), LumaAdapter()]
 
 
 def compile_all(engine: Engine, adapters: list | None = None, now: datetime | None = None, today: date | None = None) -> dict:
