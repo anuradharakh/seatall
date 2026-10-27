@@ -3,9 +3,9 @@ import { View, Text, ScrollView, Pressable, Linking, StyleSheet } from "react-na
 
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { getSuggestions, resolveSuggestion } from "../services/chatApi";
+import { getMyPlans, getSuggestions, resolveSuggestion } from "../services/chatApi";
 import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
-import { Suggestion, User } from "../types";
+import { PlanSummary, Suggestion, User } from "../types";
 import Avatar from "./Avatar";
 import Chip from "./Chip";
 import { PrimaryButton, GhostButton } from "./Buttons";
@@ -15,7 +15,29 @@ type Props = {
   user: User;
   onSwitchAccount: () => void;
   onLogout: () => void;
+  onOpenPlan?: (plan: PlanSummary) => void;
 };
+
+// Plans whose time has gone by (they left Home): tap to look back, read-only.
+function PastPlans({ userId, onOpen }: { userId: string; onOpen?: (plan: PlanSummary) => void }) {
+  const [plans, setPlans] = useState<PlanSummary[] | null>(null);
+  useEffect(() => { getMyPlans(userId, true).then(setPlans).catch(() => setPlans([])); }, [userId]);
+  if (!plans || plans.length === 0) return null;
+  return (
+    <View style={styles.pastCard}>
+      <Text style={styles.pastLabel}>PAST PLANS</Text>
+      {plans.map((p) => (
+        <Pressable key={p.id} onPress={() => onOpen?.(p)} style={styles.pastRow}>
+          <Text style={styles.pastTitle} numberOfLines={1}>{p.venue_name || p.title || "A plan"}</Text>
+          <Text style={styles.pastMeta} numberOfLines={1}>
+            {p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: p.timezone }) : ""}
+            {p.group_name ? ` · ${p.group_name}` : ""}{p.booked ? " · booked" : ""}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
 
 function PrefSection({
   label,
@@ -83,7 +105,7 @@ const sugStyles = StyleSheet.create({
   skipText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.muted },
 });
 
-export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props) {
+export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan }: Props) {
   const p = user.preferences;
 
   const [cal, setCal] = useState<CalendarStatus | null>(null);
@@ -214,6 +236,8 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout }: Props
         </View>
       )}
 
+      <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
+
       <View style={styles.actions}>
         <PrimaryButton onPress={onSwitchAccount}>Switch account</PrimaryButton>
         <GhostButton onPress={onLogout} style={styles.logout}>
@@ -246,6 +270,11 @@ const styles = StyleSheet.create({
   },
   email: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted, marginTop: 6 },
 
+  pastCard: { backgroundColor: COLORS.card, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, padding: 18, marginTop: 14 },
+  pastLabel: { fontFamily: FONT.bold, fontSize: 11, color: COLORS.muted, letterSpacing: 1.2, marginBottom: 6 },
+  pastRow: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border },
+  pastTitle: { fontFamily: FONT.semibold, fontSize: 14, color: COLORS.text },
+  pastMeta: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted, marginTop: 2 },
   card: {
     backgroundColor: COLORS.card,
     borderRadius: 22,

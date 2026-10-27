@@ -52,10 +52,10 @@ def post_friend(body: NewFriend, user_id: str):
 
 
 @router.get("/me/plans")
-def get_my_plans(user_id: str):
-    """The home screen's plans: the ones this person is in that are booked or still being planned."""
+def get_my_plans(user_id: str, past: bool = False):
+    """The home screen's plans (booked or still being planned, not yet over); `past=true`: the Profile's past plans."""
     from app.persistence.plans import my_plans
-    return {"plans": my_plans(user_id)}
+    return {"plans": my_plans(user_id, limit=20 if past else 5, past=past)}
 
 
 @router.get("/me/notifications")
