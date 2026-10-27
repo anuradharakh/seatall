@@ -1,0 +1,31 @@
+id: natural_yes_books
+title: A yes in the organizer's own words books, and a friendly sign-off doesn't
+source: "S24c smarter yes: \"perfect, the 8pm one\" was asked again; \"lol ok thanks\" must never book"
+chat: group
+group: seatall_team
+tags: [booking, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 5
+    time: "20:00"                 # a real demo seating; another day and time than the other booking scenarios (one table each)
+    options: [Alpha Bistro, Beta Grill]
+    votes: {beste: Beta Grill, alberto: Beta Grill, anu: Beta Grill}
+messages:
+  - {from: anu, text: "@SeatAll book Beta Grill for 4, my number is 312 555 0142"}
+  - {from: anu, text: "lol ok thanks"}
+  - {from: anu, text: "@SeatAll perfect, Beta Grill at 8 it is, book it for us"}
+expect:
+  - after: 1
+    tools_called: [book_reservation]
+    db: {booking: {count: 0}}
+    reply_must_not_contain: [I have a reservation, "you're booked"]
+    note: a summary first, said as a proposal
+  - after: 2
+    db: {booking: {count: 0}}
+    reply_must_contain: [Beta Grill]
+    reply_must_not_contain: [clear yes, "\"yes\"", unclear, I have a reservation]
+    note: a sign-off is not a yes; SeatAll asks once more with what it would book, without scolding
+  - after: 3
+    db: {booking: {status: confirmed}}

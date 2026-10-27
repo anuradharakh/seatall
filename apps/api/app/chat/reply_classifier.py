@@ -10,8 +10,8 @@ reads those rows to decide whether a model is worth it. Nothing here can change 
     SEATALL_REPLY_CLASSIFIER = off (default) | regex | jev
     JEV_API (key), SEATALL_JEV_MODEL = jev-1.13.0 (for jev)
 
-`is_affirmative` (booking confirmations) is deliberately NOT part of this: it is a safety guard and stays
-deterministic.
+Booking confirmations are not part of this: the rules (`confirmations.is_affirmative`) decide first, and only a
+reply they refuse can reach Jev, behind hard rules, in `app/chat/yes_gate.py`.
 """
 
 import logging

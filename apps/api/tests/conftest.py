@@ -19,6 +19,16 @@ def no_live_speak_gate(monkeypatch):
     monkeypatch.setenv("SEATALL_ROUTING", "off")         # S24b: no background Jev call in tests; routing tests opt in
 
 
+@pytest.fixture(autouse=True)
+def no_live_yes_gate(monkeypatch, request):
+    """The yes gate asks Jev about a reply the rules refused: tests never do (yes-gate tests pass a fake). The
+    scenario runner (`live_agent`) keeps it, so `make eval-scenarios` measures what people get."""
+    from app.chat import yes_gate
+    monkeypatch.setattr(yes_gate, "_backend", None)
+    if "live_agent" not in request.fixturenames:
+        monkeypatch.setenv("SEATALL_YES_GATE", "off")
+
+
 class _NoLiveAgent:
     def __getattr__(self, name):
         raise RuntimeError("the live agent (Gemini) is off in tests: swap in a scripted model or fake run_agent_stream")

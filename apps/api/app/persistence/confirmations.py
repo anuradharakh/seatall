@@ -7,7 +7,9 @@ vague "ok" from earlier, or a mistake could therefore book something nobody appr
      until when) and returns its plain-language summary for the agent to show.
   2. The action runs only on a later call that comes in a *later run* (a new message from the same
      person), with the *same details*, while the proposal is still fresh, and only if that person's
-     own message reads as a clear yes. The check reads the person's actual words, not the model's claim.
+     own message reads as a clear yes: a plain yes by the rules (is_affirmative), or a reply Jev reads as clear
+     agreement to the exact summary they were shown (app/chat/yes_gate.py, behind hard rules no model can
+     overrule). The check reads the person's actual words, not the model's claim.
   3. Any change of detail, a different person, an expired proposal, a reply that isn't a clear yes,
      or the same run trying to approve its own proposal starts over with a new summary.
 
@@ -28,9 +30,12 @@ from app.persistence.messages import _uuid
 TTL = timedelta(minutes=10)
 MAX_WORDS = 15            # a long message is probably new details or a question, not a bare yes
 
-_AFFIRM = (r"yes", r"yeah", r"yep", r"yup", r"sure", r"ok", r"okay", r"confirm", r"confirmed", r"go ahead", r"do it",
-           r"book it", r"cancel it", r"proceed", r"please do", r"sounds good", r"that works", r"correct", r"absolutely",
-           r"definitely", r"approved?", r"let'?s do it", r"go for it", r"affirmative", r"i agree", r"agreed")
+_AFFIRM = (r"yes+", r"yeah", r"yea", r"ya", r"yep", r"yup", r"sure", r"ok", r"okay", r"alright", r"confirm",
+           r"confirmed", r"go ahead", r"do it", r"book it", r"cancel it", r"proceed", r"please do", r"sounds good",
+           r"sounds great", r"sounds perfect", r"that works", r"works for me", r"fine by me", r"correct", r"absolutely",
+           r"definitely", r"approved?", r"let'?s do it", r"let'?s go", r"go for it", r"affirmative", r"i agree", r"agreed")
+# removed longest first: "do it" taken out of "let's do it" left a bare "let's", so "let's do it" was refused
+_AFFIRM_LONGEST_FIRST = sorted(_AFFIRM, key=len, reverse=True)
 _NEGATE = (r"no", r"nope", r"not", r"don'?t", r"do not", r"never", r"wait", r"stop", r"hold on", r"hold off",
            r"cancel that", r"change", r"instead", r"but", r"actually", r"however", r"rather", r"different", r"another")
 _TAG = re.compile(r"^\s*\[[^\]]*\]\s*")      # the "[Name · id]" prefix group chats put on a message
@@ -43,7 +48,7 @@ def _has(patterns: tuple, text: str) -> bool:
 # Words that may sit around a yes without changing it ("yes please", "ok, I confirm"). Anything else (chatter like
 # "lol", a thanks that closes a thread, a new detail) means the message is more than a yes.
 _FILLER = {"please", "i", "it", "that", "this", "then", "now", "so", "just", "all", "right", "good", "great", "perfect",
-           "fine", "go", "ahead", "and", "the", "seatall"}
+           "fine", "go", "ahead", "and", "the", "seatall", "for", "us", "me", "we"}
 
 
 def is_affirmative(message: str | None) -> bool:
@@ -56,30 +61,53 @@ def is_affirmative(message: str | None) -> bool:
         return False
     text = re.sub(r"[^a-z' ]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"(?<![a-z'])why not(?![a-z'])", "sure", text)     # "sure why not": the "not" doesn't negate
     if not text or len(text.split()) > MAX_WORDS:
         return False
     if not _has(_AFFIRM, text) or _has(_NEGATE, text):
         return False
     rest = text
-    for p in _AFFIRM:
+    for p in _AFFIRM_LONGEST_FIRST:
         rest = re.sub(rf"(?<![a-z']){p}(?![a-z'])", " ", rest)
     return all(word in _FILLER for word in rest.split())
+
+
+def said_yes(run: dict, summary: str, plan_id=None, user_id=None) -> bool:
+    """Whether the person's message in this run agrees to `summary`: a plain yes (is_affirmative), or else a reply
+    Jev reads as clear agreement to exactly that summary (app/chat/yes_gate.py, behind hard rules). Asked once per
+    run and summary: the tool checks at confirmed_proposal and again at gate()."""
+    message = run.get("user_message") or ""
+    if is_affirmative(message):
+        return True
+    asked = run.setdefault("yes_checks", {})
+    if summary not in asked:
+        from app.chat import yes_gate
+        asked[summary] = yes_gate.agrees(message, summary, plan_id=plan_id, user_id=user_id)
+    return asked[summary]
 
 
 def _canon(params: dict) -> str:
     return json.dumps(params, sort_keys=True, default=str)
 
 
-def _needs(summary: str, why: str) -> dict:
+# a reply that isn't a go-ahead is usually a comment or a change, not a mistake: the agent acts on a change or asks
+# once whether to go ahead, without parroting "that wasn't a clear yes" back at the person (it did, 6 runs of 6)
+NOT_A_GO_AHEAD = "Their reply wasn't a go-ahead for this summary (a comment, a question or a change), so nothing was done."
+NEXT_AFTER_NO_GO = ("if their message changes something (a time, a place, who's coming), act on that change; otherwise "
+                    "ask once, in a few words, whether to go ahead with exactly this summary or what to change. Never "
+                    "say their reply was unclear and never ask for a \"yes\".")
+
+
+def _needs(summary: str, why: str, next_step: str | None = None) -> dict:
     return {
         "needs_confirmation": True,
         "confirmation": {"summary": summary, "expires_in_minutes": int(TTL.total_seconds() // 60)},
         # facts and the next step, not an order to reply (the old "show this summary…" ended runs on the tool's
         # words, batch 1/5): the reply is the model's, and it has to show the summary to get an informed yes
-        "message": f"{why} The summary is what the person agrees to; nothing changes before their own clear yes "
-                   "in their next message.",
-        "next_step": "their yes in the next message: the same call then carries out exactly this summary "
-                     "(not again in this turn)",
+        "message": f"{why} The summary is what the person agrees to; nothing changes before their own go-ahead "
+                   "in their next message (in their own words: never ask them to type \"yes\").",
+        "next_step": next_step or ("their go-ahead in the next message: the same call then carries out exactly this "
+                                   "summary (not again in this turn)"),
     }
 
 
@@ -100,8 +128,8 @@ def confirmed_proposal(plan_id, user_id: str, kind: str, run: dict | None) -> di
     model never has to repeat the details (at the yes it had to, from a trimmed history: "an issue with the option
     ID"). Calling gate() with these params then confirms it. None otherwise."""
     run = run or {}
-    started, message = run.get("started_at"), run.get("user_message") or ""
-    if started is None or not is_affirmative(message):
+    started = run.get("started_at")
+    if started is None or not (run.get("user_message") or "").strip():
         return None
     pid, uid = _uuid(plan_id), _uuid(user_id)
     with session_scope() as s:
@@ -110,15 +138,16 @@ def confirmed_proposal(plan_id, user_id: str, kind: str, run: dict | None) -> di
             PendingAction.status == "pending").order_by(PendingAction.created_at.desc()))
         if latest is None or latest.created_at >= started or latest.expires_at <= datetime.now(timezone.utc):
             return None
-        return dict(latest.params)
+        params, summary = dict(latest.params), latest.summary
+    return params if said_yes(run, summary, plan_id, user_id) else None
 
 
 def gate(plan_id, user_id: str, kind: str, params: dict, summary: str, run: dict | None) -> dict | None:
     """None: go ahead (this exact action was proposed earlier and the person just said yes).
     Otherwise a result for the tool to hand back: a proposal waiting for their yes."""
     pid, uid = _uuid(plan_id), _uuid(user_id)
-    run = run or {}
-    started, message = run.get("started_at"), run.get("user_message") or ""
+    run = run if run is not None else {}
+    started = run.get("started_at")
     now, canon = datetime.now(timezone.utc), _canon(params)
     with session_scope() as s:
         mine = list(s.scalars(select(PendingAction).where(
@@ -128,14 +157,14 @@ def gate(plan_id, user_id: str, kind: str, params: dict, summary: str, run: dict
 
         if same is not None and same.expires_at > now:
             earlier_run = started is not None and same.created_at < started
-            if earlier_run and is_affirmative(message):
+            if earlier_run and said_yes(run, same.summary, plan_id, user_id):
                 same.status, same.resolved_at = "confirmed", now
                 for other in mine:
                     if other is not same:
                         other.status, other.resolved_at = "superseded", now
                 return None
             if earlier_run:
-                return _needs(same.summary, "That wasn't a clear yes.")
+                return _needs(same.summary, NOT_A_GO_AHEAD, NEXT_AFTER_NO_GO)
             return _needs(same.summary, "This was just proposed in this very turn.")
 
         expired_same = same is not None

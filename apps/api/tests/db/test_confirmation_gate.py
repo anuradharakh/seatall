@@ -56,7 +56,8 @@ def test_the_same_run_cannot_approve_its_own_proposal(plan):
 def test_a_reply_that_is_not_a_clear_yes_confirms_nothing(plan):
     for words in ("hmm let me think", "yes but 8pm please", "what's the fee?", ""):
         out = gate(plan, run=run_ctx(words))
-        assert out["needs_confirmation"] is True and "clear yes" in out["message"], words
+        assert out["needs_confirmation"] is True and "go-ahead" in out["message"], words
+        assert "act on that change" in out["next_step"] and "never ask for" in out["next_step"].lower(), words
     assert len(pending(plan)) == 1                                       # still waiting, still the same proposal
 
 
@@ -102,3 +103,49 @@ def test_without_a_run_nothing_can_ever_be_confirmed(plan):
     gate(plan, params={**PARAMS, "time": "17:00"}, run=None)
     assert gate(plan, params={**PARAMS, "time": "17:00"}, run=None)["needs_confirmation"] is True
     assert gate(plan, params={**PARAMS, "time": "17:00"}, run={"user_message": "yes"})["needs_confirmation"] is True   # no start time: not an earlier run
+
+
+class _Jev:
+    def __init__(self, p):
+        self.p, self.asked = p, []
+
+    def noul(self, state, instructions):
+        self.asked.append(state["person_replied"])
+        return self.p, "jev-fake"
+
+
+def test_a_natural_yes_confirms_when_jev_agrees_and_jev_is_asked_once_per_run(plan, monkeypatch):
+    from app.chat import yes_gate
+    gate(plan, kind="hand_off", params={"to": BESTE}, run=run_ctx("hand it to Beste"))     # a fresh proposal
+    jev = _Jev(0.95)
+    monkeypatch.setattr(yes_gate, "_jev", lambda: jev)
+    run = run_ctx("perfect, the 7pm one works")
+    assert c.confirmed_proposal(plan, ALBERTO, "hand_off", run) == {"to": BESTE}
+    assert gate(plan, kind="hand_off", params={"to": BESTE}, run=run) is None
+    assert jev.asked == ["perfect, the 7pm one works"]                     # the tool's two checks share one call
+
+
+def test_jev_never_overrules_the_hard_rules_or_a_low_score(plan, monkeypatch):
+    from app.chat import yes_gate
+    gate(plan, kind="hand_off", params={"to": BESTE}, run=run_ctx("hand it to Beste"))
+    jev = _Jev(1.0)
+    monkeypatch.setattr(yes_gate, "_jev", lambda: jev)
+    for words in ("lol ok thanks", "perfect but 8pm", "okay I guess"):
+        assert gate(plan, kind="hand_off", params={"to": BESTE}, run=run_ctx(words))["needs_confirmation"] is True
+    assert jev.asked == []
+    jev.p = 0.6
+    assert gate(plan, kind="hand_off", params={"to": BESTE}, run=run_ctx("love it"))["needs_confirmation"] is True
+    assert jev.asked == ["love it"]
+
+
+def test_the_plan_block_shows_the_speaker_their_waiting_summary_and_nobody_else(plan):
+    from app.agents import plan_context
+    c.gate(plan, ALBERTO, "cancel_plan", {"plan": "x"}, "Cancel the plan for everyone.", run_ctx("cancel it"))
+    mine = plan_context.build(CHAT, plan, ALBERTO)
+    assert "Waiting for this person's go-ahead on: Cancel the plan for everyone." in mine
+    assert "act on the change" in mine and 'type "yes"' in mine
+    assert "Cancel the plan for everyone." not in plan_context.build(CHAT, plan, BESTE)
+    with session_scope() as s:
+        for p in s.scalars(select(PendingAction).where(PendingAction.plan_id == uuid.UUID(plan))):
+            p.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    assert "Waiting for this person's go-ahead" not in plan_context.build(CHAT, plan, ALBERTO)

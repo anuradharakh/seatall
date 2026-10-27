@@ -8,6 +8,13 @@ One labelled message per line: what SeatAll should understand (What / Where / Oc
 `app/registry/outings.yaml`). A list means any of those answers is right. Runs through real Jev (needs `JEV_API`);
 see `scripts/eval_routing.py`. `--blind file.csv` exports the messages without answers for a teammate to label.
 
+## Yes set: `yes_cases.jsonl` → `make eval-yes`
+
+One labelled reply per line: the confirmation summary SeatAll showed, the person's reply, and whether it is a yes to
+exactly that (cases tagged `held_out` were written after the Jev question, to check it isn't tuned to the set).
+Reports each reply's path (rules / hard no / Jev's probability) and the false yeses and missed yeses per threshold;
+see `scripts/eval_yes.py`. Needs `JEV_API`.
+
 ## Agent scenarios: `scenarios/*.yaml` → `make eval-validate`
 
 One short chat per file, named after its `id`. `make eval-validate` checks every file without Gemini, Jev or a

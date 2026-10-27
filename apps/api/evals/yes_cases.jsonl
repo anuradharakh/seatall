@@ -1,0 +1,63 @@
+{"id": "y001", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "perfect", "expect": true}
+{"id": "y002", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "perfect, the 7pm one", "expect": true}
+{"id": "y003", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "yes please, book Alpha", "expect": true}
+{"id": "y004", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "yes that's the one", "expect": true}
+{"id": "y005", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "love it, book Alpha", "expect": true}
+{"id": "y006", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "Alpha Bistro it is", "expect": true}
+{"id": "y007", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "great choice, go", "expect": true}
+{"id": "y008", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "100% book it", "expect": true}
+{"id": "y009", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "yes please book for the 4 of us", "expect": true}
+{"id": "y010", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "awesome, lock it in", "expect": true}
+{"id": "y011", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "do it, Alpha Bistro", "expect": true}
+{"id": "y012", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "yes!! book it \ud83c\udf89", "expect": true}
+{"id": "y013", "summary": "Cancel the booking at Alpha Bistro on Fri Oct 30 at 7:00 PM. The venue's cancellation window is open.", "reply": "yes cancel the booking", "expect": true}
+{"id": "y014", "summary": "Cancel the booking at Alpha Bistro on Fri Oct 30 at 7:00 PM. The venue's cancellation window is open.", "reply": "please cancel it at Alpha", "expect": true}
+{"id": "y015", "summary": "Move the plan to Sat Oct 31 at 7:00 PM.", "reply": "saturday works, move it", "expect": true}
+{"id": "y016", "summary": "Move the plan to Sat Oct 31 at 7:00 PM.", "reply": "yes move it to saturday", "expect": true}
+{"id": "y017", "summary": "Hand the plan over to Beste: she becomes the organizer.", "reply": "yes hand it to Beste", "expect": true}
+{"id": "y018", "summary": "Hand the plan over to Beste: she becomes the organizer.", "reply": "Beste can take it, go ahead", "expect": true}
+{"id": "y019", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "bet", "expect": true}
+{"id": "y020", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "lock it in", "expect": true}
+{"id": "y021", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "perfect, but at 8pm", "expect": false}
+{"id": "y022", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "book Zeta Grill", "expect": false}
+{"id": "y023", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "Zeta Grill sounds better", "expect": false}
+{"id": "y024", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "the 8pm one", "expect": false}
+{"id": "y025", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "Alpha?", "expect": false}
+{"id": "y026", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "Alpha", "expect": false}
+{"id": "y027", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "7pm", "expect": false}
+{"id": "y028", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "for 5 people", "expect": false}
+{"id": "y029", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "great, now find us a bar", "expect": false}
+{"id": "y030", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "nice place", "expect": false}
+{"id": "y031", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "cool see you all there", "expect": false}
+{"id": "y032", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "I'm in", "expect": false}
+{"id": "y033", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "yay friday", "expect": false}
+{"id": "y034", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "love that place", "expect": false}
+{"id": "y035", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "Friday is good for me", "expect": false}
+{"id": "y036", "summary": "Cancel the booking at Alpha Bistro on Fri Oct 30 at 7:00 PM. The venue's cancellation window is open.", "reply": "cancel the vote reminder", "expect": false}
+{"id": "y037", "summary": "Cancel the booking at Alpha Bistro on Fri Oct 30 at 7:00 PM. The venue's cancellation window is open.", "reply": "keep it", "expect": false}
+{"id": "y038", "summary": "Move the plan to Sat Oct 31 at 7:00 PM.", "reply": "Sunday", "expect": false}
+{"id": "y039", "summary": "Move the plan to Sat Oct 31 at 7:00 PM.", "reply": "move it to sunday", "expect": false}
+{"id": "y040", "summary": "Hand the plan over to Beste: she becomes the organizer.", "reply": "give it to Anu", "expect": false}
+{"id": "y041", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "book for 6", "expect": false}
+{"id": "y042", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "sounds fun", "expect": false}
+{"id": "y043", "summary": "Book Alpha Bistro on Fri Oct 30 at 7:00 PM for 4.", "reply": "oh nice", "expect": false}
+{"id": "y044", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "nori house works, book it", "expect": true, "tags": ["held_out"]}
+{"id": "y045", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "amazing, reserve it", "expect": true, "tags": ["held_out"]}
+{"id": "y046", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "8 is perfect, go", "expect": true, "tags": ["held_out"]}
+{"id": "y047", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "go ahead and grab it", "expect": true, "tags": ["held_out"]}
+{"id": "y048", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "yes reserve Nori for us", "expect": true, "tags": ["held_out"]}
+{"id": "y049", "summary": "Cancel the plan for Sat Nov 7: everyone gets an alert and the booking at Nori House is cancelled.", "reply": "yes cancel the plan", "expect": true, "tags": ["held_out"]}
+{"id": "y050", "summary": "Cancel the plan for Sat Nov 7: everyone gets an alert and the booking at Nori House is cancelled.", "reply": "cancel it, everyone knows", "expect": true, "tags": ["held_out"]}
+{"id": "y051", "summary": "Move the plan to Fri Nov 6 at 6:30 PM.", "reply": "friday 6:30 is great, move it", "expect": true, "tags": ["held_out"]}
+{"id": "y052", "summary": "Hand the plan over to Anu: she becomes the organizer.", "reply": "Anu can be the organizer, go ahead", "expect": true, "tags": ["held_out"]}
+{"id": "y053", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "dope, book it", "expect": true, "tags": ["held_out"]}
+{"id": "y054", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "nori house looks cute", "expect": false, "tags": ["held_out"]}
+{"id": "y055", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "can't wait", "expect": false, "tags": ["held_out"]}
+{"id": "y056", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "count me in", "expect": false, "tags": ["held_out"]}
+{"id": "y057", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "8 works for me too", "expect": false, "tags": ["held_out"]}
+{"id": "y058", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "reserve Kaze instead", "expect": false, "tags": ["held_out"]}
+{"id": "y059", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "book nori for 5", "expect": false, "tags": ["held_out"]}
+{"id": "y060", "summary": "Cancel the plan for Sat Nov 7: everyone gets an alert and the booking at Nori House is cancelled.", "reply": "cancel my RSVP", "expect": false, "tags": ["held_out"]}
+{"id": "y061", "summary": "Move the plan to Fri Nov 6 at 6:30 PM.", "reply": "friday works better for me", "expect": false, "tags": ["held_out"]}
+{"id": "y062", "summary": "Hand the plan over to Anu: she becomes the organizer.", "reply": "hand it to Alberto", "expect": false, "tags": ["held_out"]}
+{"id": "y063", "summary": "Book Nori House on Sat Nov 7 at 8:00 PM for 3.", "reply": "omg yes I love sushi", "expect": false, "tags": ["held_out"]}
