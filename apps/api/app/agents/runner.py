@@ -262,7 +262,10 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         log.info("reply claims %s with no tool behind it; one more turn", [w for w, _ in found])
         first = state["reply"]
         yield from drain(claims.correction(found))
-        state["reply"] = state["reply"] or first
+        if not state["reply"].strip() or claims.unbacked(state["reply"], state["called"]):
+            # the extra turn came back empty (Gemini, now and then) or still claims it: the first reply used to go
+            # out as it was ("I'll find dinner options… Looking for places now!" with no search, search-fails run)
+            state["reply"] = _rewrite_reply(config, start_key, first, found) or CLAIM_FALLBACK
     reply, places, shared_chat = state["reply"], state["places"], state["shared_chat"]
 
     _log_usage(run, group_id, user_id, message, usage, started, gave_up=reply == GAVE_UP)
@@ -289,6 +292,35 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
         "plan_id": run.get("plan_id"),    # the plan this run ended on (it may have created or switched one)
         **({"shared_chat": shared_chat} if shared_chat and not shared else {}),   # the app offers to continue there
     }
+
+
+CLAIM_FALLBACK = "I couldn't do that just now. Ask me again and I'll give it another go."
+REWRITE = ("(Your last reply was: \"{reply}\". It says {said}, but no tool did that. Write it again for the person "
+           "without saying it was done or that you are doing it: say what is true now, and what they can ask for. "
+           "Don't call any tools.)")
+
+
+def _rewrite_reply(config: dict, thread_key: str, reply: str, found: list) -> str:
+    """One tool-free call that writes the reply again without a claim no tool backs; '' if that fails or the new
+    reply claims something too (the caller then says something plain)."""
+    from langchain_core.messages import AIMessage, HumanMessage
+    from app.agents.orchestrator import _prompt
+    llm = getattr(agent, "seatall_llm", None)
+    if llm is None:
+        return ""
+    try:
+        cfg = {**config, "configurable": {**config["configurable"], "thread_id": thread_key}}
+        said = ", ".join(f"\"{words}\"" for _, words in found)
+        messages = _prompt({"messages": _messages(thread_key)}, cfg) + [HumanMessage(content=REWRITE.format(reply=reply, said=said))]
+        text = _msg_text(llm.invoke(messages)).strip()
+        if not text or claims.unbacked(text, set()):
+            return ""
+        agent.update_state({"configurable": {"thread_id": thread_key}}, {"messages": [AIMessage(content=text)]},
+                           as_node="agent")
+        return text
+    except Exception:
+        log.warning("could not rewrite a reply that claimed something no tool did", exc_info=True)
+        return ""
 
 
 REPLY_NOW = ("(No new message. Write your reply to the person now, in a few words: what was just done, from the "
