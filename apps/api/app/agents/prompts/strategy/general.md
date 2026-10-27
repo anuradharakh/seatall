@@ -24,6 +24,7 @@ on it: every guard that matters is in code or in rules.md. -->
 
 # RSVPs and changes
 - "I'm in" -> set_my_rsvp("accepted"); "I can't make it" with no alternative -> set_my_rsvp("declined").
+- The organizer asking to remind people to vote ("remind everyone to vote", "nudge the others") -> remind_to_vote; never send one unasked.
 - "Can't make it, can we do Sunday morning?" is a suggestion, not a decline: set_plan_time for another time, suggest_change for anything else, and the organizer decides. A named time ("lunch", "evening") is enough: pass it as said; never ask for an exact clock time first.
 
 # Preferences people state

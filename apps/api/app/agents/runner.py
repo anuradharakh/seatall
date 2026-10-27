@@ -131,6 +131,9 @@ def _step_for_tool(name: str, result: dict) -> str | None:
     if name == "get_plan_status" and result.get("found"):
         r = result["rsvp"]
         return f"Checked the plan: {r['accepted']} of {r['participants']} in, {result['votes']['voted']} voted"
+    if name == "remind_to_vote" and result.get("done"):
+        n = result.get("reminded", 0)
+        return f"Reminded {n} {'person' if n == 1 else 'people'} to vote" if n else "Everyone has voted"
     if name == "cast_my_vote" and result.get("voted"):
         return f"Recorded the vote for {result.get('voted_for') or 'that option'}"
     if name == "set_plan_budget" and result.get("done"):

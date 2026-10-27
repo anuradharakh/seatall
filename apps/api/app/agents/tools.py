@@ -1119,6 +1119,35 @@ def get_plan_status(config: RunnableConfig = None) -> dict:
     return plan_status.status_for(chat_id, user_id, current_plan_ref(config))
 
 
+# ── 9b2. Remind to vote (the button's action, from the chat) ───────────────────
+# "remind everyone", "nudge the others", "ping them", "ask the others to vote"; not "I vote for Alpha"
+_ASKS_TO_REMIND = re.compile(r"\b(remind\w*|nudge\w*|ping|poke|chase)\b|\b(tell|ask|get)\b[^.?!]{0,30}\bto vote\b", re.I)
+
+
+@tool
+def remind_to_vote(config: RunnableConfig = None) -> dict:
+    """Send the "Remind to vote" alert, the same as the app's button (ORGANIZER ONLY, and only when they ask for it
+    in this message: "remind everyone to vote", "nudge the others"). Everyone in the plan who hasn't voted gets a bell
+    alert, the chat gets one line with counts only (never who), at most once an hour. Returns how many were reminded.
+    """
+    from app.persistence import votes as vote_store
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    refused = _not_organizer(plan_id, user_id)
+    if refused:
+        return {**refused, "message": "Only the organizer sends vote reminders (the Remind to vote button)."}
+    if not _ASKS_TO_REMIND.search(run_state(config).get("user_message") or ""):
+        # never on the agent's own initiative: a reminder goes to people's bells
+        return {"done": False, "message": "Not sent: the organizer didn't ask for a reminder in this message."}
+    try:
+        out = vote_store.remind_to_vote(plan_id, user_id)
+    except vote_store.VoteError as exc:
+        return {"done": False, "reason": exc.kind, "message": exc.message}
+    return {"done": True, **out}
+
+
 # ── 9c. Vote ──────────────────────────────────────────────────────────────────
 @tool
 def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
@@ -1681,6 +1710,7 @@ ALL_TOOLS = [
     set_my_rsvp,
     get_plan_status,
     cast_my_vote,
+    remind_to_vote,
     recommend_place,
     suggest_change,
     decide_suggestion,
