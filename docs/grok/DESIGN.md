@@ -51,7 +51,7 @@ flowchart LR
     API -- "things to do: search_events tool (HTTP)" --> SRCH
 ```
 
-- **Own service, own schema, own role** (like the booking service). SeatAll talks to it only over HTTP (`search_events` calls `GET /v1/events/search`). Code in `apps/events/`: `adapters/`, `ingest.py`, `retrieval.py`, `main.py` (the search endpoint), its own Alembic migrations. *Decision to confirm:* the alternative is for the API to read the events schema directly with a read-only role; the HTTP endpoint keeps the schema and role private to the events service and matches how the booking service is used.
+- **Own service, own schema, own role** (like the booking service). SeatAll talks to it only over HTTP (`search_events` calls `GET /v1/events/search`). Code in `apps/events/`: `sources/`, `ingest.py`, `retrieval.py`, `main.py` (the search endpoint), its own Alembic migrations. *Decision to confirm:* the alternative is for the API to read the events schema directly with a read-only role; the HTTP endpoint keeps the schema and role private to the events service and matches how the booking service is used.
 - **Retrieval is a plain Python module** with a clean interface, so it works the same behind the endpoint or called in-process.
 - **Generation stays in the ReAct agent.** The tool returns data, not prose. The agent may only mention events it was given; the cards are built from tool data, not model text.
 

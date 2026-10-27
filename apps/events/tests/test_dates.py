@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import text
 
 from app import ingest, store
-from app.adapters.base import Window
+from app.sources.base import Window
 from app.events import Event
 from app.retrieval import Query, search
 from app.scope import earliest_day, too_soon

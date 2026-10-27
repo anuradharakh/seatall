@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import text
 
 from app import ingest, store
-from app.adapters.base import Window
-from app.adapters.grok import GrokAdapter, GrokError, estimate_cost, parse_items, parse_start, text_and_citations
+from app.sources.base import Window
+from app.sources.grok import GrokAdapter, GrokError, estimate_cost, parse_items, parse_start, text_and_citations
 
 TODAY = date(2026, 10, 19)                                  # fixed, so the tests do not age
 WINDOW = Window(date(2026, 11, 1), date(2026, 11, 30))
@@ -257,7 +257,7 @@ def test_an_empty_result_keeps_the_answer_text_for_diagnosis(db, monkeypatch):
 
 
 def test_x_reports_citations_without_the_account_so_posts_are_matched_by_id():
-    from app.adapters.grok import clean_link, status_id
+    from app.sources.grok import clean_link, status_id
     assert status_id("https://x.com/i/status/2110489194246357262") == status_id("https://x.com/HOBChicago/status/2110489194246357262") == "2110489194246357262"
     assert status_id("https://x.com/HOBChicago") is None and status_id(None) is None
     item = {"title": "Dubbie & Friends", "category": "music", "start": "2026-11-13", "venue": "House of Blues", "price_text": "$15 GA",
@@ -271,7 +271,7 @@ def test_x_reports_citations_without_the_account_so_posts_are_matched_by_id():
 
 
 def test_replay_ingests_a_saved_response_without_calling_xai_and_costs_nothing(db, monkeypatch, tmp_path):
-    from app.adapters.grok import replay
+    from app.sources.grok import replay
     saved = tmp_path / "saved.json"
     saved.write_text(json.dumps(response(X_ONLY_ITEMS[:1], cited=(X_POST,))))
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")

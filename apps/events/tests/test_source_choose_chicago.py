@@ -7,8 +7,8 @@ import pytest
 from sqlalchemy import text
 
 from app import ingest, store
-from app.adapters.base import Window
-from app.adapters.choose_chicago import ChooseChicagoAdapter, ChooseChicagoError, USER_AGENT, weeks
+from app.sources.base import Window
+from app.sources.choose_chicago import ChooseChicagoAdapter, ChooseChicagoError, USER_AGENT, weeks
 
 TODAY = date(2026, 10, 19)
 WINDOW = Window(date(2026, 11, 1), date(2026, 11, 30))

@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app import ingest
 from app.events import Event
 from app.scope import reason_to_drop
-from app.adapters.base import Window
+from app.sources.base import Window
 
 CHI = timezone(timedelta(hours=-6))
 

@@ -7,8 +7,8 @@ import pytest
 from sqlalchemy import text
 
 from app import ingest, store
-from app.adapters.base import Window
-from app.adapters.seatgeek import SeatGeekAdapter, SeatGeekError
+from app.sources.base import Window
+from app.sources.seatgeek import SeatGeekAdapter, SeatGeekError
 from app.events import Event
 
 TODAY = date(2026, 10, 19)                                  # fixed, so the tests do not age
