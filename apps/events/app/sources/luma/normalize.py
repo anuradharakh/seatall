@@ -10,8 +10,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.errors import LumaToolError
-from app.schemas import LumaEvent, SearchResult
+from app.sources.luma.errors import LumaToolError
+from app.sources.luma.schemas import LumaEvent, SearchResult
 
 MAX_EVENTS = 10    # Luma returns one page of at most 10
 CURRENCY_SYMBOLS = {"usd": "$"}

@@ -66,9 +66,13 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None, co
         counts = compile_events.compile_source(engine, adapter, now=now, today=today)         # then the app's table
         counts.update(dropped=fetched - len(rows), landed_new=saved["new"], landed_updated=saved["updated"])
     except Exception as exc:
-        store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd, error=f"{type(exc).__name__}: {exc}")
+        usage = getattr(adapter, "last_usage", None) or {}
+        store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd, error=f"{type(exc).__name__}: {exc}",
+                         calls=usage.get("calls", 0), failed_calls=usage.get("failed_calls", 0), details=usage)
         raise
-    store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd)
+    usage = getattr(adapter, "last_usage", None) or {}
+    store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd,
+                     calls=usage.get("calls", 0), failed_calls=usage.get("failed_calls", 0), details=usage)
     result = {"fetched": fetched, **counts, "cost_usd": adapter.last_cost_usd, "usage": getattr(adapter, "last_usage", None)}
     if fetched == 0:
         result["answer_head"] = (getattr(adapter, "last_text", "") or "")[:600]     # why nothing came back (model text only, no secrets)
@@ -94,7 +98,7 @@ def save_raw(adapter) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source", required=True, choices=["grok", "seatgeek", "choose_chicago"])
+    parser.add_argument("--source", required=True, choices=["grok", "seatgeek", "choose_chicago", "luma"])
     parser.add_argument("--months", type=int, default=2, help="this month and the next (one call each); ignored with --from/--to")
     parser.add_argument("--from", dest="start", default=None)
     parser.add_argument("--to", dest="end", default=None)
@@ -106,6 +110,9 @@ def main() -> None:
     if args.source == "seatgeek":
         from app.sources.seatgeek import SeatGeekAdapter
         adapter = SeatGeekAdapter(limit=args.limit)
+    elif args.source == "luma":
+        from app.sources.luma import LumaAdapter
+        adapter = LumaAdapter()
     elif args.source == "choose_chicago":
         from app.sources.choose_chicago import ChooseChicagoAdapter
         adapter = ChooseChicagoAdapter(per_page=args.limit)

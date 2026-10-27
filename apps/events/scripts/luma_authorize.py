@@ -1,9 +1,9 @@
 """Sign in to Luma once as the SeatAll Luma account and save the sign-in (EV2).
 
-    python -m scripts.authorize                # opens the Luma sign-in in your browser
-    python -m scripts.authorize --no-browser   # prints the link: paste it into a private window
-    python -m scripts.authorize --status       # is a sign-in saved? (never prints the token)
-    python -m scripts.authorize --sign-out     # delete the saved sign-in
+    python -m scripts.luma_authorize                # opens the Luma sign-in in your browser
+    python -m scripts.luma_authorize --no-browser   # prints the link: paste it into a private window
+    python -m scripts.luma_authorize --status       # is a sign-in saved? (never prints the token)
+    python -m scripts.luma_authorize --sign-out     # delete the saved sign-in
 
 Luma gives the token to whichever account the browser is signed in to: make sure that's
 the SeatAll account, not a personal one. After signing in, this prints the account's name.
@@ -15,8 +15,8 @@ import argparse
 import asyncio
 from datetime import datetime
 
-from app import config
-from app.luma_client import account_name, call, connect, sign_out, token_info
+from app.sources.luma import settings as config
+from app.sources.luma.client import account_name, call, connect, sign_out, token_info
 
 
 def _print_status(info: dict) -> None:

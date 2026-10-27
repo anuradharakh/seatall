@@ -1,5 +1,0 @@
-.venv/
-__pycache__/
-.env
-# The saved Luma sign-in (scripts/authorize.py). It can act as the SeatAll Luma account.
-.luma_tokens/

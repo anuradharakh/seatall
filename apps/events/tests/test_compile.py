@@ -126,7 +126,7 @@ def test_compile_all_rebuilds_every_source_without_a_network(db):
     land(db, sg, [sg_event(1)])
     land(db, cc, [cc_item(5, "Brunch pop-up", "2026-11-09 11:00:00", "2026-11-09 14:00:00", slug="festivals-fairs-special-events", cost="Free")])
     results = compile_events.compile_all(db, today=TODAY)
-    assert set(results) == {"seatgeek", "choose_chicago", "grok"} and results["seatgeek"]["inserted"] == 1 and results["choose_chicago"]["inserted"] == 1
+    assert set(results) == {"seatgeek", "choose_chicago", "grok", "luma"} and results["seatgeek"]["inserted"] == 1 and results["choose_chicago"]["inserted"] == 1
     assert q(db, "SELECT count(*) AS n FROM events.seatall_events")[0]["n"] == 2
 
 

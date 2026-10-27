@@ -1,3 +1,18 @@
+> **Moved into `apps/events` (2026-10-27).** Luma is now one source of the events service. The Luma code lives in
+> `app/sources/luma/` (`client.py`, `normalize.py`, `schemas.py`, `settings.py`, and the adapter in `__init__.py`); events are
+> stored in `events.luma_events` (not schema `luma`) and compiled into `events.seatall_events` with the other sources.
+> Commands (from `apps/events`, with its venv):
+>
+> ```bash
+> python -m scripts.luma_authorize                 # sign in once as the SeatAll Luma account (browser); --status, --no-browser, --sign-out
+> python -m scripts.luma_capture                   # record what Luma returns into tests/fixtures
+> python -m app.ingest --source luma               # the sweep (10 queries x weekly windows), land, compile (or: make ingest SOURCE=luma)
+> make compile                                     # rebuild seatall_events from the landing rows, no Luma calls
+> ```
+>
+> Alberto's original text follows; where it says `scripts.luma_authorize`, `scripts.sync`, `scripts.luma_capture`, schema `luma`,
+> `luma.sync_runs` or `luma_events`, read the commands and tables above (`events.ingest_runs` replaces `luma.sync_runs`).
+
 # Luma events service
 
 Finds upcoming public events on [Luma](https://luma.com) for SeatAll, through Luma's MCP server
@@ -43,17 +58,17 @@ Events are saved in Postgres, schema `luma`, owned by the role `luma_app` (no ac
   `queries` and sets `last_seen_at`. `first_seen_at` never changes.
 - **History is kept.** Nothing is deleted, not past events and not events a sync didn't find.
 - **Each run is logged** in `luma.sync_runs`: `ok`, `partial` (some searches failed, the rest are
-  saved) or `failed` (all failed, or not signed in: run `scripts.authorize`).
+  saved) or `failed` (all failed, or not signed in: run `scripts.luma_authorize`).
 - **Tests:** `tests/test_sync.py` runs on `seatall_test` (schema `luma`) with Luma replaced by the
   recorded fixtures. `pytest -q` needs the Docker Postgres running.
 
 ### EV2: sign in once (`scripts/authorize.py`)
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.authorize                # browser: sign in as SeatAll, Authorize
-.\.venv\Scripts\python.exe -m scripts.authorize --no-browser   # prints the link for a private window
-.\.venv\Scripts\python.exe -m scripts.authorize --status       # signed in? (never prints the token)
-.\.venv\Scripts\python.exe -m scripts.authorize --sign-out
+.\.venv\Scripts\python.exe -m scripts.luma_authorize                # browser: sign in as SeatAll, Authorize
+.\.venv\Scripts\python.exe -m scripts.luma_authorize --no-browser   # prints the link for a private window
+.\.venv\Scripts\python.exe -m scripts.luma_authorize --status       # signed in? (never prints the token)
+.\.venv\Scripts\python.exe -m scripts.luma_authorize --sign-out
 ```
 
 **How it works:**
@@ -61,11 +76,11 @@ Events are saved in Postgres, schema `luma`, owned by the role `luma_app` (no ac
   to. `authorize` always starts fresh, then prints the name of the account it got; check that it
   says SeatAll.
 - **Where it's kept.** The sign-in is saved under `LUMA_TOKEN_DIR`, by default
-  `apps/luma_events/.luma_tokens/`, which is git-ignored.
+  `apps/events/.luma_tokens/`, which is git-ignored.
 - **After that, no browser.** Everything connects without one (`connect()`, `capture.py`, and
   later the API). FastMCP renews the 24 h access token with the refresh token and saves it again.
 - **When it can't sign in.** If renewing fails or nothing is saved, `connect()` raises
-  `LumaNotAuthorized` ("run scripts.authorize"). It never opens a browser and never hangs.
+  `LumaNotAuthorized` ("run scripts.luma_authorize"). It never opens a browser and never hangs.
   Network failures raise `LumaUnavailable`.
 - **Read-only.** Only `search_events` and `get_self` (the name check) can be called. Any other
   tool raises `PermissionError` before it reaches Luma.
@@ -100,11 +115,11 @@ approval_required
 ### EV1: capture what Luma returns
 
 ```powershell
-cd apps/luma_events
+cd apps/events
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m scripts.authorize      # once (EV2)
-.\.venv\Scripts\python.exe -m scripts.capture        # uses the saved sign-in
+.\.venv\Scripts\python.exe -m scripts.luma_authorize      # once (EV2)
+.\.venv\Scripts\python.exe -m scripts.luma_capture        # uses the saved sign-in
 ```
 
 This writes `tests/fixtures/luma_tools.json` and `tests/fixtures/luma_search_<query>.json` (the

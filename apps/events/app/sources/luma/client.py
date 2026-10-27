@@ -29,8 +29,8 @@ from key_value.aio.stores.filetree import (
     FileTreeV1KeySanitizationStrategy,
 )
 
-from app import config
-from app.errors import LumaNotAuthorized, LumaUnavailable
+from app.sources.luma import settings as config
+from app.sources.luma.errors import LumaNotAuthorized, LumaUnavailable
 
 SEARCH_TOOL = "search_events"
 # The saved token can do anything the account can (create events, message guests).

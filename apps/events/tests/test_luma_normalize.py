@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from mcp.types import TextContent
 
-from app.errors import LumaToolError
-from app.normalize import normalize_event, parse_result, select, to_search_result
+from app.sources.luma.errors import LumaToolError
+from app.sources.luma.normalize import normalize_event, parse_result, select, to_search_result
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = datetime(2026, 10, 21, tzinfo=timezone.utc)          # when the fixtures were captured

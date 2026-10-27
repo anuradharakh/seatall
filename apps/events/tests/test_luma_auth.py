@@ -10,9 +10,9 @@ from fastmcp.client.auth.oauth import TokenStorageAdapter
 from mcp.shared.auth import OAuthToken
 from mcp.types import TextContent
 
-from app import luma_client
-from app.errors import LumaNotAuthorized, LumaUnavailable
-from app.luma_client import LumaOAuth, account_name, call, connect, sign_out, token_info, token_store
+from app.sources.luma import client as luma_client
+from app.sources.luma.errors import LumaNotAuthorized, LumaUnavailable
+from app.sources.luma.client import LumaOAuth, account_name, call, connect, sign_out, token_info, token_store
 
 CONSENT = "https://luma.com/oauth/consent?credential_type=personal?response_type=code&client_id=x"
 
@@ -60,7 +60,7 @@ def test_sign_out_deletes_it():
 def test_headless_never_opens_a_browser(monkeypatch):
     opened = []
     monkeypatch.setattr(luma_client.webbrowser, "open", lambda url: opened.append(url) or True)
-    with pytest.raises(LumaNotAuthorized, match="scripts.authorize"):
+    with pytest.raises(LumaNotAuthorized, match="scripts.luma_authorize"):
         asyncio.run(oauth(interactive=False).redirect_handler(CONSENT))
     assert opened == []
 

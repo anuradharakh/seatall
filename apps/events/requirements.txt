@@ -6,3 +6,4 @@ python-dotenv>=1.0,<2.0
 sqlalchemy>=2.0,<3.0
 tzdata>=2025.2
 google-cloud-secret-manager>=2.20,<3.0
+fastmcp>=4.0,<5

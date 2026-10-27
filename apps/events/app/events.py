@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 Category = Literal["food_drink", "music", "comedy_theatre", "festival_celebration", "arts_culture", "family", "sports", "other"]
 Confidence = Literal["official", "corroborated", "unconfirmed"]
-Source = Literal["grok", "seatgeek", "choose_chicago"]
+Source = Literal["grok", "seatgeek", "choose_chicago", "luma", "muse"]
 
 _TAGS = re.compile(r"<[^>]*>")
 _SPACES = re.compile(r"\s+")

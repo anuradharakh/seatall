@@ -6,6 +6,7 @@ fills blanks, and a source may always refresh what it said itself. Confidence on
 corroborated beats unconfirmed, and two different sources agreeing make it at least corroborated.
 """
 
+import json
 from datetime import date, datetime, timezone
 
 from sqlalchemy import Engine, text
@@ -125,13 +126,17 @@ def start_run(engine: Engine, source: str, window_start: date | None, window_end
             {"s": source, "a": window_start, "b": window_end}).scalar_one())
 
 
-def finish_run(engine: Engine, run_id: str, fetched: int, counts: dict, cost_usd: float | None = None, error: str | None = None) -> None:
+def finish_run(engine: Engine, run_id: str, fetched: int, counts: dict, cost_usd: float | None = None, error: str | None = None,
+               calls: int = 0, failed_calls: int = 0, details: dict | None = None) -> None:
+    status = "failed" if error else ("partial" if failed_calls else "ok")
     with engine.begin() as conn:
         conn.execute(text(
             "UPDATE events.ingest_runs SET finished_at = now(), fetched = :f, inserted = :i, updated = :u, skipped = :k, "
-            "estimated_cost_usd = :c, error = :e WHERE id = :id"),
+            "estimated_cost_usd = :c, error = :e, calls = :calls, failed_calls = :failed, status = :status, "
+            "details = CAST(:details AS jsonb) WHERE id = :id"),
             {"f": fetched, "i": counts.get("inserted", 0), "u": counts.get("updated", 0), "k": counts.get("skipped", 0),
-             "c": cost_usd, "e": (error or None) and error[:500], "id": run_id})
+             "c": cost_usd, "e": (error or None) and error[:500], "calls": calls, "failed": failed_calls, "status": status,
+             "details": json.dumps(details or {}, default=str), "id": run_id})
 
 
 from app.landing import save_source_rows  # noqa: E402,F401  (kept here so callers use one module: store.save_source_rows)
