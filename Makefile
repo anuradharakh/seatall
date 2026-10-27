@@ -6,15 +6,17 @@
 SHELL      := /bin/bash
 API_DIR    := apps/api
 BOOKING_DIR:= apps/fake_booking
+EVENTS_DIR  := apps/events
 WEB_DIR    := apps/mobile
 PYTHON     ?= $(shell command -v python3.12 || command -v python3.11 || command -v python3.10 || echo python3)
 VENV       := $(API_DIR)/.venv
 VPY        := $(abspath $(VENV))/bin/python
 BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
+EPY        := $(abspath $(EVENTS_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
+        test-db test test-booking test-events events-venv ingest api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -77,24 +79,32 @@ psql: ## Open a psql shell on the local database
 
 # ── Migrations ───────────────────────────────────────────────────────────────
 
+events-venv: # internal: the events service has its own virtualenv
+	@cd $(EVENTS_DIR) && { [ -x .venv/bin/python ] || $(PYTHON) -m venv .venv; } \
+	  && .venv/bin/python -m pip install --quiet -r requirements-dev.txt
+
 booking-venv: # internal: the booking service has its own virtualenv
 	@cd $(BOOKING_DIR) && { [ -x .venv/bin/python ] || $(PYTHON) -m venv .venv; } \
 	  && .venv/bin/python -m pip install --quiet -r requirements-dev.txt
 
-migrate: booking-venv ## Apply all migrations: SeatAll (public) + LangGraph memory tables, then the booking service (schema booking)
+migrate: booking-venv events-venv ## Apply all migrations: SeatAll (public) + LangGraph memory tables, then the booking service (schema booking) and the events service (schema events)
 	@cd $(API_DIR) && $(VPY) -m alembic upgrade head && $(VPY) -m alembic current
 	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head && $(BPY) -m alembic current
+	@cd $(EVENTS_DIR) && $(EPY) -m scripts.setup_database && $(EPY) -m alembic upgrade head && $(EPY) -m alembic current
 
-migrate-down: booking-venv ## Undo all migrations (alembic downgrade base) — local only
+migrate-down: booking-venv events-venv ## Undo all migrations (alembic downgrade base) — local only
+	@cd $(EVENTS_DIR) && $(EPY) -m alembic downgrade base
 	@cd $(BOOKING_DIR) && $(BPY) -m alembic downgrade base
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base
 
-migrate-redo: booking-venv ## Downgrade to base and upgrade again (reversibility check) — local only
+migrate-redo: booking-venv events-venv ## Downgrade to base and upgrade again (reversibility check) — local only
+	@cd $(EVENTS_DIR) && $(EPY) -m alembic downgrade base
 	@cd $(BOOKING_DIR) && $(BPY) -m alembic downgrade base
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base && $(VPY) -m alembic upgrade head
 	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head
+	@cd $(EVENTS_DIR) && $(EPY) -m scripts.setup_database && $(EPY) -m alembic upgrade head
 
 seed: ## Load all 12 people and the 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test) into the local database (idempotent)
 	@cd $(API_DIR) && $(VPY) -m scripts.seed $(ARGS)
@@ -117,6 +127,12 @@ test: test-booking ## All API tests (and the booking service's)
 
 test-booking: booking-venv ## Booking service tests (needs db-up)
 	@cd $(BOOKING_DIR) && $(BPY) -m pytest -q
+
+ingest: events-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--months 2"
+	@cd $(EVENTS_DIR) && $(EPY) -m app.ingest --source $(SOURCE) $(ARGS)
+
+test-events: events-venv ## Events Scout tests (needs db-up)
+	@cd $(EVENTS_DIR) && $(EPY) -m pytest -q
 
 # ── Run the app ──────────────────────────────────────────────────────────────
 
