@@ -24,6 +24,9 @@ def _content_lines(text: str) -> Counter:
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # The chat's vote reminder (Beste approved the tools.md line, 2026-10-26)
+        '- remind_to_vote: send the "Remind to vote" alert (organizer only, only when they ask for it): everyone in the plan who hasn\'t voted gets a bell alert, the chat gets one line with counts only, at most once an hour.',
+        '- The organizer asking to remind people to vote ("remind everyone to vote", "nudge the others") -> remind_to_vote; never send one unasked.',
         # The vote rule (Beste, 2026-10-26): one vote, the top choice, a tie is fine
         '- To book, the place needs at least one vote and must be the top choice (a tie for the top is fine). Anyone in the plan can vote, the organizer too, at any time; nobody has to wait for everyone. When booking is refused for that (no_votes, not_top_choice), say so in a few words.',
         '- A "Heads up" in the summary (people haven\'t answered yet): say it plainly; it doesn\'t stop the booking.',
