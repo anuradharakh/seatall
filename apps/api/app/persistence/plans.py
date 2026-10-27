@@ -22,6 +22,14 @@ log = logging.getLogger(__name__)
 
 OPEN = ("draft", "planning", "ready_to_book")      # still being planned
 CURRENT = OPEN + ("booked",)                       # what a chat can still act on
+PAST_AFTER_HOURS = 4                               # a plan is past this long after it started (a dinner runs ~3 h)
+
+
+def is_past(plan: Plan) -> bool:
+    """The plan's time has gone by (and the outing is over): it moves from Home to the Profile's past plans and is
+    read-only in the app. Worked out from the time, so a booked plan nobody marked done still counts."""
+    from datetime import datetime, timedelta, timezone
+    return plan.start_at is not None and plan.start_at <= datetime.now(timezone.utc) - timedelta(hours=PAST_AFTER_HOURS)
 
 
 def current_plan(session, thread_id: str, plan_id: str | None = None) -> Plan | None:
@@ -331,6 +339,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "party_size": plan.party_size,
         "version": plan.version, "revision": plan.revision, "timezone": plan.timezone,
         "start_at": _iso(plan.start_at), "end_at": _iso(plan.end_at),
+        "is_past": is_past(plan),
         "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
         "votes": votes.summary(session, plan),
         "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
@@ -374,19 +383,27 @@ def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
         return "ok", plan_view(s, plan, uid)
 
 
-def my_plans(user_id: str, limit: int = 5) -> list[dict]:
+def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
     """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
+    With `past`: the ones whose time has gone by (booked, still planning or marked done), most recent first; a past
+    booked plan used to stay on Home with a Cancel button that couldn't work.
 
     Each carries what the home screen shows: the venue (booked, else chosen, else the top option), when, how many
     have said yes, and the group it lives in or its own shared plan chat (so the app can open that chat)."""
     uid = _uuid(user_id)
     if uid is None:
         return []
+    from datetime import datetime, timedelta, timezone
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=PAST_AFTER_HOURS)
+    mine = select(Plan).join(PlanParticipant, PlanParticipant.plan_id == Plan.id).where(PlanParticipant.user_id == uid)
+    if past:
+        query = (mine.where(Plan.status.in_(CURRENT + ("completed",)), Plan.start_at <= cutoff)
+                 .order_by(Plan.start_at.desc()))
+    else:
+        query = (mine.where(Plan.status.in_(CURRENT), (Plan.start_at.is_(None)) | (Plan.start_at > cutoff))
+                 .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()))
     with session_scope() as s:
-        plans = list(s.scalars(
-            select(Plan).join(PlanParticipant, PlanParticipant.plan_id == Plan.id)
-            .where(PlanParticipant.user_id == uid, Plan.status.in_(CURRENT))
-            .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()).limit(limit)))
+        plans = list(s.scalars(query.limit(limit)))
         out = []
         for plan in plans:
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)))
@@ -404,5 +421,6 @@ def my_plans(user_id: str, limit: int = 5) -> list[dict]:
                 "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
                 "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
+                "is_past": is_past(plan),
             })
         return out

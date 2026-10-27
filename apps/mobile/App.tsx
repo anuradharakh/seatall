@@ -35,6 +35,7 @@ export default function App() {
   const [planChat, setPlanChat] = useState<{ conversationId: string; title: string } | null>(null);
   // The plan detail screen (time, place, guests, booking, actions), opened from Home.
   const [planDetail, setPlanDetail] = useState<PlanSummary | null>(null);
+  const [pastPlan, setPastPlan] = useState<PlanSummary | null>(null);   // a past plan opened from the Profile
   // The Messages hub: a group / plan chat opened from it, and a past 1:1 chat being reopened in the Plans tab.
   const [hubChat, setHubChat] = useState<{ conversationId: string; title: string } | null>(null);
   const [resumeChat, setResumeChat] = useState<PrivateChat | null>(null);
@@ -246,13 +247,22 @@ export default function App() {
             <FriendsScreen user={selectedUser} onOpenGroup={setOpenGroup} />
           ))}
 
-        {activeTab === "profile" && (
+        {activeTab === "profile" && (pastPlan ? (
+          <PlanDetailScreen
+            key={pastPlan.id}
+            user={selectedUser}
+            summary={pastPlan}
+            onBack={() => setPastPlan(null)}
+            onOpenChat={openPlanConversation}
+          />
+        ) : (
           <ProfileScreen
             user={selectedUser}
             onSwitchAccount={signOut}
             onLogout={signOut}
+            onOpenPlan={setPastPlan}
           />
-        )}
+        ))}
       </View>
 
       {bellOpen && (

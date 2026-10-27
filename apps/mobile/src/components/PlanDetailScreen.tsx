@@ -66,7 +66,9 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
   const placeId = booking?.option_id ?? plan.selected_option_id ?? plan.options?.[0]?.id;
   const place = plan.options?.find((o) => o.id === placeId);
   const when = fmtWhen(booking?.start_at ?? plan.start_at, plan.timezone);
-  const closed = plan.status === "cancelled" || plan.status === "completed";
+  const past = !!plan.is_past;
+  // a past plan is read-only: its Cancel / I'm in / Leave buttons couldn't work (Beste's Oct 15 plan)
+  const closed = plan.status === "cancelled" || plan.status === "completed" || past;
   const policy = booking?.cancellation_policy;
   const freeUntil = fmtWhen(policy?.free_cancellation_until, plan.timezone);
 
@@ -77,7 +79,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         <Text style={styles.backText}>Plans</Text>
       </Pressable>
 
-      <Text style={styles.kicker}>{STATUS[plan.status] ?? plan.status.toUpperCase()}</Text>
+      <Text style={styles.kicker}>{past ? "PAST" : STATUS[plan.status] ?? plan.status.toUpperCase()}</Text>
       <Text style={styles.title}>{summary.title || place?.name || summary.venue_name || "Your plan"}</Text>
       <View style={styles.pill}>
         <Text style={styles.pillText}>{accepted} of {people.length} {people.length === 1 ? "person" : "people"} confirmed</Text>
@@ -112,7 +114,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         <View style={styles.section}>
           <BookingBanner userId={user.user_id} planId={plan.id} venueName={place?.name ?? "Your table"}
             when={`${when ?? ""} · party of ${booking.party_size}`} code={booking.confirmation_number}
-            isOrganizer={isOrganizer} onChanged={refresh} />
+            isOrganizer={isOrganizer && !past} onChanged={refresh} />
           <View style={styles.policy}>
             <Text style={styles.label}>CANCELLATION</Text>
             {policy ? (
@@ -193,7 +195,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
             </View>
           </View>
         )}
-        {closed && <Text style={styles.sub}>This plan is {plan.status === "cancelled" ? "cancelled" : "done"}.</Text>}
+        {closed && <Text style={styles.sub}>{plan.status === "cancelled" ? "This plan is cancelled." : past ? "This plan has passed." : "This plan is done."}</Text>}
       </View>
     </ScrollView>
   );

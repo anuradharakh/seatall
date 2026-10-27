@@ -19,7 +19,8 @@ const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.strin
 export const getMe = (u: string) =>
   call<Person & { assistant_conversation_id: string | null }>("/api/me", u);
 export const getFriends = (u: string) => call<{ friends: FriendPerson[] }>("/api/me/friends", u).then((r) => r.friends);
-export const getMyPlans = (u: string) => call<{ plans: PlanSummary[] }>("/api/me/plans", u).then((r) => r.plans);
+export const getMyPlans = (u: string, past = false) =>
+  call<{ plans: PlanSummary[] }>("/api/me/plans", u, undefined, past ? { past: "true" } : {}).then((r) => r.plans);
 export const getNotifications = (u: string) =>
   call<{ unread: number; notifications: AppNotification[] }>("/api/me/notifications", u);
 // No ids = mark everything read.

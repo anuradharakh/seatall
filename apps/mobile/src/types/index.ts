@@ -115,6 +115,7 @@ export type Suggestion = { id: string; field: string; value: string; quote: stri
 export type PlanView = {
   id: string;
   status: string;
+  is_past?: boolean;
   organizer_id: string;
   votes: VoteSummary;
   my_vote: string | null;
@@ -142,6 +143,7 @@ export type PlanSummary = {
   confirmation_number: string | null; start_at: string | null; timezone: string;
   accepted: number; people: number; group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
+  is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
 };
 
 export type AppNotification = {
