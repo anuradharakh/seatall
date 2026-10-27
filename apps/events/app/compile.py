@@ -61,8 +61,9 @@ def adapters_for_compile() -> list:
     from app.sources.choose_chicago import ChooseChicagoAdapter
     from app.sources.grok import GrokAdapter
     from app.sources.luma import LumaAdapter
+    from app.sources.muse import MuseAdapter
     from app.sources.seatgeek import SeatGeekAdapter
-    return [SeatGeekAdapter(client_id="compile"), ChooseChicagoAdapter(delay=0), GrokAdapter(api_key="compile"), LumaAdapter()]
+    return [SeatGeekAdapter(client_id="compile"), ChooseChicagoAdapter(delay=0), GrokAdapter(api_key="compile"), LumaAdapter(), MuseAdapter()]
 
 
 def compile_all(engine: Engine, adapters: list | None = None, now: datetime | None = None, today: date | None = None) -> dict:

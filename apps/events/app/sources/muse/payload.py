@@ -21,8 +21,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from app.extraction.base import ExtractedEvent
-from app.extraction.heuristic import HeuristicEventExtractor
+from app.sources.muse.extraction.base import ExtractedEvent
+from app.sources.muse.extraction.heuristic import HeuristicEventExtractor
 
 
 TEXT_FIELDS = ("text", "message", "content", "body", "prompt", "summary")

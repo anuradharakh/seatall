@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from app.extraction.base import Category, ExtractedEvent, Platform
+from app.sources.muse.extraction.base import Category, ExtractedEvent, Platform
 
 
 MONTHS = {m: i for i, m in enumerate(

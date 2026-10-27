@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 .tmp/
 .luma_tokens/
+data/
