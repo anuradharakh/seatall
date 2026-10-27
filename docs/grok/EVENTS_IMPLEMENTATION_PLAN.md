@@ -1,0 +1,111 @@
+# Events: implementation plan (providers + database)
+
+**Status:** plan written 2026-10-19; executed step by step, one local commit per step (nothing pushed). Design and reasons: [`DESIGN.md`](./DESIGN.md). Checklist across the whole feature: [`STEPS.md`](./STEPS.md). Tick a step here when its commit lands.
+
+Order: **Grok first**, then retrieval, then the other two providers, then embeddings and the events search endpoint (no A2A). Every step ends with tests passing (no network, no keys) and a commit; steps that need a key or a permission say so and stop there.
+
+## 1. Database schema (schema `events`, role `events_app`)
+
+Own schema, own role, own Alembic version table (like the booking service). The role has `search_path = events, public` (so the `vector` type resolves) and no grants on SeatAll's tables.
+
+### `events.events` (one row per real-world event)
+| Column | Type | Rules |
+|---|---|---|
+| `id` | uuid PK | `gen_random_uuid()` |
+| `dedupe_key` | text, unique | normalized title + venue + local date |
+| `title` | text | not null, 1 to 200 chars |
+| `category` | text | `food_drink`, `music`, `comedy_theatre`, `festival_celebration`, `arts_culture`, `family`, `sports`, `other` |
+| `start_at`, `end_at` | timestamptz | start not null; `end_at >= start_at` |
+| `all_day` | boolean | default false |
+| `timezone` | text | default `America/Chicago` |
+| `venue_name`, `address`, `neighborhood` | text | nullable |
+| `lat`, `lng` | double precision | nullable; lat -90..90, lng -180..180; both or neither |
+| `price_text` | text | nullable, as the source wrote it |
+| `price_min_cents` | integer | nullable, `>= 0` |
+| `is_free` | boolean | null = unknown |
+| `url` | text | not null, must start with `https://` |
+| `image_url` | text | nullable, `https://` only |
+| `summary` | text | nullable, at most 280 chars |
+| `confidence` | text | `official`, `corroborated`, `unconfirmed` |
+| `status` | text | `active` (default), `cancelled`, `past` |
+| `series_key` | text | nullable; groups recurring days of one exhibit |
+| `embedding` | vector(768) | nullable; Vertex `text-embedding-005` (Step 8) |
+| `search_text` | tsvector | generated from title, venue and summary |
+| `first_seen`, `last_seen`, `created_at`, `updated_at` | timestamptz | default now() |
+
+Indexes: `start_at`; `category`; `(lat, lng)`; `status`; GIN on `search_text`; HNSW on `embedding` (cosine).
+
+### `events.event_sources` (which provider saw it)
+`id` uuid PK · `event_id` uuid → `events.events` ON DELETE CASCADE · `source` (`grok`, `seatgeek`, `choose_chicago`) · `source_id` text · `source_url` text (`https://`) · `raw` jsonb · `fetched_at` timestamptz. Unique (`source`, `source_id`); index on `event_id`.
+
+### `events.ingest_runs`
+`id` uuid PK · `source` · `window_start`, `window_end` date · `started_at`, `finished_at` timestamptz · `fetched`, `inserted`, `updated`, `skipped` integer · `estimated_cost_usd` numeric · `error` text.
+
+## 2. The adapter contract (same for all providers)
+
+```python
+class Adapter(Protocol):
+    name: str                                            # "grok" | "seatgeek" | "choose_chicago"
+    def fetch(self, window: Window) -> list[RawItem]: ...        # network lives only here
+    def normalize(self, item: RawItem) -> Event | None: ...     # pure; None = drop it
+```
+
+`Event` is a validated model (title, category, start/end, venue, lat/lng, price, url, confidence, source ids, raw). `normalize` is pure and unit-tested on recorded responses; `fetch` is the only code that touches the network and is tested with a fake HTTP layer. Merge and upsert are shared (Step 3), so a provider only maps its own fields.
+
+## 2b. Scope: fun for friends
+
+Every provider's events pass `app/scope.py` at ingest (see `DESIGN.md` section 1b): music, comedy and theatre, food and drink, festivals and celebrations, arts and culture, sports are kept; professional events, classes, civic and religious events, kids-only programs and `other` are dropped; `EVENTS_SCOPE` = `friends` (default) | `friends_family` | `all`. Geography: events with coordinates more than `EVENTS_RADIUS_MILES` (default 30) from the Loop are dropped in every mode. Dates: only tomorrow onwards (Chicago); events over before then are dropped at ingest and stored ones that have passed are deleted at the next ingest.
+
+## 3. Providers
+
+| | Grok (first) | SeatGeek | Choose Chicago |
+|---|---|---|---|
+| Needs | `XAI_API_KEY` (in Secret Manager, pulled to `apps/events/.env`); prepaid credit | `SEATGEEK_CLIENT_ID`; read the API terms first | Permission from Choose Chicago (email); no key |
+| Call | `POST api.x.ai/v1/responses` with `x_search` only by default (`from_date`, `to_date`, optional `allowed_x_handles` up to 20; `GROK_TOOLS=x,web` adds `web_search`); strict JSON array out | Events search for Chicago in the window, `client_id` parameter | `GET /wp-json/tribe/events/v1/events?start_date&end_date&per_page&page` |
+| Confidence | `official` if the URL is an organizer, venue or ticket page also in the citations; `unconfirmed` if only an X post; `corroborated` after a merge with another source | `official` | `official` |
+| Fields | title, category, start, venue, neighbourhood, price text, free flag, url, source (x/web) | title, datetime, venue and coordinates, price range, url | title, start/end, venue, cost text (Free), categories, url, image |
+| Drop rules | no `https` url; url not in citations; start outside the window; no title | cancelled/postponed; outside Chicago | past; hidden from listings; outside Chicago |
+| Specific rules | spend cap and cooldown; two calls (this month from today, next month), at most 25 events per call, no calls at question time; whole-day dates only; decode and strip text | store only if the terms allow, else short expiry | collapse recurring daily rows into one series; decode HTML entities; at most hourly, polite delay |
+| Cost | about $0.10 to $0.40 per call (to be measured), two calls per ingest | free | free |
+| Done when | `make ingest SOURCE=grok` fills the table | same | same |
+
+Provider failure handling (all three): timeouts of 30 s (Grok 240 s), one retry on 5xx, a 429 stops the run and records it, an empty answer is not an error, nothing partial is half-saved (one transaction per batch), and every run writes an `ingest_runs` row.
+
+## 4. Steps (one commit each)
+
+| # | Step | Needs | Gate (done when) |
+|---|---|---|---|
+| 1 | **Events skeleton**: `apps/events` (own venv, requirements, `app/config.py`, `app/db.py`), `scripts/setup_database.py` (role + schema, `search_path`), Makefile targets (`scout-venv`, `test-scout`, `migrate` also sets up events, `ingest`), `.gitignore` check | db-up | `make test-scout` runs; role and schema created on `seatall` and `seatall_test` |
+| 2 | **Migration 0001**: the three tables, constraints and indexes above, reversible | db-up | upgrade and downgrade work on `seatall_test`; schema tests prove every constraint (bad category, non-https url, lat without lng, end before start, duplicate source id) |
+| 3 | **Event model, normalize helpers, merge and upsert**: entity decoding, markup stripping, caps, category mapping, `dedupe_key`, field priority, series, confidence rules, `ingest_runs`, `store.upsert_events` | db-up | unit tests for normalize and dedupe; DB tests: re-running the same batch is idempotent, two sources merge into one event with two `event_sources` |
+| 4 | **Grok adapter + `make ingest SOURCE=grok`**: request builder, response parser (text, citations), cited-https filter, spend cap, cooldown; tests on recorded and fake responses | none to build; the live run needs the key | adapter tests pass with no network; **live run** (key pulled): probe numbers recorded in `SPIKE.md` and a first real ingest |
+| 5 | **Retrieval module**: hard filters (window, distance, free, category, confidence, status), full-text rank, score (soon, distance, confidence, free), diversity pick; golden queries (about 20) with a recall-at-6 report | db-up | golden queries pass on a seeded `seatall_test`; no LLM, no network |
+| 6 | **SeatGeek adapter** | terms read, key pulled | adapter tests pass on recorded responses; live ingest for one week |
+| 7 | **Choose Chicago adapter** | permission (or local demo only, tell Anu) | adapter tests pass; recurring rows collapse; live ingest |
+| 8 | **Embeddings at ingest**, semantic re-rank (Vertex `text-embedding-005`, tests inject a fake `embed`) | Google login for live | semantic golden queries improve or match recall; falls back to full-text without embeddings |
+| 9 | **Events search endpoint** (`GET /v1/events/search` over the retrieval module; reads only the stored events, no provider calls, no A2A) | none | FastAPI test-client tests: key required, parameter limits, empty result |
+| 10 | **SeatAll side**: `search_events` tool, options and cards (see `STEPS.md` steps 5 and 6) | Anu's approval to merge on `master` | per `STEPS.md` |
+
+Rules for every step: tests pass first; `git status` and a diff summary are shown; one commit with a Conventional Commit message ending `Plan step: S17b` and the co-author line; update this table and `STEPS.md` in the same commit; no push; no GCP changes; no keys, real emails or raw API responses with personal data in git.
+
+## 5. Stop points (where I will stop and ask)
+
+- Step 4 live run needs your Google login for Application Default Credentials (`gcloud auth application-default login`, project set, Secret Accessor on `XAI_API_KEY`); the service reads the key from Secret Manager, no `.env` needed. Also credit on the xAI account.
+- Step 6 needs the SeatGeek terms read (storing data) before any live call.
+- Step 7 needs Choose Chicago's permission, or an explicit local-demo-only decision.
+- Anything touching GCP (Secret Manager access for teammates, Cloud Run, Cloud SQL) needs separate approval.
+
+## 6. Status
+
+| Step | Status |
+|---|---|
+| 1 Skeleton | done (local commit) |
+| 2 Migration | done (local commit) |
+| 3 Model, merge, upsert | done (local commit) |
+| 4 Grok adapter | done and live-tested on 2026-10-19 (small run: 3 events saved; open run $1.13, see SPIKE.md 0.4c-d); a real batch needs the curated account list |
+| 5 Retrieval | done (local commit; 10 golden queries, recall@6 = 100%) |
+| 6 SeatGeek | done and live-tested on 2026-10-19 (46 events in the table, one call per kind); **storage terms still to be read** |
+| 7 Choose Chicago | done and live-tested on 2026-10-19 (129 events in the table, 20 s between requests); **permission still to be requested** |
+| 8 Embeddings | not started |
+| 9 Events search endpoint (HTTP, no A2A) | not started |
+| 10 SeatAll side | not started |

@@ -102,6 +102,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan | Done (web screens for RSVP / suggestions are not built) |
 | **S16** | Calendar in Postgres + Google Contacts import | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner; contacts matched to existing users only | S16a, S16b done; S16c (Contacts import) not built |
 | **S17** | Luma events | S7 | Events appear as options; registration status per person | Not started |
+| **S17b** | Events agent (Grok over A2A) | S7, S8 | A second agent finds events and talks to SeatAll over A2A; the exchange shows in the chat; events are votable options with a ticket link. Plan: [`grok/PLAN.md`](./grok/PLAN.md) | Planned, on branch `grok-agent-integration` (spike first) |
 | **S18** | Notifications and activity feed | S8 | Bell shows alerts live; feed shows plan history | Bell with real alerts done (polled); activity feed not built |
 | **S19** | Background jobs and data lifecycle | S9, S13 | Hold expiry, reminders, memory consolidation, retention, account deletion run on schedule | Not started |
 | **S20** | CI/CD, evals, monitoring | S13 | Push to `master` tests + deploys; intent-parser eval runs; alerts on errors | Not started |
