@@ -44,16 +44,19 @@ def test_events_over_before_tomorrow_are_too_soon():
 
 class Adapter:
     name = "grok"
+    table = "grok_events"
     last_cost_usd = None
+    ITEMS = [("Yesterday", datetime(2026, 10, 18, 20, 0, tzinfo=CHI)), ("Tonight", datetime(2026, 10, 19, 21, 0, tzinfo=CHI)),
+             ("Tomorrow", datetime(2026, 10, 20, 20, 0, tzinfo=CHI)), ("In five days", datetime(2026, 10, 24, 20, 0, tzinfo=CHI))]
 
     def fetch(self, window):
-        return [
-            make("Yesterday", datetime(2026, 10, 18, 20, 0, tzinfo=CHI)), make("Tonight", datetime(2026, 10, 19, 21, 0, tzinfo=CHI)),
-            make("Tomorrow", datetime(2026, 10, 20, 20, 0, tzinfo=CHI)), make("In five days", datetime(2026, 10, 24, 20, 0, tzinfo=CHI)),
-        ]
+        return [{"title": t, "start": d.isoformat()} for t, d in self.ITEMS]
 
     def normalize(self, item, window):
-        return item
+        return make(item["title"], datetime.fromisoformat(item["start"]))
+
+    def landing_row(self, item, event):
+        return {"event_id": event.source_id, "title": event.title, "start_at": event.start_at, "url": event.url, "raw": item}
 
 
 @pytest.fixture

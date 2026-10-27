@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests.conftest import alembic_config
 
-TABLES = ["seatall_events", "event_sources", "ingest_runs", "luma_events", "seatgeek_events", "chicago_events", "grok_events", "muse_events"]
+TABLES = ["seatall_events", "ingest_runs", "luma_events", "seatgeek_events", "chicago_events", "grok_events", "muse_events"]
 GOOD = dict(key="k1", title="Jazz night", category="music", start="2026-11-07 19:00-06", url="https://venue.example/jazz")
 
 
@@ -61,22 +61,6 @@ def test_bad_values_are_rejected(conn):
 def test_dedupe_key_is_unique(conn):
     add_event(conn)
     rejects(conn)
-
-
-def test_sources_are_unique_per_source_id_and_cascade(conn):
-    add_event(conn)
-    eid = conn.execute(text("SELECT id FROM events.seatall_events")).scalar()
-    src = "INSERT INTO events.event_sources (event_id, source, source_id, raw) VALUES (:e, :s, :i, '{}'::jsonb)"
-    conn.execute(text(src), {"e": eid, "s": "grok", "i": "a"})
-    conn.execute(text(src), {"e": eid, "s": "seatgeek", "i": "a"})        # same id, other source: fine
-    with pytest.raises(IntegrityError):
-        conn.execute(text(src), {"e": eid, "s": "grok", "i": "a"})
-    conn.rollback()
-    with pytest.raises(IntegrityError):
-        conn.execute(text(src), {"e": eid, "s": "twitter", "i": "z"})
-    conn.rollback()
-    conn.execute(text("DELETE FROM events.seatall_events"))
-    assert conn.execute(text("SELECT count(*) FROM events.event_sources")).scalar() == 0
 
 
 def test_ingest_run_rules(conn):
@@ -173,7 +157,7 @@ def test_runs_accept_all_five_sources_and_check_status_and_counts(conn):
         conn.rollback()
 
 
-def test_one_step_down_restores_the_first_layout_and_back_up_again(events_db):
+def test_down_to_the_first_layout_and_back_up_again(events_db):
     cfg = alembic_config()
     command.downgrade(cfg, "0001")
     with events_db.connect() as c:

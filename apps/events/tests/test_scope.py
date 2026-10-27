@@ -53,7 +53,11 @@ def test_venue_names_count_too():
 
 class FakeAdapter:
     name = "grok"
+    table = "grok_events"
     last_cost_usd = None
+
+    def landing_row(self, item, event):
+        return {"event_id": event.source_id, "title": event.title, "start_at": event.start_at, "url": event.url, "raw": item}
 
     def fetch(self, window):
         return [{"t": "Dubbie & Friends", "c": "music"}, {"t": "Rail Policy Summit", "c": "other"}, {"t": "Pacing Symposium", "c": "music"},

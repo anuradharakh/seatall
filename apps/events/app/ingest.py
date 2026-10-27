@@ -1,4 +1,7 @@
-"""Fill the events table from one provider.   python -m app.ingest --source grok   (this month and next: two calls)
+"""Fetch one source into its landing table, then compile it into seatall_events.
+    python -m app.ingest --source grok   (this month and next: two calls)
+
+fetch -> save each event in the source's own table (typed fields + raw JSON) -> compile (app/compile.py).
 
 Guards for the paid provider: a daily spend cap and a cooldown between runs, both read from ingest_runs, so
 they hold across restarts. Every run writes an ingest_runs row, success or not, and an error message never
@@ -13,10 +16,11 @@ from pathlib import Path
 
 from sqlalchemy import Engine, text
 
+from app import compile as compile_events
 from app import store
 from app.sources.base import Window
 from app.db import get_engine
-from app.scope import earliest_day, reason_to_drop, too_soon
+from app.scope import earliest_day
 
 
 class GuardStop(Exception):
@@ -56,17 +60,11 @@ def run(engine: Engine, adapter, window: Window, now: datetime | None = None, co
     try:
         items = adapter.fetch(window)
         fetched = len(items)
-        earliest = earliest_day(now, today)
-        mapped = [e for e in (adapter.normalize(i, window) for i in items) if e is not None]
-        parsed = adapter.finalize(mapped) if hasattr(adapter, "finalize") else mapped     # e.g. collapse a daily-repeating exhibit into one running event
-        normalized = [e for e in parsed if not too_soon(e, earliest)]         # only tomorrow onwards: nothing past, nothing today
-        events = [e for e in normalized if reason_to_drop(e) is None]        # fun-for-friends scope, same for every provider
-        counts = store.upsert_events(engine, events)
-        counts["dropped"] = fetched - len(mapped)
-        counts["collapsed"] = len(mapped) - len(parsed)
-        counts["too_soon"] = len(parsed) - len(normalized)
-        counts["out_of_scope"] = len(normalized) - len(events)
-        counts["deleted_expired"] = store.delete_expired(engine, earliest)    # events stored earlier that are now over
+        events = [(item, adapter.normalize(item, window)) for item in items]
+        rows = [adapter.landing_row(item, event) for item, event in events if event is not None]
+        saved = store.save_source_rows(engine, adapter.table, rows, run_id)                  # what the source said, kept as it came
+        counts = compile_events.compile_source(engine, adapter, now=now, today=today)         # then the app's table
+        counts.update(dropped=fetched - len(rows), landed_new=saved["new"], landed_updated=saved["updated"])
     except Exception as exc:
         store.finish_run(engine, run_id, fetched, counts, adapter.last_cost_usd, error=f"{type(exc).__name__}: {exc}")
         raise

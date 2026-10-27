@@ -36,14 +36,13 @@ def test_a_new_event_is_inserted_with_its_source(db):
     assert store.upsert_events(db, [make()]) == {"inserted": 1, "updated": 0, "skipped": 0}
     (event,) = rows(db)
     assert event["title"] == "Jazz Night" and event["confidence"] == "unconfirmed" and event["status"] == "active"
-    (src,) = rows(db, "SELECT * FROM events.event_sources")
-    assert (src["source"], src["source_id"], src["raw"]) == ("grok", "g1", {"n": 1})
+    assert event["sources"] == ["grok"] and event["source_count"] == 1
 
 
 def test_ingesting_the_same_batch_again_changes_nothing(db):
     store.upsert_events(db, [make()])
     assert store.upsert_events(db, [make()]) == {"inserted": 0, "updated": 0, "skipped": 1}
-    assert len(rows(db)) == 1 and len(rows(db, "SELECT 1 FROM events.event_sources")) == 1
+    assert len(rows(db)) == 1 and rows(db)[0]["source_count"] == 1
 
 
 def test_two_sources_become_one_event_with_the_better_source_winning_each_field(db):
@@ -56,7 +55,7 @@ def test_two_sources_become_one_event_with_the_better_source_winning_each_field(
     assert e["start_at"] == START.replace(hour=20) and e["price_text"] == "$25"      # SeatGeek wins time and price
     assert e["summary"] == "From X"                                                  # Grok wins the summary
     assert (e["lat"], e["confidence"]) == (41.9, "official")                         # blanks are filled, confidence goes up
-    assert sorted(r["source"] for r in rows(db, "SELECT source FROM events.event_sources")) == ["grok", "seatgeek"]
+    assert e["sources"] == ["grok", "seatgeek"] and e["source_count"] == 2
 
 
 def test_a_worse_source_never_overwrites_a_better_one_but_fills_blanks(db):
@@ -72,8 +71,13 @@ def test_two_unconfirmed_sources_agreeing_are_corroborated(db):
     assert rows(db)[0]["confidence"] == "corroborated"
 
 
-def test_a_source_can_refresh_what_it_said_and_is_found_by_its_own_id_even_if_the_title_changed(db):
-    store.upsert_events(db, [make(price_text="$10")])
+def test_a_source_row_keeps_its_event_even_if_the_title_changes(db):
+    """Identity comes from the landing row's link, not from the title (which is part of the dedupe key)."""
+    counts, ids = store.upsert_events_with_ids(db, [make(price_text="$10")])
+    eid = ids[("grok", "g1")]
+    store.save_source_rows(db, "grok_events", [{"event_id": "g1", "title": "Jazz Night", "start_at": START, "url": "https://venue.example/jazz", "raw": {}}])
+    with db.begin() as c:
+        c.execute(text("UPDATE events.grok_events SET seatall_event_id = :e"), {"e": eid})
     result = store.upsert_events(db, [make(title="Jazz Night: Late Show", price_text="$15")])
     assert result["updated"] == 1 and len(rows(db)) == 1
     e = rows(db)[0]
@@ -99,7 +103,6 @@ def test_expired_events_are_deleted_with_their_sources_but_running_and_future_on
     deleted = store.delete_expired(db, tomorrow)
     assert deleted >= 1 and {r["title"] for r in rows(db)} >= {"Long market", "Next week"}
     assert "Last week" not in {r["title"] for r in rows(db)}
-    assert len(rows(db, "SELECT 1 FROM events.event_sources")) == len(rows(db))             # no orphaned sources
     assert store.delete_expired(db, date(2000, 1, 1)) == 0
 
 

@@ -56,6 +56,7 @@ def weeks(window: Window, days: int = CHUNK_DAYS) -> list[Window]:
 
 class ChooseChicagoAdapter:
     name = "choose_chicago"
+    table = "chicago_events"
 
     def __init__(self, per_page: int = 50, delay: float = DELAY_SECONDS, get=_get, sleep=time.sleep, max_requests: int = MAX_REQUESTS):
         self.per_page, self.delay, self._get, self._sleep, self.max_requests = min(max(per_page, 1), 50), delay, get, sleep, max_requests
@@ -134,6 +135,18 @@ class ChooseChicagoAdapter:
         except ValueError:
             return None
 
+    def landing_row(self, item: dict, event: Event) -> dict:
+        """The typed row saved to events.chicago_events (one row per day of a repeating event; the compile collapses them)."""
+        venue = item.get("venue") if isinstance(item.get("venue"), dict) else {}
+        return {
+            "event_id": event.source_id, "site_id": item.get("id"), "slug": item.get("slug"), "title": event.title,
+            "start_at": event.start_at, "end_at": event.end_at, "all_day": event.all_day, "timezone": event.timezone,
+            "cost_text": (item.get("cost") or "").strip() or None, "is_free": event.is_free, "price_min_cents": event.price_min_cents,
+            "categories": [c.get("slug") for c in item.get("categories") or [] if c.get("slug")],
+            "venue_name": event.venue_name, "address": event.address, "city": venue.get("city"), "zip": venue.get("zip"),
+            "website": item.get("website"), "listing_url": event.source_url or "", "image_url": event.image_url, "raw": item,
+        }
+
     def finalize(self, events: list[Event]) -> list[Event]:
         """Collapse daily repeats (3 or more of the same title at the same venue) into one running event."""
         groups: dict[str, list[Event]] = {}
@@ -148,7 +161,9 @@ class ChooseChicagoAdapter:
             first = group[0]
             series = "cc-" + hashlib.sha1(key.encode()).hexdigest()[:12]
             last_end = max((e.end_at or e.start_at) for e in group)
-            out.append(first.model_copy(update={"end_at": last_end, "series_key": series, "source_id": series, "all_day": any(e.all_day for e in group)}))
+            out.append(first.model_copy(update={"end_at": last_end, "series_key": series, "source_id": series,
+                                                "all_day": any(e.all_day for e in group),
+                                                "raw": {**first.raw, "_members": [e.source_id for e in group]}}))
         return out
 
 

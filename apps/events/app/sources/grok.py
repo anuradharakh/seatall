@@ -59,6 +59,7 @@ class GrokError(Exception):
 
 class GrokAdapter:
     name = "grok"
+    table = "grok_events"
 
     def __init__(self, api_key: str | None = None, model: str | None = None, handles: list[str] | None = None,
                  limit: int = 25, timeout: int = 240, post=_post, tools: tuple[str, ...] | None = None):
@@ -112,6 +113,17 @@ class GrokAdapter:
         self.last_cost_usd = estimate_cost(self.last_usage)
         items = parse_items(text)
         return [{**item, "_cited": sorted(cited)} for item in items[: self.limit]]
+
+    def landing_row(self, item: dict, event: Event) -> dict:
+        """The typed row saved to events.grok_events (the raw answer item, with the posts Grok cited, goes with it)."""
+        return {
+            "event_id": event.source_id, "title": event.title, "category": event.category, "start_at": event.start_at,
+            "all_day": event.all_day, "venue_name": event.venue_name, "neighborhood": event.neighborhood,
+            "price_text": event.price_text, "is_free": event.is_free, "url": event.url,
+            "post_url": item.get("post_url") or (event.source_url if urlsplit(event.source_url or "").netloc.lower() in X_HOSTS else None),
+            "poster_handle": event.raw.get("_poster"), "link": item.get("link"), "confirmed": item.get("confirmed"),
+            "cited": True, "raw": item,
+        }
 
     def normalize(self, item: dict, window: Window) -> Event | None:
         cited = set(item.get("_cited") or [])
