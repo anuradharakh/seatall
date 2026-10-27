@@ -17,7 +17,7 @@ from datetime import datetime
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from app.adapters.base import Window
+from app.sources.base import Window
 from app.events import Event, https_url, map_category
 from app.secrets import SecretUnavailable, get_secret
 

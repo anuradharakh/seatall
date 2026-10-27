@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy import Engine, text
 
 from app import store
-from app.adapters.base import Window
+from app.sources.base import Window
 from app.db import get_engine
 from app.scope import earliest_day, reason_to_drop, too_soon
 
@@ -106,13 +106,13 @@ def main() -> None:
     args = parser.parse_args()
     handles = args.handles.split(",") if args.handles else None
     if args.source == "seatgeek":
-        from app.adapters.seatgeek import SeatGeekAdapter
+        from app.sources.seatgeek import SeatGeekAdapter
         adapter = SeatGeekAdapter(limit=args.limit)
     elif args.source == "choose_chicago":
-        from app.adapters.choose_chicago import ChooseChicagoAdapter
+        from app.sources.choose_chicago import ChooseChicagoAdapter
         adapter = ChooseChicagoAdapter(per_page=args.limit)
     else:
-        from app.adapters import grok
+        from app.sources import grok
         adapter = grok.replay(args.replay, handles=handles, limit=args.limit) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit)
     if args.start and args.end:
         windows = [Window(date.fromisoformat(args.start), date.fromisoformat(args.end))]

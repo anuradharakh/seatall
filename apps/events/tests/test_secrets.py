@@ -75,8 +75,8 @@ def test_failures_say_what_to_do_and_never_contain_a_value(monkeypatch):
 
 def test_the_grok_adapter_takes_its_key_from_secret_manager_when_the_variable_is_missing(monkeypatch):
     from datetime import date
-    from app.adapters.base import Window
-    from app.adapters.grok import GrokAdapter, GrokError
+    from app.sources.base import Window
+    from app.sources.grok import GrokAdapter, GrokError
     monkeypatch.setenv("EVENTS_SECRETS", "auto")
     monkeypatch.delenv("XAI_API_KEY", raising=False)
     seen = []

@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from app.adapters.base import Window
+from app.sources.base import Window
 from app.events import Event, _norm, https_url, map_category
 
 BASE = "https://www.choosechicago.com/wp-json/tribe/events/v1/events"

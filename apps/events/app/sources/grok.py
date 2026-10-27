@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
-from app.adapters.base import Window
+from app.sources.base import Window
 from app.events import Event, map_category
 from app.secrets import SecretUnavailable, get_secret
 
