@@ -67,7 +67,7 @@ def candidates(engine: Engine, q: Query) -> list[dict]:
     rank = "ts_rank_cd(e.search_text, websearch_to_tsquery('english', :kw), 32)" if params["kw"] else "0"
     sql = (f"SELECT e.*, {rank} AS text_rank, "
            "(SELECT array_agg(s.source ORDER BY s.source) FROM events.event_sources s WHERE s.event_id = e.id) AS sources "
-           f"FROM events.events e WHERE {' AND '.join(where)} ORDER BY e.start_at LIMIT :n")
+           f"FROM events.seatall_events e WHERE {' AND '.join(where)} ORDER BY e.start_at LIMIT :n")
     with engine.connect() as c:
         return [dict(r) for r in c.execute(text(sql), params).mappings()]
 

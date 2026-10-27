@@ -59,15 +59,15 @@ class Adapter:
 @pytest.fixture
 def db(events_db):
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
     yield events_db
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
 
 
 def titles(db):
     with db.connect() as c:
-        return sorted(c.execute(text("SELECT title FROM events.events")).scalars())
+        return sorted(c.execute(text("SELECT title FROM events.seatall_events")).scalars())
 
 
 def test_ingest_keeps_tomorrow_onwards_and_reports_what_it_dropped(db, monkeypatch):
@@ -93,7 +93,7 @@ def test_retrieval_never_starts_before_the_callers_earliest_day(db):
     store.upsert_events(db, [make("Today", datetime(2026, 10, 19, 21, 0, tzinfo=CHI), source_id="a"),
                              make("Tomorrow", datetime(2026, 10, 20, 21, 0, tzinfo=CHI), source_id="b")])
     with db.begin() as c:
-        c.execute(text("UPDATE events.events SET confidence = 'official'"))
+        c.execute(text("UPDATE events.seatall_events SET confidence = 'official'"))
     wide = Query(date(2026, 10, 19), date(2026, 10, 31), min_confidence="unconfirmed")
     assert {r["title"] for r in search(db, wide)} == {"Today", "Tomorrow"}                # no clamp unless the caller asks
     clamped = Query(date(2026, 10, 19), date(2026, 10, 31), not_before=date(2026, 10, 20), min_confidence="unconfirmed")

@@ -109,3 +109,23 @@ Rules for every step: tests pass first; `git status` and a diff summary are show
 | 8 Embeddings | not started |
 | 9 Events search endpoint (HTTP, no A2A) | not started |
 | 10 SeatAll side | not started |
+
+
+## 7. Branch `events` (2026-10-27): the six-source layout
+
+Decided with Anu: folder `apps/events`; one landing table per source plus the compiled `seatall_events`; Luma and Muse data move into the `events` schema. Branch `events` is built on `origin/master` (our work replayed as two commits, Alberto's Luma commits cherry-picked with his authorship, `apps/muse_webhook` copied with credit). Steps on this branch, one local commit each:
+
+| # | Step | Status |
+|---|---|---|
+| E1 | Branch `events`, our code + docs, Luma commits, Muse webhook | done |
+| E2 | `app/adapters` renamed `app/sources` | done |
+| E3 | Migration `0002`: `events` -> `seatall_events` (+ `sources`, `source_count`), source tables `luma_events`, `seatgeek_events`, `chicago_events`, `grok_events`, `muse_events` (each with raw JSON, run id and `seatall_event_id`), `ingest_runs` widened to five sources | done |
+| E4 | Ingest + compile core: fetch, save to the source table, compile into `seatall_events`; SeatGeek and Choose Chicago first | next |
+| E5 | Grok into `grok_events` (replay the saved response) | |
+| E6 | Luma: Alberto's sync writes `events.luma_events`; code moves to `app/sources/luma` | |
+| E7 | Muse: the webhook writes `events.muse_events`; code moves to `app/sources/muse` and `webhook/` | |
+| E8 | Cross-source dedupe (fuzzy), golden cases | |
+| E9 | Embeddings into `seatall_events.embedding` (optional) | |
+| E10 | Docs, diagram, `events_reader` role for the main-app branch | |
+
+Alberto's folders `apps/luma_events` and `apps/muse_webhook` stay as they are until E6 and E7 move them, so every commit keeps its tests green.

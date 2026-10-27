@@ -11,11 +11,11 @@ from tests.golden import GOLDEN, LOOP, NOV, SEED, ev
 @pytest.fixture(scope="module")
 def seeded(events_db):
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
     store.upsert_events(events_db, SEED)
     yield events_db
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
 
 
 def titles(rows):
@@ -55,14 +55,14 @@ def test_recurring_series_appear_once_and_one_room_cannot_fill_the_list(seeded):
 
 def test_cancelled_and_past_events_are_never_returned(seeded):
     with seeded.begin() as c:
-        c.execute(text("UPDATE events.events SET status = 'cancelled' WHERE title = 'Dave Matthews Band'"))
-        c.execute(text("UPDATE events.events SET status = 'past' WHERE title = 'Dubbie & Friends'"))
+        c.execute(text("UPDATE events.seatall_events SET status = 'cancelled' WHERE title = 'Dave Matthews Band'"))
+        c.execute(text("UPDATE events.seatall_events SET status = 'past' WHERE title = 'Dubbie & Friends'"))
     try:
         found = titles(search(seeded, Query(*NOV, limit=50)))
         assert "Dave Matthews Band" not in found and "Dubbie & Friends" not in found
     finally:
         with seeded.begin() as c:
-            c.execute(text("UPDATE events.events SET status = 'active'"))
+            c.execute(text("UPDATE events.seatall_events SET status = 'active'"))
 
 
 def test_nearer_and_sooner_events_rank_higher_and_distance_is_reported(seeded):

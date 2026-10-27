@@ -126,10 +126,10 @@ def test_failures_are_clean_and_a_server_error_is_retried_once():
 @pytest.fixture
 def db(events_db):
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
     yield events_db
     with events_db.begin() as c:
-        c.execute(text("TRUNCATE events.events, events.ingest_runs CASCADE"))
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
 
 
 def test_ingest_collapses_saves_and_a_second_run_updates_the_same_rows(db, monkeypatch):
@@ -140,7 +140,7 @@ def test_ingest_collapses_saves_and_a_second_run_updates_the_same_rows(db, monke
     result = ingest.run(db, cc, WINDOW, today=TODAY)
     assert (result["fetched"], result["collapsed"], result["inserted"]) == (4, 2, 2)
     with db.connect() as c:
-        rows = c.execute(text("SELECT title, is_free, series_key IS NOT NULL AS series FROM events.events ORDER BY title")).all()
+        rows = c.execute(text("SELECT title, is_free, series_key IS NOT NULL AS series FROM events.seatall_events ORDER BY title")).all()
     assert rows == [("Fright at the Field", None, True), ("ZooLights", True, False)]
     again = ingest.run(db, adapter({"events": events, "total": 4}, max_requests=1)[0], WINDOW, today=TODAY)
     assert again["inserted"] == 0

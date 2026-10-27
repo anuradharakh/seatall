@@ -48,9 +48,9 @@ def _confidence(current: str | None, incoming: str, source_count: int) -> str:
 
 def _find(conn, event: Event):
     row = conn.execute(text(
-        "SELECT e.* FROM events.events e JOIN events.event_sources s ON s.event_id = e.id "
+        "SELECT e.* FROM events.seatall_events e JOIN events.event_sources s ON s.event_id = e.id "
         "WHERE s.source = :s AND s.source_id = :i"), {"s": event.source, "i": event.source_id}).mappings().first()
-    return row or conn.execute(text("SELECT * FROM events.events WHERE dedupe_key = :k"), {"k": event.key}).mappings().first()
+    return row or conn.execute(text("SELECT * FROM events.seatall_events WHERE dedupe_key = :k"), {"k": event.key}).mappings().first()
 
 
 def _insert(conn, event: Event) -> str:
@@ -58,7 +58,7 @@ def _insert(conn, event: Event) -> str:
     values.update(dedupe_key=event.key, confidence=event.confidence, timezone=event.timezone)
     cols = list(values)
     return str(conn.execute(text(
-        f"INSERT INTO events.events ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)}) RETURNING id"), values).scalar_one())
+        f"INSERT INTO events.seatall_events ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)}) RETURNING id"), values).scalar_one())
 
 
 def _merge(conn, existing, event: Event) -> bool:
@@ -80,7 +80,7 @@ def _merge(conn, existing, event: Event) -> bool:
         changes["status"] = "active"
     changes_with_seen = {**changes, "last_seen": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)}
     sets = ", ".join(f"{c} = :{c}" for c in changes_with_seen)
-    conn.execute(text(f"UPDATE events.events SET {sets} WHERE id = :id"), {**changes_with_seen, "id": existing["id"]})
+    conn.execute(text(f"UPDATE events.seatall_events SET {sets} WHERE id = :id"), {**changes_with_seen, "id": existing["id"]})
     return bool(changes)
 
 
@@ -116,7 +116,7 @@ def delete_expired(engine: Engine, earliest: date) -> int:
     their sources go with them. A multi-day event still running stays. Returns how many were deleted."""
     with engine.begin() as conn:
         return conn.execute(text(
-            "DELETE FROM events.events WHERE (COALESCE(end_at, start_at) AT TIME ZONE 'America/Chicago')::date < :earliest"),
+            "DELETE FROM events.seatall_events WHERE (COALESCE(end_at, start_at) AT TIME ZONE 'America/Chicago')::date < :earliest"),
             {"earliest": earliest}).rowcount
 
 
