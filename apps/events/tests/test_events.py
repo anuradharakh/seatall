@@ -34,6 +34,7 @@ def test_categories_map_from_a_sources_own_words():
     assert map_category("Comedy Festival") == "comedy_theatre"            # comedy beats the generic "festival"
     assert map_category("Holiday Market") == "festival_celebration"
     assert map_category("Zoo Brews") == "family" and map_category("???") == "other"
+    assert map_category("Tuesday Trivia Night") == "social" and map_category("Wicker Park Run Club") == "social"
 
 
 def test_dedupe_key_ignores_punctuation_case_and_time_of_day_but_not_day_or_venue():

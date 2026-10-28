@@ -32,6 +32,10 @@ def test_professional_class_civic_and_kids_events_go_even_in_a_fun_category(titl
     assert reason_to_drop(make(title), "friends") == "professional, class or civic event"
 
 
+def test_get_togethers_stay_in_the_default_scope():
+    assert reason_to_drop(make("Trivia night with free pizza", "social"), "friends") is None
+
+
 def test_unclassifiable_and_family_events_are_dropped_by_default():
     assert "other" in reason_to_drop(make("Mystery thing", "other"), "friends")
     assert "family" in reason_to_drop(make("ZooLights", "family"), "friends")

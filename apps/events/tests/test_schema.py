@@ -46,6 +46,8 @@ def test_bad_values_are_rejected(conn):
     rejects(conn, title="")
     rejects(conn, title="x" * 201)
     rejects(conn, category="conference")
+    add_event(conn, category="social", key="social|beat kitchen|2026-11-12")           # get-togethers are a category since 0005
+    conn.rollback()
     rejects(conn, confidence="sure")
     rejects(conn, status="maybe")
     rejects(conn, url="http://plain.example/x")
@@ -166,3 +168,16 @@ def test_down_to_the_first_layout_and_back_up_again(events_db):
     command.upgrade(cfg, "head")
     with events_db.connect() as c:
         assert c.execute(text("SELECT to_regclass('events.seatall_events') IS NOT NULL")).scalar() is True
+
+
+def test_downgrading_past_0005_moves_social_events_to_festivals_and_upgrading_again_works(events_db):
+    cfg = alembic_config()
+    with events_db.begin() as c:
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))
+        add_event(c, category="social", key="trivia|beat kitchen|2026-11-12")
+    command.downgrade(cfg, "0004")
+    with events_db.connect() as c:
+        assert c.execute(text("SELECT category FROM events.seatall_events")).scalar() == "festival_celebration"
+    command.upgrade(cfg, "head")
+    with events_db.begin() as c:
+        c.execute(text("TRUNCATE events.seatall_events, events.ingest_runs CASCADE"))

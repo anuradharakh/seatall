@@ -94,7 +94,7 @@ The ReAct agent already carries many tools and is capped at 8 tool calls per tur
 
 Decided 2026-10-19: **no A2A events agent.** The first plan had the events service speak A2A so two agents could talk visibly in the chat. We dropped it: the work is a data pipeline plus a database search, an agent adds nothing a tool call does not, and it saves the A2A service, the clarifying-question protocol and the exchange card. (The A2A spike in SPIKE.md stays as a record of what is possible.) What we lose is the visible agent-to-agent moment in a demo.
 
-- **Endpoint:** `GET /v1/events/search` on the events service, service key locally and a Google ID token on Cloud Run, backed by the retrieval module.
+- **Access (decided 2026-10-28, replaces the HTTP endpoint):** the main app reads `events.seatall_events` directly through a read-only database role, `events_reader` (SELECT only; no events service to call or deploy for search). The retrieval module's query logic moves to the main-app branch as its `search_events` tool. The events service stays an ingest job plus the Muse webhook.
 - **Query in (aggregates only):** date window, area or lat/lng + radius, categories, free-only, budget tier, a few interest keywords. No names or personal preferences leave SeatAll. The window never starts before tomorrow (`not_before`).
 - **Answer out:** up to 6 events, each with id, title, category, start and end, venue, address, coordinates, price text, free flag, link, image, confidence and sources.
 - **Missing date or area:** the ReAct agent asks the group itself in the chat before calling the tool (a prompt rule), instead of a protocol-level question.
