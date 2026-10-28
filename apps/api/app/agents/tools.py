@@ -973,7 +973,7 @@ def book_reservation(
 
     It never books on the first call. Once everything checks out it returns `needs_confirmation`
     with a summary of the exact booking (venue, day, time, party, and the cancellation fee if there
-    is one). On the organizer's OWN clear "yes" in their next message, calling it again books exactly
+    is one). On the organizer's OWN go-ahead in their next message, calling it again books exactly
     what was proposed (no need to repeat the details); an unclear reply, a change, or an old proposal starts
     over with a new summary. The summary may end with
     "Heads up: ..." (people who haven't answered, or votes that went to another option): always pass it on
@@ -1609,7 +1609,7 @@ def hand_off_plan(to_name: str, config: RunnableConfig = None) -> dict:
     """Give the plan to another person who has accepted it (ORGANIZER ONLY): they become the
     organizer and the only one who can book. `to_name` is their first name.
 
-    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
+    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own go-ahead in
     their next message, calling it again carries out exactly what was proposed.
     """
     user_id, chat_id = current_ids(config)
@@ -1644,7 +1644,7 @@ def cancel_plan(config: RunnableConfig = None) -> dict:
     """Cancel the whole plan and tell everyone (ORGANIZER ONLY). If the plan has a booking, that booking is cancelled
     too, and the summary says the venue and any fee.
 
-    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own "yes" in
+    Nothing changes on the first call: it returns a summary (needs_confirmation). On the organizer's own go-ahead in
     their next message, calling it again carries out exactly what was proposed. To cancel just a booking and keep
     the plan, use cancel_booking instead.
     """
@@ -1678,8 +1678,8 @@ def cancel_booking(config: RunnableConfig = None) -> dict:
     and votes, so the group can pick again.
 
     Nothing is cancelled on the first call: it returns the venue's cancellation policy and the fee that applies right
-    now, as a summary (needs_confirmation). On the organizer's own "yes" in their next message, calling it again
-    cancels it (the fee is checked again then). It is cancelled only when the result says cancelled=true.
+    now, as a summary (needs_confirmation). On the organizer's own go-ahead in their next message, calling it
+    again cancels it (the fee is checked again then). It is cancelled only when the result says cancelled=true.
     """
     user_id, chat_id = current_ids(config)
     plan_id = _plan_id_or_none(config, chat_id)

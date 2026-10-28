@@ -14,7 +14,7 @@ BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking api triggers booking booking-venv web psql status eval-routing eval-validate eval-scenarios
+        test-db test test-booking api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -128,6 +128,9 @@ eval-validate: ## Check every agent scenario in evals/scenarios (no Gemini, no J
 
 eval-routing: ## Measure outing routing on evals/routing_cases.jsonl with real Jev (ARGS="--repeats 1 --only home")
 	@cd $(API_DIR) && $(VPY) scripts/eval_routing.py $(ARGS)
+
+eval-yes: ## Measure the booking yes check on evals/yes_cases.jsonl with real Jev (ARGS="--repeats 1")
+	@cd $(API_DIR) && $(VPY) scripts/eval_yes.py $(ARGS)
 
 api: ## Start the API on http://localhost:8080
 	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 2

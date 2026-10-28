@@ -257,7 +257,7 @@ sequenceDiagram
     AG-->>O: "Booked. Code SA-XXXXXX"
 ```
 
-A changed detail, an unclear reply, an old proposal or the same run approving its own proposal starts over with a new summary. A "yes" counts only when the message is nothing but a yes ("yes", "ok, go ahead", "yes please"): "lol ok thanks" or "yes and tell Beste" does not. The **Book** and **Cancel** buttons skip this gate on purpose: the organizer's own click, after seeing the summary, is the confirmation (5.4).
+A changed detail, an unclear reply, an old proposal or the same run approving its own proposal starts over with a new summary. A "yes" counts when the message is nothing but a yes ("yes", "ok, go ahead", "let's do it"), or when Jev reads a fuller reply ("perfect, the 7pm one", "yes please, book Alpha") as clear agreement to the exact summary (`app/chat/yes_gate.py`, behind hard rules: a question, "but", "instead", "thanks", "lol", "I guess" never count). "lol ok thanks" or "yes and tell Beste" does not. The **Book** and **Cancel** buttons skip this gate on purpose: the organizer's own click, after seeing the summary, is the confirmation (5.4).
 
 ### 5.4 The Book button (web)
 

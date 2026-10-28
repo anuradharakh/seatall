@@ -11,7 +11,7 @@ import logging
 from sqlalchemy import select
 
 from app.agents import plan_status
-from app.db.models import Booking, Group, Guest, PlanOption, PlanParticipant, PlanSuggestion, User
+from app.db.models import Booking, Group, Guest, PendingAction, PlanOption, PlanParticipant, PlanSuggestion, User
 from app.db.session import session_scope
 from app.persistence import plans as plan_store
 from app.persistence import votes
@@ -28,6 +28,23 @@ def _when(plan) -> str:
 
 def _plan_line(plan) -> str:
     return f"- {plan.id} — {plan.title or 'Untitled plan'} — {plan.status} — {_when(plan)}"
+
+
+def _waiting_line(s, plan_id, user_id) -> str:
+    """The proposal this person was shown and hasn't answered (pending_actions), as a fact with what to do next. Asked
+    again with no tool call, the agent improvised "I need a clear yes" or "I'm not sure if that's a yes" (6 runs of
+    6): the summary was out of sight and nothing said what a reply that isn't a go-ahead calls for. Only the
+    speaker's own: nobody else can confirm it."""
+    from datetime import datetime, timezone
+    p = s.scalar(select(PendingAction).where(
+        PendingAction.plan_id == plan_id, PendingAction.user_id == user_id, PendingAction.status == "pending",
+        PendingAction.expires_at > datetime.now(timezone.utc)).order_by(PendingAction.created_at.desc()))
+    if p is None:
+        return ""
+    return (f"\n- Waiting for this person's go-ahead on: {p.summary} Their message now: a go-ahead -> the same call "
+            "carries it out; a change (a time, a place, who's coming) -> act on the change; anything else -> ask once, "
+            "briefly, whether to go ahead with exactly this or what to change (never say their reply was unclear or "
+            "ask them to type \"yes\").")
 
 
 def _group_chat_line(chat_id: str) -> str:
@@ -129,6 +146,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
                 f"- Booking: {booking_line}\n"
                 f"- Open suggestions: {'; '.join(open_suggestions) or 'none'}"
                 + (f"\n- Next step: {step}" if step else "")
+                + _waiting_line(s, plan.id, me)
                 + other_lines)
     except Exception:
         log.exception("could not build the plan context (chat=%s, plan=%s)", chat_id, plan_id)
