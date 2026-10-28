@@ -63,7 +63,9 @@ def adapters_for_compile() -> list:
     from app.sources.luma import LumaAdapter
     from app.sources.muse import MuseAdapter
     from app.sources.seatgeek import SeatGeekAdapter
-    return [SeatGeekAdapter(client_id="compile"), ChooseChicagoAdapter(delay=0), GrokAdapter(api_key="compile"), LumaAdapter(), MuseAdapter()]
+    # Luma and Muse first (people's own finds), then the ticket sellers and listings, Grok last: the first source to land an event is
+    # the one later sources are matched to (field values still follow store.FIELD_PRIORITY, not this order).
+    return [LumaAdapter(), MuseAdapter(), SeatGeekAdapter(client_id="compile"), ChooseChicagoAdapter(delay=0), GrokAdapter(api_key="compile")]
 
 
 def compile_all(engine: Engine, adapters: list | None = None, now: datetime | None = None, today: date | None = None) -> dict:

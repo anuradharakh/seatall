@@ -124,13 +124,13 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | E5 | Grok into `grok_events` (replayed the saved response; same pipeline) | done |
 | E6 | Luma: Alberto's code moved (`git mv`, his history kept) to `app/sources/luma`; the sweep is the adapter's `fetch`, rows land in `events.luma_events`, his tests and recorded fixtures kept; `apps/luma_events`, its migration and its own tables are gone. **Live run waits for the SeatAll Luma sign-in** (`python -m scripts.luma_authorize`) | done in code |
 | E7 | Muse: code moved (`git mv`) to `app/sources/muse` and `webhook/`; the webhook writes `events.muse_events` and the delivery log `events.muse_deliveries` (migration 0004), then compiles; events are `unconfirmed`, one row per user, merged into one compiled event; `apps/muse_webhook` and its JSON store are gone; `make webhook` | done |
-| E8 | Cross-source dedupe (fuzzy), golden cases | |
+| E8 | Cross-source dedupe (`app/match.py`, used by `store._find`): after the exact key, a listing from another source on the same Chicago day, at the same place (venue words, or within 150 m), with a similar title joins the existing event; a room inside a bigger venue needs a stronger title match; no venue = never matched; the same source is never merged by similarity. Compile order: Luma, Muse, SeatGeek, Choose Chicago, Grok. Golden pairs are real titles (Ron White, Nikki Glaser, Fire vs Orlando, House of Blues comedy ...). Live: 9 merged events of 229 | done |
 | E9 | Embeddings into `seatall_events.embedding` (optional) | |
 | E10 | Docs, diagram, `events_reader` role for the main-app branch | |
 
 
 ### Result of the first full run through the new pipeline (2026-10-27)
 - Landing rows: `seatgeek_events` 108, `chicago_events` 300, `grok_events` 3 (`luma_events` and `muse_events` empty until E6/E7).
-- Compiled `seatall_events`: 283 events (Choose Chicago 184, SeatGeek 96, Grok 3), 23 free, 266 with an exact time; Choose Chicago's daily repeats collapse (141 rows) and same-day showings fold into one event at the earliest time (12 rows).
-- `make compile` rebuilds the compiled table from the landing rows with no fetching; a second run changes nothing.
-- No event is in more than one source yet (Choose Chicago runs are one series row while SeatGeek keeps each date): the fuzzy cross-source match is E8.
+- Compiled `seatall_events` (27 Oct): 229 events (SeatGeek only 133, Choose Chicago only 84, both 9, Grok 3); Choose Chicago's daily repeats collapse (141 rows) and same-day showings fold into one event at the earliest time (12 rows).
+- `make compile` rebuilds the compiled table from the landing rows with no fetching; a second run changes nothing. To rebuild from scratch use `DELETE FROM events.seatall_events` (never `TRUNCATE ... CASCADE`: it also empties every landing table).
+- Look at the data locally: `make psql-events`, or any SQL client with `postgresql://events_app:events_app@localhost:5432/seatall` (schema `events`).
