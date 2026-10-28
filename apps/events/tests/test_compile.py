@@ -141,3 +141,14 @@ def test_two_showings_on_one_day_are_one_event_at_the_earlier_time_and_a_second_
     assert q(db, "SELECT count(DISTINCT seatall_event_id) AS n FROM events.seatgeek_events")[0]["n"] == 2                 # all 3 rows linked
     again = compile_events.compile_source(db, sg, today=TODAY)
     assert (again["inserted"], again["updated"]) == (0, 0)                              # stable: nothing flips back and forth
+
+
+def test_an_event_compiled_alone_and_later_folded_into_a_series_leaves_no_stale_row(db):
+    cc = ChooseChicagoAdapter(delay=0)
+    land(db, cc, [cc_item(10, "Fright at the Field", "2026-11-02 10:00:00", "2026-11-02 17:00:00", slug="museums-galleries-exhibitions")])
+    compile_events.compile_source(db, cc, today=TODAY)                           # one day only: a plain event
+    land(db, cc, [cc_item(10 + d, "Fright at the Field", f"2026-11-0{d} 10:00:00", f"2026-11-0{d} 17:00:00", slug="museums-galleries-exhibitions") for d in (3, 4)])
+    counts = compile_events.compile_source(db, cc, today=TODAY)                  # three days now: one series row
+    assert counts["orphans_removed"] == 1
+    (event,) = q(db, "SELECT series_key FROM events.seatall_events")
+    assert event["series_key"].startswith("cc-")
