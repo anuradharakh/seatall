@@ -22,7 +22,7 @@ from app.secrets import SecretUnavailable, get_secret
 
 BASE = "https://api.x.ai/v1"
 CHICAGO = ZoneInfo("America/Chicago")
-CATEGORIES = {"music", "comedy_theatre", "food_drink", "festival_celebration", "arts_culture", "family", "sports", "other"}
+CATEGORIES = {"music", "comedy_theatre", "food_drink", "festival_celebration", "arts_culture", "family", "sports", "social", "other"}
 X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
 PRICE_IN, PRICE_OUT = 2.0 / 1e6, 6.0 / 1e6            # grok-4.7 under 200k tokens, USD per token
 PRICE_POST, PRICE_PROFILE, PRICE_WEB = 5.0 / 1000, 10.0 / 1000, 5.0 / 1000
@@ -30,21 +30,35 @@ MAX_HANDLES = 20
 _STATUS_ID = re.compile(r"/status/(\d+)")
 _TRACKING = ("utm_", "fbclid", "gclid", "mc_", "igshid")
 
-PROMPT = """Find public events in Chicago, Illinois, or in a suburb within about 30 miles of downtown Chicago (no other cities), from {start} to {end} (inclusive). Today is {today}.
-Only fun things a group of friends would go to together: live music and concerts, comedy and theatre, food and drink events (pop-ups, tastings, chef collabs), festivals and celebrations (holiday markets, parades, light shows, street fests), arts and culture (exhibits, film festivals), sports game days and watch parties. Include free and paid.
-Skip: conferences, summits, symposia, networking, trade shows, classes, workshops, support groups, meetings, rallies, religious services, and kids-only programs.
-Rules: only events in that date range; every event needs the https link of its organizer, venue or ticket page; if you only have an X post, use the post link and set "confirmed" to false; do not invent anything, use null when unknown.
-Return ONLY a JSON array (no prose), at most {limit} items, each:
-{{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|arts_culture|sports|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
-  "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "url": "https://...", "source": "x|web", "confirmed": true|false}}"""
+_AREA = "Find public events in Chicago, Illinois, or in a suburb within about 30 miles of downtown Chicago (no other cities), from {start} to {end} (inclusive). Today is {today}."
+_LOOK_FOR = """Only fun things a group of friends would go to together. Look for these, most wanted first:
+1. FREE things: free entry or no cover, free admission days, and free food or drinks (free pizza, tacos or breakfast, free tastings, complimentary drinks, food trucks with free samples, free-food meetups).
+2. Live music: concerts, DJ nights, jazz and blues nights, open mics, karaoke.
+3. Get-togethers: trivia, game nights, run clubs, meetups, mixers, block parties, watch parties, social clubs.
+4. Comedy and theatre: stand-up, improv, plays, musicals.
+5. Food and drink: pop-ups, tastings, chef collabs, markets, happy-hour events.
+6. Festivals and celebrations: holiday markets, parades, light shows, street fests.
+7. Arts and culture: exhibits, gallery openings, film screenings.
+8. Sports game days and watch parties.
+Give a good mix of these (not all one kind, not more than 3 from one venue or account), spread over the whole date range and over different neighborhoods. Include free and paid; list the free ones first."""
+_SKIP = "Skip: conferences, summits, symposia, networking, trade shows, classes, workshops, support groups, meetings, rallies, religious services, and kids-only programs."
+_FIELDS = """"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|arts_culture|sports|social|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
+  "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "summary": str|null"""
+_PRICE_RULES = """"is_free" is true only when the source says free, no cover or free admission, false when a ticket price is shown, otherwise null. "price_text" is short: "Free", "$15", "Free entry, free pizza". "summary" is one plain sentence (max 120 characters): what it is and what makes it fun, including free food or drinks."""
 
-PROMPT_X_ONLY = """Find public events in Chicago, Illinois, or in a suburb within about 30 miles of downtown Chicago (no other cities), from {start} to {end} (inclusive). Today is {today}.
-Use ONLY posts on X. Only fun things a group of friends would go to together: live music and concerts, comedy and theatre, food and drink events (pop-ups, tastings, chef collabs), festivals and celebrations (holiday markets, parades, light shows, street fests), arts and culture (exhibits, film festivals), sports game days and watch parties. Include free and paid.
-Skip: conferences, summits, symposia, networking, trade shows, classes, workshops, support groups, meetings, rallies, religious services, and kids-only programs.
-Rules: only events in that date range; "post_url" is the https link of the X post you took the event from (required); "link" is the ticket, registration or event page link that the post itself contains, or null; do not invent anything, use null when unknown; prefer posts from venues, promoters, artists and organizers over fans and resellers.
-Return ONLY a JSON array (no prose), at most {limit} items, each:
-{{"title": str, "category": "music|comedy_theatre|food_drink|festival_celebration|arts_culture|sports|other", "start": "YYYY-MM-DD or YYYY-MM-DDTHH:MM or null",
-  "venue": str|null, "neighborhood": str|null, "price_text": str|null, "is_free": true|false|null, "post_url": "https://x.com/...", "link": "https://..."|null}}"""
+PROMPT = f"""{_AREA}
+{_LOOK_FOR}
+{_SKIP}
+Rules: only events in that date range; every event needs the https link of its organizer, venue or ticket page; if you only have an X post, use the post link and set "confirmed" to false; do not invent anything, use null when unknown. {_PRICE_RULES}
+Return ONLY a JSON array (no prose), at most {{limit}} items, each:
+{{{{{_FIELDS.replace("{", "{{").replace("}", "}}")}, "url": "https://...", "source": "x|web", "confirmed": true|false}}}}"""
+
+PROMPT_X_ONLY = f"""{_AREA}
+Use ONLY posts on X. {_LOOK_FOR}
+{_SKIP}
+Rules: only events in that date range; "post_url" is the https link of the X post you took the event from (required); "link" is the ticket, registration or event page link that the post itself contains, or null; do not invent anything, use null when unknown; prefer posts from venues, promoters, artists and organizers over fans and resellers. {_PRICE_RULES}
+Return ONLY a JSON array (no prose), at most {{limit}} items, each:
+{{{{{_FIELDS.replace("{", "{{").replace("}", "}}")}, "post_url": "https://x.com/...", "link": "https://..."|null}}}}"""
 
 
 def _post(url: str, body: dict, headers: dict, timeout: int) -> dict:
@@ -62,7 +76,7 @@ class GrokAdapter:
     table = "grok_events"
 
     def __init__(self, api_key: str | None = None, model: str | None = None, handles: list[str] | None = None,
-                 limit: int = 25, timeout: int = 240, post=_post, tools: tuple[str, ...] | None = None):
+                 limit: int = 40, timeout: int = 240, post=_post, tools: tuple[str, ...] | None = None):
         self._key = api_key                                    # None: read XAI_API_KEY from the environment or Secret Manager when needed
         self.model = model or os.getenv("XAI_MODEL", "grok-4.7")
         raw_handles = handles if handles is not None else [h for h in os.getenv("GROK_HANDLES", "").split(",")]
@@ -161,7 +175,7 @@ class GrokAdapter:
             return Event(
                 title=title, category=item["category"] if item.get("category") in CATEGORIES else map_category(title),
                 start_at=start, all_day=all_day, venue_name=item.get("venue"), neighborhood=item.get("neighborhood"),
-                price_text=item.get("price_text"), is_free=item.get("is_free") if isinstance(item.get("is_free"), bool) else None,
+                price_text=item.get("price_text"), summary=item.get("summary") if isinstance(item.get("summary"), str) else None, is_free=item.get("is_free") if isinstance(item.get("is_free"), bool) else None,
                 url=url, confidence="official" if official else "unconfirmed", source="grok",
                 source_id=hashlib.sha1(f"{key or url}|{str(title).lower()}|{start.date()}".encode()).hexdigest()[:16],
                 source_url=source_url, raw={k: v for k, v in item.items() if k != "_cited"} | {"_cited_count": len(item.get("_cited") or [])},

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-Category = Literal["food_drink", "music", "comedy_theatre", "festival_celebration", "arts_culture", "family", "sports", "other"]
+Category = Literal["food_drink", "music", "comedy_theatre", "festival_celebration", "arts_culture", "family", "sports", "social", "other"]
 Confidence = Literal["official", "corroborated", "unconfirmed"]
 Source = Literal["grok", "seatgeek", "choose_chicago", "luma", "muse"]
 
@@ -26,6 +26,7 @@ _CATEGORY_WORDS = (
     ("food_drink", ("food", "drink", "dining", "restaurant", "brunch", "tasting", "beer", "wine", "cocktail", "pop-up", "popup", "supper")),
     ("comedy_theatre", ("comedy", "theatre", "theater", "musical", "improv", "stand-up", "standup")),
     ("music", ("music", "concert", "jazz", "blues", "band", "dj ", "tour", "symphony", "opera", "live at", "festival of music")),
+    ("social", ("meetup", "meet-up", "trivia", "game night", "board game", "run club", "block party", "mixer", "social club", "get-together", "get together", "happy hour", "karaoke", "open mic", "watch party")),
     ("festival_celebration", ("festival", "fest", "celebration", "parade", "holiday", "market", "christkindl", "lights", "halloween", "diwali", "pride")),
     ("sports", ("sport", "game", "marathon", "bulls", "bears", "cubs", "blackhawks", "fire fc")),
     ("family", ("family", "kids", "children", "zoo")),

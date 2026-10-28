@@ -103,22 +103,22 @@ def main() -> None:
     parser.add_argument("--from", dest="start", default=None)
     parser.add_argument("--to", dest="end", default=None)
     parser.add_argument("--handles", default="", help="comma separated X handles (max 20)")
-    parser.add_argument("--limit", type=int, default=25, help="events asked for per call")
+    parser.add_argument("--limit", type=int, default=None, help="events asked for per call (default: 25 for SeatGeek and Choose Chicago, 40 for Grok)")
     parser.add_argument("--replay", default="", help="re-ingest a saved response file instead of calling xAI (no cost)")
     args = parser.parse_args()
     handles = args.handles.split(",") if args.handles else None
     if args.source == "seatgeek":
         from app.sources.seatgeek import SeatGeekAdapter
-        adapter = SeatGeekAdapter(limit=args.limit)
+        adapter = SeatGeekAdapter(limit=args.limit or 25)
     elif args.source == "luma":
         from app.sources.luma import LumaAdapter
         adapter = LumaAdapter()
     elif args.source == "choose_chicago":
         from app.sources.choose_chicago import ChooseChicagoAdapter
-        adapter = ChooseChicagoAdapter(per_page=args.limit)
+        adapter = ChooseChicagoAdapter(per_page=args.limit or 25)
     else:
         from app.sources import grok
-        adapter = grok.replay(args.replay, handles=handles, limit=args.limit) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit)
+        adapter = grok.replay(args.replay, handles=handles, limit=args.limit or 40) if args.replay else grok.GrokAdapter(handles=handles, limit=args.limit or 40)
     if args.start and args.end:
         windows = [Window(date.fromisoformat(args.start), date.fromisoformat(args.end))]
     else:

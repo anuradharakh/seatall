@@ -221,6 +221,22 @@ def test_x_only_is_the_default_and_sends_only_x_search():
     assert GrokAdapter(api_key="k", tools=("bogus",), post=lambda *a: {}).tools == ("x",)
 
 
+def test_the_prompt_asks_for_free_things_get_togethers_and_a_mix_and_names_the_summary_field():
+    body = GrokAdapter(api_key="k", post=lambda *a: {}).build_request(WINDOW)["input"]
+    both = GrokAdapter(api_key="k", tools=("x", "web"), post=lambda *a: {}).build_request(WINDOW)["input"]
+    for prompt in (body, both):
+        assert "FREE things" in prompt and "free pizza" in prompt and "Get-togethers" in prompt and "social" in prompt
+        assert "not more than 3 from one venue" in prompt and '"summary"' in prompt and "at most 40 items" in prompt
+
+
+def test_a_get_together_keeps_its_summary_and_the_free_food_note():
+    item = {"title": "Trivia Night", "category": "social", "start": "2026-11-12T19:00", "venue": "Beat Kitchen", "is_free": True,
+            "price_text": "Free entry, free pizza", "summary": "Weekly pub trivia, free pizza at 7.", "post_url": POST,
+            "link": "https://beatkitchen.example/trivia", "_cited": ["https://x.com/i/status/123"]}
+    event = GrokAdapter(api_key="k", post=lambda *a: {}).normalize(item, WINDOW)
+    assert (event.category, event.is_free, event.price_text, event.summary) == ("social", True, "Free entry, free pizza", "Weekly pub trivia, free pizza at 7.")
+
+
 def test_x_only_trust_comes_from_the_account_list_not_from_the_model():
     grok, _ = adapter(response(X_ONLY_ITEMS, cited=(X_POST, FAN_POST)), handles=["@AragonBallroom"], tools=("x",))
     events = [e for e in (grok.normalize(i, WINDOW) for i in grok.fetch(WINDOW)) if e]

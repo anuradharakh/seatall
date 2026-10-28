@@ -125,8 +125,9 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | E6 | Luma: Alberto's code moved (`git mv`, his history kept) to `app/sources/luma`; the sweep is the adapter's `fetch`, rows land in `events.luma_events`, his tests and recorded fixtures kept; `apps/luma_events`, its migration and its own tables are gone. **Live run waits for the SeatAll Luma sign-in** (`python -m scripts.luma_authorize`) | done in code |
 | E7 | Muse: code moved (`git mv`) to `app/sources/muse` and `webhook/`; the webhook writes `events.muse_events` and the delivery log `events.muse_deliveries` (migration 0004), then compiles; events are `unconfirmed`, one row per user, merged into one compiled event; `apps/muse_webhook` and its JSON store are gone; `make webhook` | done |
 | E8 | Cross-source dedupe (`app/match.py`, used by `store._find`): after the exact key, a listing from another source on the same Chicago day, at the same place (venue words, or within 150 m), with a similar title joins the existing event; a room inside a bigger venue needs a stronger title match; no venue = never matched; the same source is never merged by similarity. Compile order: Luma, Muse, SeatGeek, Choose Chicago, Grok. Golden pairs are real titles (Ron White, Nikki Glaser, Fire vs Orlando, House of Blues comedy ...). Live: 9 merged events of 229 | done |
+| E8b | Grok prompt for what friends want: free things first (free entry, free food and drinks), then music, get-togethers, comedy and theatre, food and drink, festivals, arts, sports; asks for a mix (max 3 per venue), a `summary` line and short `price_text` like "Free entry, free pizza"; one call per month still, up to 40 events. New category `social` (meetups, trivia, game nights, run clubs; migration 0005). Not yet run live (about $1 a call) | done in code |
 | E9 | Embeddings into `seatall_events.embedding` (optional) | |
-| E10 | Docs, diagram, `events_reader` role for the main-app branch | |
+| E10 | Docs, diagram, `events_reader` read-only role (decided 2026-10-28: the main app reads the database directly, no search endpoint) | |
 
 
 ### Result of the first full run through the new pipeline (2026-10-27)
