@@ -10,6 +10,8 @@ import Chip from "./Chip";
 import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { BookPanel, BookingBanner } from "./BookPanel";
+import { RsvpPanel, canAnswer } from "./RsvpPanel";
+import { VotePanel } from "./VotePanel";
 import PhotoPlaceholder from "./PhotoPlaceholder";
 import { ArrowRightIcon, ChevronLeftIcon, PinIcon, SparkleIcon, StarIcon, CheckIcon } from "./Icons";
 
@@ -89,6 +91,15 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
     return last;
   }, [messages]);
 
+  // the chat's newest plan: its "Are you in?" card is pinned under the header
+  const latestPlanId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const id = messages[i].card?.plan_id || messages[i].plan_id;
+      if (id) return id;
+    }
+    return null;
+  }, [messages]);
+
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
@@ -102,6 +113,8 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
           )}
         </View>
       </View>
+
+      {!!latestPlanId && <PinnedRsvp me={user} planId={latestPlanId} tick={voteTicks[latestPlanId] || 0} />}
 
       <FlatList
         ref={listRef}
@@ -154,6 +167,17 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
   );
 }
 
+/** "Are you in?" for the chat's newest plan: the question while you haven't answered, a short line after
+ * (hidden once the plan is booked, where the booking banner says it). Refetched when the plan's system lines change. */
+function PinnedRsvp({ me, planId, tick }: { me: User; planId: string; tick: number }) {
+  const [plan, setPlan] = useState<PlanView | null>(null);
+  const refresh = useCallback(() => { getPlan(me.user_id, planId).then(setPlan).catch(() => setPlan(null)); }, [me.user_id, planId]);
+  useEffect(() => { refresh(); }, [refresh, tick]);
+  if (!plan || !canAnswer(plan, me.user_id)) return null;
+  if (plan.my_rsvp !== "pending" && plan.status === "booked") return null;
+  return <View style={styles.pinned}><RsvpPanel userId={me.user_id} plan={plan} onChanged={refresh} compact /></View>;
+}
+
 function MessageRow({ message, me, voteTick, isLatestVote, onAsk, onSendNow }: {
   message: ConvMessage; me: User; voteTick: number; isLatestVote: boolean;
   onAsk: (t: string) => void; onSendNow: (t: string) => void;
@@ -162,7 +186,7 @@ function MessageRow({ message, me, voteTick, isLatestVote, onAsk, onSendNow }: {
   const isAgent = message.sender_type === "agent";
 
   if (message.sender_type === "system") {
-    if (message.card_type === "vote") return isLatestVote ? <VoteCard card={message.card} /> : null;
+    if (message.card_type === "vote") return isLatestVote ? <VoteCard card={message.card} me={me} tick={voteTick} /> : null;
     return <Text style={styles.systemText}>{message.text}</Text>;
   }
 
@@ -297,28 +321,24 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   );
 }
 
-function VoteCard({ card }: { card: VoteSummary }) {
-  const leaders = card.options.filter((o) => card.leading_option_ids.includes(o.option_id));
+/** The chat's newest vote card for a plan: live counts and a Vote button on every place (the card's own counts
+ * only until the plan loads, or if it can't be read). */
+function VoteCard({ card, me, tick }: { card: VoteSummary; me: User; tick: number }) {
+  const [plan, setPlan] = useState<PlanView | null>(null);
+  const refresh = useCallback(() => {
+    getPlan(me.user_id, card.plan_id).then(setPlan).catch(() => setPlan(null));
+  }, [me.user_id, card.plan_id]);
+  useEffect(() => { refresh(); }, [refresh, tick]);
+  if (plan?.status === "cancelled") return null;      // "X cancelled the plan." says it; old votes would look live
   return (
-    <View style={styles.voteCard}>
-      <Text style={styles.voteKicker}>{card.all_voted ? "EVERYONE HAS VOTED" : `${card.voted} OF ${card.eligible} VOTED`}</Text>
-      <Text style={styles.voteLead}>
-        {leaders.length ? `Most popular: ${leaders.map((o) => o.name).join(" & ")}` : "No votes yet"}
-      </Text>
-      {card.options.filter((o) => o.votes > 0).map((o) => (
-        <View key={o.option_id} style={styles.voteRow}>
-          <Text style={styles.voteName} numberOfLines={1}>{o.name}</Text>
-          <View style={styles.voteBarTrack}>
-            <View style={[styles.voteBar, { width: `${card.eligible ? Math.min(100, (o.votes / card.eligible) * 100) : 0}%` }]} />
-          </View>
-          <Text style={styles.voteNum}>{o.votes}</Text>
-        </View>
-      ))}
+    <View style={{ marginBottom: 12 }}>
+      <VotePanel userId={me.user_id} votes={plan?.votes ?? card} plan={plan} onChanged={refresh} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  pinned: { paddingHorizontal: 16, paddingTop: 8 },
   screen: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.hairSoft },
   back: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.paperDeep, alignItems: "center", justifyContent: "center" },
@@ -356,14 +376,6 @@ const styles = StyleSheet.create({
   bookText: { fontFamily: FONT.bold, fontSize: 12, color: "#fff" },
   remindRow: { paddingHorizontal: 6, marginTop: 8, gap: 8 },
 
-  voteCard: { backgroundColor: COLORS.paperDeep, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: 14, marginBottom: 12 },
-  voteKicker: { fontFamily: FONT.bold, fontSize: 10.5, color: COLORS.primary, letterSpacing: 1.2 },
-  voteLead: { fontFamily: FONT.display, fontSize: 18, color: COLORS.text, marginTop: 4, marginBottom: 8 },
-  voteRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
-  voteName: { width: 110, fontFamily: FONT.medium, fontSize: 12.5, color: COLORS.inkSoft },
-  voteBarTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: COLORS.sand, overflow: "hidden" },
-  voteBar: { height: 8, backgroundColor: COLORS.primary, borderRadius: 4 },
-  voteNum: { width: 18, textAlign: "right", fontFamily: FONT.semibold, fontSize: 12.5, color: COLORS.text },
 
   inputWrap: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 84, backgroundColor: COLORS.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.hairSoft },
   mention: { alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: COLORS.peach, marginBottom: 8 },

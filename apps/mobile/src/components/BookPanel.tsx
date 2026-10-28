@@ -3,7 +3,7 @@ import { View, Text, TextInput, Pressable, StyleSheet, Linking } from "react-nat
 
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { BookOverrides, BookResult, bookPlan, calendarFileUrl, cancelBooking } from "../services/chatApi";
+import { BookOverrides, BookResult, bookPlan, calendarFileUrl, cancelBooking, cancelPlan } from "../services/chatApi";
 
 const LABEL: Record<string, string> = { phone: "Mobile number", party_size: "Party size", date: "Date (YYYY-MM-DD)", time_of_day: "Time (e.g. 6:30pm)" };
 
@@ -114,6 +114,13 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
     catch (e: any) { setError(e.message); }
     setBusy(false);
   };
+  // the other thing "cancel" can mean: the whole plan, with its table (everyone is told)
+  const endPlan = async () => {
+    setBusy(true); setError(null);
+    try { await cancelPlan(userId, planId, true); setAsking(null); onChanged(); }
+    catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
 
   return (
     <View style={styles.banner}>
@@ -137,8 +144,12 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
       {!!asking && (
         <>
           <Text style={styles.body}>{asking}</Text>
+          <Text style={styles.body}>
+            Cancel just the table and the plan stays on, so you can book again. Or cancel the whole plan: everyone is told.
+          </Text>
           <View style={styles.row}>
-            <Pressable disabled={busy} onPress={confirm} style={styles.danger}><Text style={styles.goText}>Yes, cancel booking</Text></Pressable>
+            <Pressable disabled={busy} onPress={confirm} style={styles.danger}><Text style={styles.goText}>Cancel the table only</Text></Pressable>
+            <Pressable disabled={busy} onPress={endPlan} style={styles.danger}><Text style={styles.goText}>Cancel the whole plan</Text></Pressable>
             <Pressable onPress={() => setAsking(null)} style={styles.ghost}><Text style={styles.ghostText}>Keep it</Text></Pressable>
           </View>
         </>

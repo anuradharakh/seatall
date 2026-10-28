@@ -188,6 +188,9 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan }
                   <ClockIcon color={COLORS.muted} size={13} />
                   <Text style={styles.planMeta} numberOfLines={1}> {whenText(p)}</Text>
                 </View>
+                {p.my_rsvp === "pending" && !p.is_past && (
+                  <Text style={styles.answerChip}>Your answer needed</Text>
+                )}
                 <Text style={styles.planConfirmText}>
                   {p.booked ? `Booked ✓${p.confirmation_number ? ` · ${p.confirmation_number}` : ""}` : `${p.accepted}/${p.people} confirmed`}
                   {p.group_name ? ` · ${p.group_name}` : ""}
@@ -355,6 +358,7 @@ const styles = StyleSheet.create({
   planMetaRow: { flexDirection: "row", alignItems: "center", marginTop: 4 },
   planMeta: { fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.muted },
   planConfirm: { flexDirection: "row", alignItems: "center", marginTop: 7 },
+  answerChip: { alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: COLORS.amberSoft, color: COLORS.amber, fontFamily: FONT.bold, fontSize: 11 },
   planConfirmText: {
     fontFamily: FONT.semibold,
     fontSize: 11,

@@ -10,7 +10,7 @@ from collections import Counter
 
 from sqlalchemy import delete, func, select
 
-from app.db.models import Plan, PlanParticipant, PlanVote, User
+from app.db.models import Booking, Plan, PlanOption, PlanParticipant, PlanVote, User
 from app.db.session import session_scope
 from app.persistence import plan_chat
 from app.persistence.messages import _uuid
@@ -45,12 +45,28 @@ def set_rsvp(plan_id: str, user_id: str, status: str) -> dict:
                 s.execute(delete(PlanVote).where(PlanVote.plan_id == plan.id, PlanVote.participant_id == me.id))
             name = s.get(User, uid).display_name
             line = LINES[status].format(name=name)
-            plan_chat.notify(s, plan, "rsvp_changed", line, only=[plan.organizer_id], actor=uid)
+            s.flush()
+            plan_chat.notify(s, plan, "rsvp_changed", line + _table_note(s, plan), only=[plan.organizer_id], actor=uid)
             conv = plan_chat.conversation_id(s, plan)
         tally = Counter(s.scalars(select(PlanParticipant.response_status).where(PlanParticipant.plan_id == plan.id)))
     if changed:
         plan_chat.announce(conv, user_id, line, plan_id)
     return {"status": status, "counts": {k: tally.get(k, 0) for k in STATUSES}}
+
+
+def _table_note(session, plan: Plan) -> str:
+    """For the organizer: the booked table's size against who's still coming, when they differ (QA R-11).
+    The demo booking service can't change a party size, so SeatAll says it rather than changing the booking."""
+    booking = session.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed"))
+    if booking is None:
+        return ""
+    answers = Counter(session.scalars(select(PlanParticipant.response_status).where(PlanParticipant.plan_id == plan.id)))
+    coming = answers["accepted"] + answers["pending"]
+    if coming == booking.party_size:
+        return ""
+    venue = session.get(PlanOption, booking.option_id).name
+    return (f" The table at {venue} is booked for {booking.party_size}; {coming} can still come"
+            f" ({answers['accepted']} said it works, {answers['pending']} haven't answered).")
 
 
 def declined_user_ids(session, thread_id: str, plan_id: str | None = None) -> set[str]:

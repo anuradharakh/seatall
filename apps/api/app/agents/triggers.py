@@ -171,7 +171,7 @@ FALLBACK = {
     "all_responded": "Everyone has answered. {organizer}, you can book whenever you're ready.",
     "vote_tie": "Everyone has voted and it's a tie. {organizer}, it's your call: pick one and I'll set it up.",
     "vote_winner": "Everyone has voted. {organizer}, the top pick is ready to book when you are.",
-    "pending_too_long": "A few people haven't answered yet. Tap I'm in or Can't make it so {organizer} can plan.",
+    "pending_too_long": "A few people haven't answered yet. Tap Works for me or Can't make it so {organizer} can plan.",
     "start_approaching": "This plan starts soon and isn't settled yet. Mention @SeatAll if you want help finishing it.",
     "weather_risk": "Heads up: {event} Mention @SeatAll if you'd like an indoor backup.",
 }

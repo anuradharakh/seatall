@@ -272,7 +272,8 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             fee = (f"A ${policy['fee_cents'] / 100:.0f} fee applies if cancelled within {policy['free_cancellation_hours']} hours."
                    if policy else "Free to cancel.")
             summary = (f"Book {venue['name']} on {_date.fromisoformat(date):%a %b %-d} at {datetime.strptime(local, '%H:%M'):%-I:%M %p} "
-                       f"{clock.abbrev(venue['timezone'])} for {party_size}. {fee}")
+                       f"{clock.abbrev(venue['timezone'], datetime.fromisoformat(f'{date}T{local}').replace(tzinfo=ZoneInfo(venue['timezone'])))}"
+                       f" for {party_size}. {fee}")   # the booking's own zone name: CST after the clocks go back, not today's
             warnings = _group_warnings(plan_pk, str(opt_id))
             if warnings:
                 summary += " Heads up: " + " ".join(w["text"] for w in warnings)
@@ -329,6 +330,9 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             ))
             plan = s.get(Plan, plan_pk)
             plan.status, plan.selected_option_id, plan.version = "booked", opt_id, plan.version + 1
+            option = s.get(PlanOption, opt_id)
+            if (option.snapshot or {}).get("venue_cancelled_at"):      # booked there again: no longer "cancelled"
+                option.snapshot = {k: v for k, v in option.snapshot.items() if k != "venue_cancelled_at"}
             plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
             plan.party_size, plan.timezone = party_size, venue["timezone"]
             who = user.display_name
@@ -343,7 +347,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
 
     local = starts.astimezone(ZoneInfo(venue["timezone"])).strftime("%H:%M")
     return _booking_summary(venue["name"], local, date, party_size, res["confirmation_code"],
-                            res.get("cancellation_policy"), clock.abbrev(venue["timezone"]))
+                            res.get("cancellation_policy"), clock.abbrev(venue["timezone"], starts))
 
 
 def cancel_booking(plan_id: str, user_id: str, confirmed: bool) -> dict:

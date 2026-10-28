@@ -126,12 +126,13 @@ export type PlanView = {
   party_size?: number | null;
   selected_option_id?: string | null;
   add_to_calendar?: { google_url: string } | null;
+  cancelled_at?: string | null;
   my_rsvp?: "pending" | "accepted" | "declined" | null;
   participants?: {
     user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;
     response_status: "pending" | "accepted" | "declined";
   }[];
-  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null }[];
+  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null }[];
   bookings?: {
     id: string; option_id: string; status: string; start_at: string; party_size: number;
     confirmation_number: string | null; cancelled_reason?: string | null;
@@ -142,7 +143,9 @@ export type PlanView = {
 export type PlanSummary = {
   id: string; title: string | null; status: string; venue_name: string | null; booked: boolean;
   confirmation_number: string | null; start_at: string | null; timezone: string;
-  accepted: number; people: number; group_id: string | null; group_name: string | null;
+  accepted: number; people: number;
+  my_rsvp?: "pending" | "accepted" | "declined" | null;   // this person's answer (null: not in the plan)
+  group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
   is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
 };
