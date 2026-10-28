@@ -1501,8 +1501,9 @@ def set_plan_time(time_of_day: Optional[str] = None, date: Optional[str] = None,
     user's calendar (leave it out to keep the plan's own day); `time_of_day` a clock time ("20:00", "8pm") or a named
     time ("dinner", "lunch"), at the venue (leave it out when they named only a day: the plan's own time is kept). If the chat has no plan yet, this starts one (in a group chat, with the
     group), so the time is never lost.
-    When the plan already has places, `tables_at_new_time` says whether each restaurant or bar still has a table at
-    the new time (no_table_at_time with `alternatives`, no_tables_that_day): the group needs to know before voting.
+    When the plan already has places, `tables_at_new_time` says whether each restaurant or bar has a table at the new
+    time (no_table_at_time with `alternatives`, no_tables_that_day), with the summary too, before the go-ahead: the
+    organizer and the group need to know before agreeing or voting.
     """
     # One tool instead of set_plan_time / reschedule_plan / suggest_change for a time (batch 4b): the model chose
     # among them by facts the code knows (who is the organizer, whether the plan has a time), and got it wrong some
@@ -1597,7 +1598,9 @@ def _move_time(config, plan_id: str, user_id: str, date, time_of_day, venue_tz: 
         params, summary = {"start": moment.isoformat()}, f"Move the plan to {text}. Everyone else will be asked to confirm again."
     blocked = _propose_or_go(config, plan_id, user_id, "reschedule", params, summary)
     if blocked:
-        return {"done": False, **blocked}
+        # the places at the new time come with the summary, before the go-ahead, not after the move
+        tables = booking_flow.recheck_options(plan_id, at=moment)
+        return {"done": False, **blocked, **({"tables_at_new_time": tables} if tables else {})}
     if params.get("suggestion"):
         return _moved(plan_id, lambda: _guarded(lambda: plan_suggestions.resolve(plan_id, params["suggestion"], user_id,
                                                                                  True, start_at=params["start"])))

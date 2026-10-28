@@ -30,6 +30,8 @@ INTENDED = {
         # A proposal is said as one, a done action as done (Beste approved the wording, 2026-10-27)
         '- A result with `needs_confirmation` is a proposal: say what you can do ("I can book…", "I\'d move…"), never as if it\'s done.',
         '- Once a tool says it\'s done (`booked: true`, cancelled, moved), say plainly that it\'s done, with the confirmation code when there is one.',
+        # After a change, carry on (Beste, 2026-10-27: "after a change, carry on with what the person was doing")
+        '- After a change, carry on with what the person was doing: a booking waiting at the old time is offered at a time the place has at the new one (`tables_at_new_time`), or at another place.',
         # The vote rule (Beste, 2026-10-26): one vote, the top choice, a tie is fine
         '- To book, the place needs at least one vote and must be the top choice (a tie for the top is fine). Anyone in the plan can vote, the organizer too, at any time; nobody has to wait for everyone. When booking is refused for that (no_votes, not_top_choice), say so in a few words.',
         '- A "Heads up" in the summary (people haven\'t answered yet): say it plainly; it doesn\'t stop the booking.',

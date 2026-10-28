@@ -264,3 +264,27 @@ def test_moving_the_time_rechecks_the_places_on_the_plan(seeded, provider, monke
     assert {r["name"]: r["status"] for r in out["tables_at_new_time"]} == {"Cheap Eats": "no_tables_that_day",
                                                                           "Fancy Place": "no_tables_that_day"}
     assert "tables_at_new_time" not in tools._moved(plan_id, lambda: {"done": False})          # nothing moved
+
+
+def test_a_move_says_which_places_have_a_table_before_the_go_ahead(seeded, provider):
+    """"Sounds good but let's make it 10pm": the move's summary already says the places have no table at 10 and which
+    times they do have, so the organizer can pick one before agreeing (the check used to come only after the move)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.agents import tools
+    from tests.db.confirm import later
+    chat = "booking-move-before-yes"
+    rank_venues.func(venues=[FANCY, CHEAP], config=cfg(chat=chat))
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
+        plan.party_size = 4
+        plan.start_at = datetime.fromisoformat(f"{DAY}T18:30").replace(tzinfo=ZoneInfo("America/Chicago"))
+        plan_id, before = str(plan.id), plan.start_at
+    out = tools.set_plan_time.func(time_of_day="10pm", config=later(cfg(chat=chat), "let's make it 10pm"))
+    assert out["needs_confirmation"] is True
+    tables = {r["name"]: r for r in out["tables_at_new_time"]}
+    assert set(tables) == {"Cheap Eats", "Fancy Place"}
+    assert all(r["status"] == "no_table_at_time" and r["alternatives"] for r in tables.values())   # 22:00 isn't a seating
+    assert all(r["alternatives"][0] == "21:30" for r in tables.values())                           # the closest first
+    with session_scope() as s:
+        assert s.get(Plan, plan.id).start_at == before                                              # nothing moved yet

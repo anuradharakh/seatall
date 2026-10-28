@@ -142,7 +142,8 @@ def test_the_plan_block_shows_the_speaker_their_waiting_summary_and_nobody_else(
     from app.agents import plan_context
     c.gate(plan, ALBERTO, "cancel_plan", {"plan": "x"}, "Cancel the plan for everyone.", run_ctx("cancel it"))
     mine = plan_context.build(CHAT, plan, ALBERTO)
-    assert "Waiting for this person's go-ahead on: Cancel the plan for everyone." in mine
+    assert "Waiting for this person's go-ahead on: " in mine and "Cancel the plan for everyone." in mine
+    assert SUMMARY in mine                     # the booking proposed earlier is still waiting too: both are listed
     assert "act on the change" in mine and 'type "yes"' in mine
     assert "Cancel the plan for everyone." not in plan_context.build(CHAT, plan, BESTE)
     with session_scope() as s:
