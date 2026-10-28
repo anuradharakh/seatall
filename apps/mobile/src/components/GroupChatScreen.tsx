@@ -232,7 +232,8 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
     <View>
     {!!active && !!planId && (
       <BookingBanner userId={me.user_id} planId={planId} venueName={activeName} when={activeWhen}
-        code={active.confirmation_number} isOrganizer={plan?.organizer_id === me.user_id} onChanged={refresh} />
+        code={active.confirmation_number} isOrganizer={plan?.organizer_id === me.user_id} onChanged={refresh}
+        calendarUrl={plan?.add_to_calendar?.google_url} />
     )}
     {!!booking && !!planId && (
       <BookPanel key={booking.optionId} userId={me.user_id} planId={planId} optionId={booking.optionId} venueName={booking.name}

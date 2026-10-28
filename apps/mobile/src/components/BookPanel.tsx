@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet } from "react-native";
+import { View, Text, TextInput, Pressable, StyleSheet, Linking } from "react-native";
 
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { BookOverrides, BookResult, bookPlan, cancelBooking } from "../services/chatApi";
+import { BookOverrides, BookResult, bookPlan, calendarFileUrl, cancelBooking } from "../services/chatApi";
 
 const LABEL: Record<string, string> = { phone: "Mobile number", party_size: "Party size", date: "Date (YYYY-MM-DD)", time_of_day: "Time (e.g. 6:30pm)" };
 
@@ -94,8 +94,9 @@ export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone
 }
 
 /** The booking this plan has, with the organizer's Cancel button (preview the fee, then confirm). */
-export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged }: {
+export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged, calendarUrl }: {
   userId: string; planId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
+  calendarUrl?: string | null;   // the plan's pre-filled Google Calendar link (only for an upcoming booking)
 }) {
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -119,6 +120,16 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
       <Text style={styles.kicker}>BOOKED ✓</Text>
       <Text style={styles.bannerTitle}>{venueName}</Text>
       <Text style={styles.body}>{when}{code ? ` · ${code}` : ""}</Text>
+      {!!calendarUrl && (
+        <View style={styles.row}>
+          <Pressable onPress={() => Linking.openURL(calendarUrl)} style={styles.chip}>
+            <Text style={styles.chipText}>Add to Google Calendar</Text>
+          </Pressable>
+          <Pressable onPress={() => Linking.openURL(calendarFileUrl(userId, planId))} style={styles.chip}>
+            <Text style={styles.chipText}>Apple / Outlook (.ics)</Text>
+          </Pressable>
+        </View>
+      )}
       {!!error && <Text style={styles.err}>{error}</Text>}
       {isOrganizer && !asking && (
         <Pressable disabled={busy} onPress={preview} style={styles.ghost}><Text style={styles.ghostText}>Cancel booking</Text></Pressable>

@@ -125,6 +125,7 @@ export type PlanView = {
   version?: number;
   party_size?: number | null;
   selected_option_id?: string | null;
+  add_to_calendar?: { google_url: string } | null;
   my_rsvp?: "pending" | "accepted" | "declined" | null;
   participants?: {
     user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;

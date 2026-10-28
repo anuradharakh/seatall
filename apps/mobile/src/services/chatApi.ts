@@ -42,6 +42,9 @@ export const postMessage = (u: string, conversationId: string, text: string) =>
     post({ text, client_msg_id: uuid(), user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
 
 export const getPlan = (u: string, planId: string) => call<PlanView>(`/api/plans/${planId}`, u);
+// a plain link (the browser downloads the file), not a fetch
+export const calendarFileUrl = (u: string, planId: string) =>
+  `${API_BASE_URL}/api/plans/${planId}/calendar.ics?${new URLSearchParams({ user_id: u })}`;
 export type BookResult = {
   booked: boolean; reason?: string; message?: string; missing?: string[]; alternatives?: string[];
   confirmation?: { summary: string }; confirmation_code?: string; venue_name?: string;
