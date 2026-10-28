@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import Engine, text
 
 from app.events import Event
+from app.match import same_event
 
 # Lower index wins. Exact times and prices come from the ticket sellers first; "free" from Choose Chicago first.
 _TIME = ("seatgeek", "luma", "choose_chicago", "grok", "muse")
@@ -52,7 +53,21 @@ def _find(conn, event: Event):
             {"i": event.source_id}).mappings().first()
         if row:
             return row
-    return conn.execute(text("SELECT * FROM events.seatall_events WHERE dedupe_key = :k"), {"k": event.key}).mappings().first()
+    row = conn.execute(text("SELECT * FROM events.seatall_events WHERE dedupe_key = :k"), {"k": event.key}).mappings().first()
+    return row or _find_similar(conn, event)
+
+
+def _find_similar(conn, event: Event):
+    """Another source's listing of the same event: same Chicago day, same place, similar title (app/match.py).
+    A compiled event that already has this source in it is a different listing, never a match."""
+    if not event.venue_name:
+        return None
+    candidates = conn.execute(text(
+        "SELECT * FROM events.seatall_events WHERE (start_at AT TIME ZONE 'America/Chicago')::date = "
+        "(CAST(:start AS timestamptz) AT TIME ZONE 'America/Chicago')::date AND venue_name IS NOT NULL AND NOT (:source = ANY(sources)) "
+        "ORDER BY created_at, id"), {"start": event.start_at, "source": event.source}).mappings().all()
+    mine = {"title": event.title, "venue_name": event.venue_name, "lat": event.lat, "lng": event.lng}
+    return next((c for c in candidates if same_event(mine, c)), None)
 
 
 def _insert(conn, event: Event) -> str:

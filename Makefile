@@ -16,7 +16,7 @@ EPY        := $(abspath $(EVENTS_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking test-events events-venv ingest compile webhook api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
+        test-db test test-booking test-events events-venv ingest compile webhook psql-events api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -76,6 +76,9 @@ db-check: ## Check the API can reach the database and the extensions exist
 
 psql: ## Open a psql shell on the local database
 	@docker exec -it seatall-postgres psql -U seatall -d seatall
+
+psql-events: ## Open psql on the events schema (seatall_events + one table per source), e.g. SELECT title, sources FROM seatall_events LIMIT 5;
+	@docker exec -it -e PGOPTIONS="-c search_path=events" seatall-postgres psql -U events_app -d seatall
 
 # ── Migrations ───────────────────────────────────────────────────────────────
 
