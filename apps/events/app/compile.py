@@ -35,7 +35,7 @@ def compile_source(engine: Engine, adapter, now: datetime | None = None, today: 
             conn.execute(text(f"UPDATE events.{table} SET seatall_event_id = :eid WHERE event_id = ANY(:members)"),
                          {"eid": ids[(event.source, event.source_id)], "members": members_of[event.source_id]})
     counts.update(collapsed=len(mapped) - len(parsed), same_day=folded, too_soon=len(parsed) - len(upcoming),
-                  out_of_scope=len(upcoming) - len(in_scope), deleted_expired=store.delete_expired(engine, earliest))
+                  out_of_scope=len(upcoming) - len(in_scope), deleted_expired=store.delete_expired(engine, earliest), orphans_removed=store.delete_orphans(engine))
     return counts
 
 

@@ -134,6 +134,14 @@ def delete_expired(engine: Engine, earliest: date) -> int:
             {"earliest": earliest}).rowcount
 
 
+def delete_orphans(engine: Engine) -> int:
+    """Delete compiled events that no landing row points at any more (a row that was compiled alone and later folded into a
+    series or merged into another event). Compiled events come only from landing rows, so nothing else can need them."""
+    links = " UNION ALL ".join(f"SELECT seatall_event_id FROM events.{t} WHERE seatall_event_id IS NOT NULL" for t in SOURCE_TABLES.values())
+    with engine.begin() as conn:
+        return conn.execute(text(f"DELETE FROM events.seatall_events WHERE id NOT IN ({links})")).rowcount
+
+
 def start_run(engine: Engine, source: str, window_start: date | None, window_end: date | None) -> str:
     with engine.begin() as conn:
         return str(conn.execute(text(
