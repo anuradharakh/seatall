@@ -92,6 +92,12 @@ def _find_slot(slots: list[tuple[str, dict]], want: str | None):
     return best[1] if best and abs(_minutes(best[0]) - _minutes(want)) <= MATCH_MINUTES else None
 
 
+def _nearest_first(times: list[str], want: str) -> list[str]:
+    """The open times closest to the one asked first ("make it 10pm" -> 21:30, 20:00, ...): in clock order the reply
+    listed every seating from 17:00 on and the obvious pick was left to the reader."""
+    return sorted(times, key=lambda t: (abs(_minutes(t) - _minutes(want)), t))
+
+
 def _open_slots(place: dict, date: str, party_size: int):
     """Register the venue and list its open slots: (venue, [(local HH:MM, slot)])."""
     venue = provider.register_venue(place)
@@ -145,24 +151,28 @@ def check_table(thread_id: str, option_id: str, date: str | None, time_of_day: s
         local = next(t for t, sl in slots if sl is slot)          # the seating that exists, not the time asked
         return {**base, "status": "available", "time": local, "asked": want,
                 "message": f"{venue['name']} has a table at {local}" + (f" (asked {want})." if local != want else ".")}
-    return {**base, "status": "no_table_at_time", "alternatives": times,
-            "message": f"{venue['name']} has no table at {want}; open times: {', '.join(times)}."}
+    near = _nearest_first(times, want)
+    return {**base, "status": "no_table_at_time", "alternatives": near,
+            "message": f"{venue['name']} has no table at {want}; open times, closest first: {', '.join(near)}."}
 
 
 RECHECK = 5          # the plan's top options checked again when its time moves
 
 
-def recheck_options(plan_id: str) -> list[dict] | None:
-    """After the plan's time moved: does each of its top options (restaurants and bars) still have a table? None when
-    there is nothing to check (no time, no options, already booked). Found reviewing batch 3: a place the group agreed
-    on was only re-checked when the organizer booked, so "no tables on Sunday" came as a refused booking."""
+def recheck_options(plan_id: str, at: datetime | None = None) -> list[dict] | None:
+    """Does each of the plan's top options (restaurants and bars) have a table at the plan's time, or at `at` (a move
+    still waiting for the organizer's go-ahead)? None when there is nothing to check (no time, no options, already
+    booked). Found reviewing batch 3: a place the group agreed on was only re-checked when the organizer booked, so "no
+    tables on Sunday" came as a refused booking; and a move was checked only once done, so "make it 10pm" was agreed
+    before anyone learned the place has no table at 10."""
     from app.services.venue_scout import takes_tables
     with session_scope() as s:
         plan = s.get(Plan, _uuid(plan_id))
-        if plan is None or plan.start_at is None or s.scalar(select(Booking.id).where(
+        start = at or (plan.start_at if plan is not None else None)
+        if plan is None or start is None or s.scalar(select(Booking.id).where(
                 Booking.plan_id == plan.id, Booking.status.in_(("held", "confirmed")))) is not None:
             return None
-        local = plan.start_at.astimezone(ZoneInfo(plan.timezone or "America/Chicago"))
+        local = start.astimezone(ZoneInfo(plan.timezone or "America/Chicago"))
         options = [(str(o.id), o.name) for o in s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id)
                                                           .order_by(PlanOption.rank).limit(RECHECK))
                    if takes_tables(o.snapshot or {})]
@@ -254,7 +264,8 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             return _fail("no_tables_that_day", f"{venue['name']} has no open tables on {date}.", alternatives=[])
         slot = _find_slot(slots, want)
         if slot is None:
-            return _fail("no_table_at_time", f"{venue['name']} has no table at {want}.", alternatives=[t for t, _ in slots])
+            return _fail("no_table_at_time", f"{venue['name']} has no table at {want}.",
+                         alternatives=_nearest_first([t for t, _ in slots], want))
         policy = venue.get("cancellation_policy")
         if gate is not None:
             local = next(t for t, sl in slots if sl is slot)

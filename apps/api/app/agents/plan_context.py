@@ -31,17 +31,19 @@ def _plan_line(plan) -> str:
 
 
 def _waiting_line(s, plan_id, user_id) -> str:
-    """The proposal this person was shown and hasn't answered (pending_actions), as a fact with what to do next. Asked
-    again with no tool call, the agent improvised "I need a clear yes" or "I'm not sure if that's a yes" (6 runs of
-    6): the summary was out of sight and nothing said what a reply that isn't a go-ahead calls for. Only the
-    speaker's own: nobody else can confirm it."""
+    """The proposals this person was shown and hasn't answered (pending_actions, one per kind), as facts with what to
+    do next. Asked again with no tool call, the agent improvised "I need a clear yes" or "I'm not sure if that's a
+    yes" (6 runs of 6): the summary was out of sight and nothing said what a reply that isn't a go-ahead calls for.
+    All of them, not the latest only: "make it 10pm" to a booking summary leaves the booking waiting next to the move.
+    Only the speaker's own: nobody else can confirm them."""
     from datetime import datetime, timezone
-    p = s.scalar(select(PendingAction).where(
+    rows = s.scalars(select(PendingAction).where(
         PendingAction.plan_id == plan_id, PendingAction.user_id == user_id, PendingAction.status == "pending",
-        PendingAction.expires_at > datetime.now(timezone.utc)).order_by(PendingAction.created_at.desc()))
-    if p is None:
+        PendingAction.expires_at > datetime.now(timezone.utc)).order_by(PendingAction.created_at))
+    summaries = list({p.kind: p.summary for p in rows}.values())       # the newest of each kind, oldest kind first
+    if not summaries:
         return ""
-    return (f"\n- Waiting for this person's go-ahead on: {p.summary} Their message now: a go-ahead -> the same call "
+    return (f"\n- Waiting for this person's go-ahead on: {' | '.join(summaries)} Their message now: a go-ahead -> the same call "
             "carries it out; a change (a time, a place, who's coming) -> act on the change; anything else -> ask once, "
             "briefly, whether to go ahead with exactly this or what to change (never say their reply was unclear or "
             "ask them to type \"yes\").")
