@@ -114,7 +114,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         <View style={styles.section}>
           <BookingBanner userId={user.user_id} planId={plan.id} venueName={place?.name ?? "Your table"}
             when={`${when ?? ""} · party of ${booking.party_size}`} code={booking.confirmation_number}
-            isOrganizer={isOrganizer && !past} onChanged={refresh} />
+            isOrganizer={isOrganizer && !past} onChanged={refresh} calendarUrl={plan.add_to_calendar?.google_url} />
           <View style={styles.policy}>
             <Text style={styles.label}>CANCELLATION</Text>
             {policy ? (

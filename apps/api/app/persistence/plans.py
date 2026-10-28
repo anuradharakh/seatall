@@ -320,6 +320,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
 
     `book_option_ids` (the leading options) is only filled for the organizer."""
     from app.persistence import votes
+    from app.services import calendar_links
     people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
         select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
     guest_names = {g.id: g.display_name for g in session.scalars(select(Guest).where(Guest.id.in_(
@@ -330,9 +331,10 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
     participants = participants_list
     options = session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
     bookings = session.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at))
-    return {
+    view = {
         "id": str(plan.id),
         "status": plan.status,
+        "title": plan.title,
         "thread_id": plan.thread_id,
         "organizer_id": str(plan.organizer_id),
         "group_id": str(plan.group_id) if plan.group_id else None,
@@ -364,6 +366,10 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
             "cancellation_fee_cents": b.cancellation_fee_cents,
         } for b in bookings],
     }
+    # a booked plan's pre-filled Google Calendar link (the .ics file: GET /api/plans/{id}/calendar.ics)
+    ev = calendar_links.event(view)
+    view["add_to_calendar"] = {"google_url": calendar_links.google_url(ev)} if ev else None
+    return view
 
 
 def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:

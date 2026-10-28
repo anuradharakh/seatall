@@ -1,10 +1,11 @@
 """Plan actions over HTTP. `user_id` is a query parameter until login (S12)."""
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
 from pydantic import BaseModel
 
 from app.persistence import availability as availability_store
 from app.persistence import plan_edits, plan_suggestions, rsvp, votes
+from app.persistence import plans as plan_store
 from app.persistence.plan_chat import HTTP_STATUS, PlanActionError
 from app.persistence.votes import VoteError
 
@@ -105,6 +106,20 @@ def _act(fn, *args, **kwargs):
 @router.post("/{plan_id}/suggestions")
 def post_suggestion(plan_id: str, body: NewSuggestion, user_id: str):
     return _act(plan_suggestions.create, plan_id, user_id, body.kind, body.proposed_start_at, body.proposed_option_id, body.note)
+
+
+@router.get("/{plan_id}/calendar.ics")
+def calendar_file(plan_id: str, user_id: str):
+    """The booked plan as an .ics file (Apple Calendar, Outlook): for people who add it themselves."""
+    from app.services import calendar_links
+    status, view = plan_store.get_plan_view(plan_id, user_id)
+    if status != "ok":
+        raise HTTPException(status_code=_STATUS[status], detail="Plan not found" if status == "not_found" else "Not a participant of this plan")
+    ev = calendar_links.event(view)
+    if not ev:
+        raise HTTPException(status_code=404, detail="This plan has no upcoming booking to add")
+    return Response(calendar_links.ics(ev), media_type="text/calendar",
+                    headers={"Content-Disposition": 'attachment; filename="seatall-plan.ics"'})
 
 
 @router.get("/{plan_id}/suggestions")

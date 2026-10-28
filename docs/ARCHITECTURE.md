@@ -33,6 +33,7 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 | Bell: real notifications, polled every 8 s | Built | Live push of alerts |
 | Home screen shows the person's real plans | Built | |
 | Google Calendar free/busy (tokens encrypted, reconnect banner) | Built (Google "testing" mode) | Contacts import |
+| Add a booked plan to your calendar: a pre-filled Google Calendar link and an `.ics` file (`calendar_links.py`) | Built | Writing the event straight into connected calendars (needs a write scope and an event-id table) |
 | Login | **Not built**: a user picker stands in (S12) | Email + password, Google sign-in, cookie sessions |
 | Cloud deployment (Cloud SQL, Cloud Run) | **Not built**: needs explicit approval (S11, S13, BK7) | |
 | Checking table availability **before** showing options | **Not built**: tables are checked after a venue is picked | Planned next, with lunch/brunch slots |

@@ -11,6 +11,7 @@ from app.agents.tools import rank_venues
 from app.db.models import Booking, Plan, User
 from app.db.session import session_scope
 from app.persistence.plans import record_participants
+from scripts.seed import sid
 from tests.db.confirm import vote
 from tests.db.test_booking_sync import ALBERTO, BESTE, DAY, OTHER, VENUE, cfg
 
@@ -98,3 +99,21 @@ def test_confirm_books_it_once_and_the_plan_becomes_booked(client):
 def bookings_for(plan):
     with session_scope() as s:
         return s.scalars(select(Booking).where(Booking.plan_id == __import__("uuid").UUID(plan))).all()
+
+
+def test_a_booked_plan_can_be_added_to_any_calendar(client):
+    plan, option = make_plan("book-ep-cal", venue=OTHER, at="20:00")
+    before = client.get(f"/api/plans/{plan}", params={"user_id": BESTE}).json()
+    assert before["add_to_calendar"] is None                                # nothing to add before the booking
+    assert client.get(f"/api/plans/{plan}/calendar.ics", params={"user_id": BESTE}).status_code == 404
+    r = client.post(f"/api/plans/{plan}/book", params={"user_id": ALBERTO},
+                    json={"option_id": option, "phone": "312-555-0101", "confirm": True}).json()
+    assert r["booked"] is True
+
+    link = client.get(f"/api/plans/{plan}", params={"user_id": BESTE}).json()["add_to_calendar"]["google_url"]
+    assert link.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE") and "Second+Choice" in link
+    assert r["confirmation_code"] in link
+    ics = client.get(f"/api/plans/{plan}/calendar.ics", params={"user_id": BESTE})
+    assert ics.status_code == 200 and ics.headers["content-type"].startswith("text/calendar")
+    assert "SUMMARY:Second Choice" in ics.text and r["confirmation_code"] in ics.text and "DTSTART:" in ics.text
+    assert client.get(f"/api/plans/{plan}/calendar.ics", params={"user_id": str(sid("user", "anu"))}).status_code == 403
