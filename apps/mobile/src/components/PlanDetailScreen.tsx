@@ -3,9 +3,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import { View, Text, Pressable, ScrollView, Linking, ActivityIndicator } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { cancelPlan, getPlan } from "../services/chatApi";
+import { cancelPlan, getPlan, remindToVote } from "../services/chatApi";
 import { PlanSummary, PlanView, User } from "../types";
-import { BookingBanner } from "./BookPanel";
+import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
 import { VotePanel } from "./VotePanel";
 import { Avatar, AvatarStack, Badge, Body, Button, Caption, Card, Display, IconButton, Kicker, SectionLabel, toneFor } from "./ui";
@@ -222,6 +222,10 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         </Caption>
       )}
 
+      {isOrganizer && !booking && !closed && plan.book_option_ids.length > 0 && (
+        <ReadyToBook plan={plan} userId={user.user_id} onChanged={refresh} />
+      )}
+
       {answering && !invited && (
         <View style={s.section}><RsvpPanel userId={user.user_id} plan={plan} onChanged={refresh} /></View>
       )}
@@ -263,6 +267,71 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         {closed && <Caption style={{ textAlign: "center" }}>{plan.status === "cancelled" ? "This plan is cancelled." : past ? "This plan has passed." : "This plan is done."}</Caption>}
       </View>
     </ScrollView>
+  );
+}
+
+/** The organizer's "Ready to book" (design: Ready to Book): who's in, who hasn't answered, and Book for the
+ * place(s) the server says can be booked now (book_option_ids: the vote rule already applied). Book opens the
+ * same preview-then-confirm panel as the chat; "Remind to vote" only while votes are missing. */
+function ReadyToBook({ plan, userId, onChanged }: { plan: PlanView; userId: string; onChanged: () => void }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
+  const [reminder, setReminder] = useState<string | null>(null);
+  const people = plan.participants ?? [];
+  const confirmed = people.filter((p) => p.response_status === "accepted");
+  const pending = people.filter((p) => p.response_status === "pending");
+  const bookable = plan.book_option_ids
+    .map((id) => ({ id, name: plan.options?.find((o) => o.id === id)?.name ?? "this place" }));
+  const showRemind = !plan.votes.all_voted && plan.votes.eligible > 1;
+  const remind = async () => {
+    try {
+      const r = await remindToVote(userId, plan.id);
+      setReminder(r.reminded ? `Reminded ${r.reminded} ${r.reminded === 1 ? "person" : "people"} to vote` : "Everyone has voted");
+    } catch (e: any) { setReminder(e.message); }
+  };
+  return (
+    <Card style={s.ready}>
+      <View style={s.rowGap}>
+        <Feather name="check-circle" size={14} color={colors.success} />
+        <Kicker style={{ color: colors.success }}>Ready to book</Kicker>
+      </View>
+      <Body style={s.body}>
+        {pending.length
+          ? `${confirmed.length} confirmed, ${pending.length} still to answer. You can book now or wait for them.`
+          : "Everyone has answered. Book when you're ready."}
+      </Body>
+      <PeopleList label={`Confirmed (${confirmed.length})`} people={confirmed.map((p) => p.name ?? "Someone")} done />
+      {pending.length > 0 && <PeopleList label={`Still pending (${pending.length})`} people={pending.map((p) => p.name ?? "Someone")} />}
+      <View style={s.rowGap}>
+        {bookable.map((o) => (
+          <Button key={o.id} title={`Book ${o.name}`} icon="book-open" small onPress={() => setBooking({ optionId: o.id, name: o.name })} />
+        ))}
+        {showRemind && <Button title="Remind to vote" icon="bell" variant="secondary" small onPress={remind} />}
+      </View>
+      {!!reminder && <Caption>{reminder}</Caption>}
+      {!!booking && (
+        <BookPanel key={booking.optionId} userId={userId} planId={plan.id} optionId={booking.optionId} venueName={booking.name}
+          onClose={() => setBooking(null)} onDone={onChanged} />
+      )}
+    </Card>
+  );
+}
+
+function PeopleList({ label, people, done }: { label: string; people: string[]; done?: boolean }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <Kicker>{label}</Kicker>
+      {people.map((name, i) => (
+        <View key={`${name}-${i}`} style={s.rowGap}>
+          <Avatar name={name} tone={toneFor(name)} size={28} />
+          <Text style={[s.guestName, { flex: 1, fontSize: 14 }]}>{name}</Text>
+          <Feather name={done ? "check-circle" : "clock"} size={16} color={done ? colors.success : colors.muted} />
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -315,5 +384,6 @@ const useStyles = makeStyles((colors) => ({
   guestName: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
 
   actions: { marginTop: spacing.sm, gap: spacing.sm },
+  ready: { gap: spacing.md, borderWidth: 1.5, borderColor: colors.success },
   err: { fontFamily: fonts.regular, fontSize: 13, color: colors.error },
 }));
