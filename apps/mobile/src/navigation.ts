@@ -30,6 +30,11 @@ export function useNav() {
     router.push({ pathname: "/plan/[id]", params: { id: plan.id } });
   }, [router, rememberPlan]);
 
+  // A plan by id (from a chat's plan banner); the plan screen looks its summary up.
+  const openPlanId = useCallback((id: string) => {
+    router.push({ pathname: "/plan/[id]", params: { id } });
+  }, [router]);
+
   const openChat = useCallback((conversationId: string, title: string, groupId?: string) => {
     router.push({ pathname: "/chat/[id]", params: { id: conversationId, title, ...(groupId ? { groupId } : {}) } });
   }, [router]);
@@ -69,6 +74,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openPlan, openPlanId, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openPlan, openPlanId, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
 }

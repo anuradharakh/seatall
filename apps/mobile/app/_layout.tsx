@@ -11,14 +11,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import ChatScreen from "../src/components/ChatScreen";
-import { BellIcon, ChevronLeftIcon } from "../src/components/Icons";
+import { BellIcon } from "../src/components/Icons";
 import NotificationsPanel from "../src/components/NotificationsPanel";
 import ReconnectBanner from "../src/components/ReconnectBanner";
 import { ErrorBoundary } from "../src/components/ui/ErrorBoundary";
 import { ToastProvider } from "../src/components/ui";
 import Wordmark from "../src/components/Wordmark";
 import { COLORS } from "../src/constants/colors";
-import { FONT, useFontsReady } from "../src/constants/typography";
+import { useFontsReady } from "../src/constants/typography";
 import { useNav } from "../src/navigation";
 import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "../src/services/calendarApi";
 import { getNotifications, markNotificationsRead } from "../src/services/chatApi";
@@ -126,11 +126,8 @@ function PrivateChat({ visible }: { visible: boolean }) {
   const nav = useNav();
   return (
     <View style={[StyleSheet.absoluteFill, styles.chat, !visible && styles.hidden]}>
-      <Pressable onPress={() => nav.back("/plans")} style={styles.backRow} accessibilityLabel="Back">
-        <ChevronLeftIcon color={COLORS.primary} size={14} />
-        <Text style={styles.backText}>Back</Text>
-      </Pressable>
       <ChatScreen
+        onBack={() => nav.back("/plans")}
         selectedUser={user!}
         starterText={starterText}
         onStarterTextConsumed={() => setStarterText("")}
@@ -160,6 +157,4 @@ const styles = StyleSheet.create({
   badgeText: { color: "#fff", fontSize: 9.5, fontWeight: "700" },
   chat: { backgroundColor: COLORS.bg },
   hidden: { display: "none" },
-  backRow: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 16, paddingVertical: 8 },
-  backText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.primary },
 });

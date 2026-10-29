@@ -12,7 +12,7 @@ export default function Chat() {
   const { user } = useSession();
   const nav = useNav();
   const [group, setGroup] = useState<MyGroup | undefined>();
-  useEffect(() => { nav.findGroup(groupId).then(setGroup); }, [groupId]);
+  useEffect(() => { if (user) nav.findGroup(groupId).then(setGroup); }, [groupId, user?.user_id]);
   if (!user || !id) return null;
   return (
     <GroupChatScreen
@@ -22,6 +22,7 @@ export default function Chat() {
       title={group?.name || title || "Chat"}
       group={group}
       onBack={() => nav.back()}
+      onOpenPlan={nav.openPlanId}
     />
   );
 }
