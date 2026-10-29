@@ -125,7 +125,7 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
         ListHeaderComponent={hasMore ? (
           <Pressable onPress={loadEarlier} style={styles.earlier}><Text style={styles.earlierText}>Load earlier messages</Text></Pressable>
-        ) : null}
+        ) : undefined}
         renderItem={({ item }) => (
           <MessageRow
             message={item}
@@ -140,7 +140,7 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
           <View style={[styles.bubble, styles.agentBubble, { marginTop: 10 }]}>
             <View style={styles.brand}><SparkleIcon color={COLORS.primary} size={12} /><Text style={styles.brandText}>SeatAll is thinking…</Text></View>
           </View>
-        ) : null}
+        ) : undefined}
       />
 
       {!!error && <Text style={styles.error}>{error}</Text>}

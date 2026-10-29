@@ -143,7 +143,7 @@ booking: booking-venv ## Start the demo booking provider on http://localhost:809
 
 web: ## Start the web app (Expo) against the local API
 	@cd $(WEB_DIR) && { [ -f .env ] || echo "EXPO_PUBLIC_API_BASE_URL=http://localhost:8080" > .env; } \
-	  && npm install && npx expo start --web -c
+	  && npm install && npx expo start --web --port 19006 -c
 
 status: ## Show what is running locally
 	@docker compose ps 2>/dev/null || true

@@ -20,7 +20,7 @@ type Props = {
 const ITEMS: {
   id: Tab;
   label: string;
-  Icon: (p: { color: string; size?: number; filled?: boolean }) => JSX.Element;
+  Icon: (p: { color: string; size?: number; filled?: boolean }) => React.JSX.Element;
 }[] = [
   { id: "home", label: "Home", Icon: HomeIcon },
   { id: "plans", label: "Plans", Icon: CalendarIcon },

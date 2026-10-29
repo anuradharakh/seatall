@@ -51,7 +51,7 @@ make accounts      # create seed/accounts.local.json (handle -> Google account) 
 make seed         # idempotent seed: 12 personas + 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test); `make seed ARGS=--all-groups` = the 17 scenario groups the tests use; make fresh = redo + seed
 make reset-demo   # delete local plans/chats/groups + agent short-term memory, reload the 4 demo groups (keeps people, preferences, calendars)
 make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests + make test-booking
-make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
+make api          # :8080      make web   # Expo web http://localhost:19006 (Expo SDK 58 / React 19, Metro)     make booking  # :8090
 make eval-validate  # check the agent scenarios in apps/api/evals/scenarios (no Gemini)   make eval-routing  # the routing label set through real Jev   make eval-yes  # the booking yes check (rules + Jev)
 make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
 ```
@@ -81,7 +81,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 ## Status (update this section after every commit)
 
 Branch `feature/postgres-memory` (tracks origin; many local commits are **not pushed**: push only when Anu asks).
-Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` (rewritten by `npm install`) is deliberately left uncommitted.
+Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` is committed since the SDK 58 upgrade (branch `feature/ux-refresh`).
 
 **Done and committed (local):**
 - S1–S2 Postgres + schema; S4 seed (12 people + **4 demo groups**: Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test; `make reset-demo`); S5 directory adapter; S6 short-term memory.
