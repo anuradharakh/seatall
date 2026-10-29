@@ -83,6 +83,13 @@ export function toneColors(colors: ThemeColors, tone?: string) {
   const t = (tone && (colors as any)[`avatar_${tone}`] ? tone : "clay") as string;
   return { bg: (colors as any)[`avatar_${t}`] as string, fg: (colors as any)[`avatar_${t}_fg`] as string };
 }
+// A stable tone per name, so the same person looks the same on every screen.
+const TONES = ["clay", "peach", "sand", "olive", "sky", "rose"] as const;
+export function toneFor(name?: string | null) {
+  let h = 0;
+  for (const ch of name || "") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TONES[h % TONES.length];
+}
 export function initials(name?: string) {
   return (name || "?").split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
 }

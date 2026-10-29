@@ -1,26 +1,13 @@
-import React, { useState, useEffect } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-} from "react-native";
+import Feather from "@react-native-vector-icons/feather";
+import React, { useCallback, useEffect, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
-import { COLORS } from "../constants/colors";
-import { FONT } from "../constants/typography";
-import { AvatarTone } from "../constants/colors";
 import { API_BASE_URL } from "../constants/api";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { getMyPlans } from "../services/chatApi";
 import { GroupMember, PlanSummary } from "../types";
-import Avatar from "./Avatar";
-import PhotoPlaceholder from "./PhotoPlaceholder";
-import {
-  SparkleIcon,
-  ArrowRightIcon,
-  ClockIcon,
-} from "./Icons";
+import { planWhen, PlanCard } from "./cards";
+import { Avatar, Body, Button, Card, Display, Kicker, SectionLabel, Skeleton, toneFor } from "./ui";
 
 type Props = {
   userId: string;
@@ -30,23 +17,15 @@ type Props = {
   onViewAll?: () => void;           // the Plans tab, "My Plans" (QA P-15)
 };
 
-type QuickStart = { label: string; emoji: string; starter: string };
+type IconName = React.ComponentProps<typeof Feather>["name"];
+type QuickStart = { label: string; icon: IconName; starter: string };
 
 const QUICK_STARTS: QuickStart[] = [
-  { label: "Lunch nearby", emoji: "🥪", starter: "Find a good lunch spot nearby" },
-  { label: "Drinks tonight", emoji: "🍷", starter: "Find somewhere for drinks tonight" },
-  { label: "Brunch Sunday", emoji: "🥞", starter: "Plan brunch this Sunday" },
-  { label: "Date night", emoji: "✨", starter: "Plan a date night dinner" },
+  { label: "Lunch nearby", icon: "sun", starter: "Find a good lunch spot nearby" },
+  { label: "Drinks tonight", icon: "moon", starter: "Find somewhere for drinks tonight" },
+  { label: "Brunch Sunday", icon: "sunrise", starter: "Plan brunch this Sunday" },
+  { label: "Date night", icon: "heart", starter: "Plan a date night dinner" },
 ];
-
-const TONES: AvatarTone[] = ["clay", "peach", "sand", "olive", "sky", "rose"];
-
-// Stable tone per name so the same person looks consistent across screens.
-function toneFor(name: string): AvatarTone {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return TONES[h % TONES.length];
-}
 
 // Example prompts that cycle through the input placeholder to hint at what you can ask.
 const PLACEHOLDERS = [
@@ -60,22 +39,14 @@ const PLACEHOLDERS = [
 
 const PLACEHOLDER_INTERVAL = 3500;
 
-function whenText(p: PlanSummary): string {
-  if (!p.start_at) return "Time not set yet";
-  return new Date(p.start_at).toLocaleString([], {
-    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: p.timezone,
-  });
-}
-
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.sectionLabel}>{children}</Text>;
-}
-
 export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll }: Props) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [draft, setDraft] = useState("");
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [recent, setRecent] = useState<GroupMember[]>([]);
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
+  const [plansError, setPlansError] = useState(false);
 
   // Cycle the placeholder while the input is empty; pause once the user types.
   useEffect(() => {
@@ -101,293 +72,127 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
   }, [userId]);
 
   // The plans this person is in (refreshes on each visit to Home).
-  useEffect(() => {
+  const loadPlans = useCallback(() => {
     let alive = true;
-    getMyPlans(userId).then((p) => alive && setPlans(p)).catch(() => alive && setPlans([]));
+    setPlansError(false);
+    setPlans(null);
+    getMyPlans(userId)
+      .then((p) => alive && setPlans(p))
+      .catch(() => { if (alive) { setPlans([]); setPlansError(true); } });
     return () => { alive = false; };
   }, [userId]);
+  useEffect(() => loadPlans(), [loadPlans]);
 
   const submit = () => onStartChat(draft.trim() || undefined);
+  const firstName = userName?.split(" ")[0];
+  const next = plans?.find((p) => p.start_at && !p.is_past);
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      {/* Greeting */}
-      <Text style={styles.kicker}>
-        WELCOME BACK{userName ? `, ${userName.toUpperCase()}` : ""}
-      </Text>
-      <Text style={styles.title}>
-        What's the{" "}
-        <Text style={styles.titleAccent}>plan</Text>?
-      </Text>
-
-      {/* The big input */}
-      <View style={styles.inputCard}>
-        <View style={styles.inputLabelRow}>
-          <SparkleIcon color={COLORS.primary} size={14} />
-          <Text style={styles.inputLabel}>Ask SeatAll anything</Text>
-        </View>
-
-        <TextInput
-          style={styles.input}
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={PLACEHOLDERS[placeholderIdx]}
-          placeholderTextColor={COLORS.faint}
-          multiline
-          textAlignVertical="top"
-          returnKeyType="send"
-          onSubmitEditing={submit}
-          blurOnSubmit
-        />
-
-        <View style={styles.inputFooter}>
-          <View style={styles.inputTags} />
-          <Pressable style={styles.submitBtn} onPress={submit}>
-            <ArrowRightIcon color="#fff" size={18} />
+    <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      {/* Start a plan: tell SeatAll in your own words */}
+      <View style={s.cta}>
+        <Kicker style={s.ctaKicker}>Welcome back{firstName ? `, ${firstName}` : ""}</Kicker>
+        <Display style={s.ctaTitle}>Ready for a gathering?</Display>
+        <Body style={s.ctaSub}>Tell SeatAll who, when and the mood. It finds the place.</Body>
+        <View style={s.inputWrap}>
+          <TextInput
+            style={s.input}
+            value={draft}
+            onChangeText={setDraft}
+            placeholder={PLACEHOLDERS[placeholderIdx]}
+            placeholderTextColor={colors.faint}
+            multiline
+            textAlignVertical="top"
+            returnKeyType="send"
+            onSubmitEditing={submit}
+            blurOnSubmit
+          />
+          <Pressable style={s.submit} onPress={submit} accessibilityLabel="Start a plan">
+            <Feather name="arrow-right" size={18} color={colors.onBrandPrimary} />
           </Pressable>
         </View>
       </View>
 
       {/* Quick starts */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.quickRow}
-        contentContainerStyle={styles.quickRowContent}
-      >
-        {QUICK_STARTS.map((q) => (
-          <Pressable
-            key={q.label}
-            style={styles.quickChip}
-            onPress={() => onStartChat(q.starter)}
-          >
-            <Text style={styles.quickEmoji}>{q.emoji}</Text>
-            <Text style={styles.quickLabel}>{q.label}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <View>
+        <SectionLabel>Quick starts</SectionLabel>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md }}>
+          {QUICK_STARTS.map((q) => (
+            <Pressable key={q.label} style={s.quick} onPress={() => onStartChat(q.starter)}>
+              <View style={s.quickIcon}><Feather name={q.icon} size={18} color={colors.brandPrimary} /></View>
+              <Text style={s.quickLabel}>{q.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
 
       {/* Your plans: real plans from the database */}
-      <View style={styles.section}>
-        <View style={styles.sectionHead}>
-          <SectionLabel>{plans && plans.length > 1 ? "Your plans" : "Active plan"}</SectionLabel>
-          {!!onViewAll && !!plans?.length && (
-            <Pressable onPress={onViewAll} hitSlop={8}><Text style={styles.viewAll}>View all</Text></Pressable>
-          )}
-        </View>
-        {plans === null ? null : plans.length === 0 ? (
-          <Text style={styles.recentEmpty}>
-            No plans yet. Ask SeatAll above, or open a group and type @SeatAll.
-          </Text>
+      <View>
+        <SectionLabel action={onViewAll && plans?.length ? "View all" : undefined} onAction={onViewAll}>
+          {plans && plans.length > 1 ? "In-progress plans" : "Active plan"}
+        </SectionLabel>
+        {plans === null ? (
+          <View style={{ gap: spacing.md }}><Skeleton height={150} /><Skeleton height={150} /></View>
+        ) : plansError ? (
+          <Card style={{ alignItems: "center", gap: spacing.sm }}>
+            <Body muted style={{ textAlign: "center" }}>Couldn't load your plans.</Body>
+            <Button title="Try again" variant="secondary" small onPress={loadPlans} />
+          </Card>
+        ) : plans.length === 0 ? (
+          <Card style={{ alignItems: "center", gap: spacing.md }}>
+            <Body muted style={{ textAlign: "center" }}>No plans yet. Ask SeatAll above, or open a group and type @SeatAll.</Body>
+            <Button title="Start a plan" small icon="arrow-right" onPress={() => onStartChat()} />
+          </Card>
         ) : (
-          plans.slice(0, 3).map((p) => (
-            <Pressable key={p.id} style={[styles.planRow, { marginBottom: 10 }]} onPress={() => onOpenPlan(p)}>
-              <PhotoPlaceholder label="venue" tone={p.booked ? "sage" : "warm"} radius={14} style={styles.planPhoto} />
-              <View style={styles.planBody}>
-                <Text style={styles.planTitle} numberOfLines={1}>{p.venue_name || p.title || "Plan in progress"}</Text>
-                <View style={styles.planMetaRow}>
-                  <ClockIcon color={COLORS.muted} size={13} />
-                  <Text style={styles.planMeta} numberOfLines={1}> {whenText(p)}</Text>
-                </View>
-                {p.my_rsvp === "pending" && !p.is_past && (
-                  <Text style={styles.answerChip}>Your answer needed</Text>
-                )}
-                <Text style={styles.planConfirmText}>
-                  {p.booked ? `Booked ✓${p.confirmation_number ? ` · ${p.confirmation_number}` : ""}` : `${p.accepted}/${p.people} confirmed`}
-                  {p.group_name ? ` · ${p.group_name}` : ""}
-                </Text>
-              </View>
-              <ArrowRightIcon color={COLORS.primary} size={18} />
-            </Pressable>
-          ))
+          <View style={{ gap: spacing.md }}>
+            {plans.slice(0, 3).map((p) => <PlanCard key={p.id} plan={p} onPress={() => onOpenPlan(p)} />)}
+          </View>
         )}
       </View>
 
       {/* Recently planned with */}
-      <View style={styles.section}>
+      <View>
         <SectionLabel>Recently planned with</SectionLabel>
-        {recent.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.friendsRow}
-            contentContainerStyle={styles.friendsRowContent}
-          >
-            {recent.map((p) => (
-              <Pressable
-                key={p.user_id}
-                style={styles.friend}
-                onPress={() => onStartChat(`Plan something with ${p.name}`)}
-              >
-                <Avatar name={p.name} size={52} tone={toneFor(p.name)} ring />
-                <Text style={styles.friendName}>{p.name}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        ) : (
-          <Text style={styles.recentEmpty}>
-            People you plan with will show up here.
-          </Text>
-        )}
+        <Card style={{ paddingVertical: spacing.md }}>
+          {recent.length > 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg }}>
+              {recent.map((p) => (
+                <Pressable key={p.user_id} style={s.friend} onPress={() => onStartChat(`Plan something with ${p.name}`)}>
+                  <Avatar name={p.name} tone={toneFor(p.name)} size={48} ring />
+                  <Text style={s.friendName} numberOfLines={1}>{p.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <Body muted>People you plan with will show up here.</Body>
+          )}
+        </Card>
       </View>
+
+      {next ? <Kicker style={{ textAlign: "center" }}>Next up · {planWhen(next)}</Kicker> : null}
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => ({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 96 },
-
-  // Greeting
-  kicker: {
-    fontFamily: FONT.bold,
-    fontSize: 11,
-    color: COLORS.primary,
-    letterSpacing: 1.4,
+  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xl },
+  cta: { backgroundColor: colors.brandPrimary, borderRadius: radius.lg, padding: spacing.xl, gap: spacing.sm },
+  ctaKicker: { color: colors.onBrandPrimary, opacity: 0.8 },
+  ctaTitle: { color: colors.onBrandPrimary, fontSize: 32, lineHeight: 36 },
+  ctaSub: { color: colors.onBrandPrimary, opacity: 0.85, fontSize: 14 },
+  inputWrap: {
+    marginTop: spacing.sm, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md,
+    flexDirection: "row", alignItems: "flex-end", padding: spacing.sm, gap: spacing.sm,
   },
-  title: {
-    fontFamily: FONT.display,
-    fontSize: 38,
-    lineHeight: 40,
-    color: COLORS.text,
-    letterSpacing: -0.6,
-    marginTop: 10,
+  input: { flex: 1, minHeight: 56, fontFamily: fonts.regular, fontSize: 15, lineHeight: 21, color: colors.onSurface, padding: spacing.sm },
+  submit: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.brandSecondary, alignItems: "center", justifyContent: "center" },
+  quick: {
+    width: 132, backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1,
+    borderColor: colors.hairSoft, padding: spacing.md, gap: spacing.sm,
   },
-  titleAccent: {
-    fontFamily: FONT.displayItalic,
-    color: COLORS.primary,
-  },
-
-  // Big input
-  inputCard: {
-    backgroundColor: COLORS.paperDeep,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 16,
-    marginTop: 18,
-  },
-  inputLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    marginBottom: 8,
-  },
-  inputLabel: {
-    fontFamily: FONT.semibold,
-    fontSize: 11,
-    color: COLORS.primary,
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  input: {
-    fontFamily: FONT.regular,
-    fontSize: 16.5,
-    lineHeight: 24,
-    color: COLORS.text,
-    minHeight: 70,
-    letterSpacing: -0.15,
-    padding: 0,
-  },
-  inputFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.border,
-  },
-  inputTags: { flexDirection: "row", gap: 6 },
-  submitBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  // Quick starts
-  quickRow: { marginTop: 14, marginHorizontal: -18 },
-  quickRowContent: { paddingHorizontal: 18, gap: 8 },
-  quickChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 999,
-    paddingVertical: 8,
-    paddingLeft: 10,
-    paddingRight: 14,
-  },
-  quickEmoji: { fontSize: 14 },
-  quickLabel: { fontFamily: FONT.medium, fontSize: 13, color: COLORS.inkSoft },
-
-  // Sections
-  section: { marginTop: 22 },
-  sectionLabel: {
-    fontFamily: FONT.bold,
-    fontSize: 11,
-    color: COLORS.muted,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-
-  // Active plan
-  planRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 22,
-    padding: 14,
-    marginTop: 8,
-  },
-  planPhoto: { width: 58, height: 58 },
-  planBody: { flex: 1, minWidth: 0 },
-  planTitle: {
-    fontFamily: FONT.display,
-    fontSize: 19,
-    color: COLORS.text,
-    letterSpacing: -0.2,
-  },
-  planMetaRow: { flexDirection: "row", alignItems: "center", marginTop: 4 },
-  planMeta: { fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.muted },
-  planConfirm: { flexDirection: "row", alignItems: "center", marginTop: 7 },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  viewAll: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.primary, textDecorationLine: "underline" },
-  answerChip: { alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: COLORS.amberSoft, color: COLORS.amber, fontFamily: FONT.bold, fontSize: 11 },
-  planConfirmText: {
-    fontFamily: FONT.semibold,
-    fontSize: 11,
-    color: COLORS.good,
-    marginLeft: 6,
-  },
-
-  // Recently planned with
-  friendsRow: { marginHorizontal: -18, marginTop: 10 },
-  friendsRowContent: { paddingHorizontal: 18, gap: 14 },
-  friend: { alignItems: "center", width: 60 },
-  friendName: {
-    fontFamily: FONT.semibold,
-    fontSize: 12,
-    color: COLORS.text,
-    marginTop: 6,
-  },
-  recentEmpty: {
-    fontFamily: FONT.regular,
-    fontSize: 13,
-    color: COLORS.muted,
-    marginTop: 8,
-  },
-});
+  quickIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  quickLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
+  friend: { alignItems: "center", gap: 6, width: 64 },
+  friendName: { fontFamily: fonts.medium, fontSize: 12, color: colors.inkSoft },
+}));
