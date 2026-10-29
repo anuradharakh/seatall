@@ -302,7 +302,7 @@ flowchart TB
 
 | Part | Where | How it works today |
 |---|---|---|
-| **People** | Backend: `plan_availability.py`, `availability_service.py`, `persistence/availability.py` | For each person the best source wins: calendar, then entered times, then preferred times. If a common window exists the agent proposes it; if not, it offers 2–3 times. Only group-level results are shown, never anyone's calendar. |
+| **People** | Backend: `plan_availability.py`, `availability_service.py`, `persistence/availability.py` | For each person the best source wins: calendar, then entered times, then preferred times. If a common window exists the agent proposes it; if not, it offers 2–3 times. For the web's time picker, `GET /api/plans/{id}/free-times` counts how many are free at each usual start time (10:00, 12:00, 13:00, 18:00–20:00, two hours each; usual times counted apart). Only group-level results are shown, never anyone's calendar. |
 | **Tables** | Booking service: slots, holds, reservations | The backend only asks over HTTP. A table is checked **after** a venue and time are picked, one venue at a time. The demo restaurants only have dinner slots. |
 | **Ranking** | Backend: `consensus.py` | Scores places on rating (30%), dietary fit (30%), cuisine (20%) and budget (20%). It does not look at table availability. |
 

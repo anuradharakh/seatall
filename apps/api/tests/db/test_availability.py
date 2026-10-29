@@ -109,3 +109,15 @@ def test_the_chat_tools_record_free_times_and_report_sources_without_details(cli
     assert avail["people_by_source"]["entered_times"] == 2 and "Alberto" not in str(avail.get("people_by_source"))
     assert set(avail) >= {"proposed_times", "people_by_source", "based_on", "note"}
     assert d not in str(avail["people_by_source"])
+
+
+def test_free_times_give_counts_per_start_time_to_people_in_the_plan_only(client, plan):
+    put(client, plan, BESTE, [slot(day(2, 18), day(2, 21))])
+    r = availability.free_times(plan["id"], ANU, days=3, busy_for=lambda u, a, b: [] if u == ANU else None)
+    assert r["times"] and all({"start", "label", "free", "of", "fits_usual_times", "of_usual"} <= set(t) for t in r["times"])
+    assert all(t["of"] >= 2 for t in r["times"])                                     # Anu's calendar and Beste's times count
+    assert "Beste" not in str(r) and "Anu" not in str(r)                             # counts only, never who
+    api = client.get(f"/api/plans/{plan['id']}/free-times", params={"user_id": ANU, "days": 2})
+    assert api.status_code == 200 and api.json()["times"]
+    assert client.get(f"/api/plans/{plan['id']}/free-times", params={"user_id": DIEGO}).status_code == 403   # not in the plan
+    assert client.get(f"/api/plans/{uuid.uuid4()}/free-times", params={"user_id": ANU}).status_code == 404

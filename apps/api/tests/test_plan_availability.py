@@ -126,3 +126,40 @@ def test_the_plans_own_day_is_checked_when_it_is_beyond_the_week():
     days = [b[0].date() for b in pa.bounds_for(NOW, Z, at=at)]
     assert len(days) == pa.DAYS_AHEAD + 1 and days[-1] == at.astimezone(Z).date()
     assert len(pa.bounds_for(NOW, Z, at=NOW + timedelta(days=2))) == pa.DAYS_AHEAD           # within the week: as before
+
+
+# ── counts(): the time picker's "x of y free" ──────────────────────────────────────────────────────────────────────
+
+def slot(result, label_start):
+    """The counted time whose label starts with e.g. "Tue Oct 13 · 7:00 PM"."""
+    return next(t for t in result["times"] if t["label"].startswith(label_start))
+
+
+def test_counts_say_how_many_are_free_at_each_start_time_from_calendars_and_entered_times():
+    people = [
+        {"name": "Cal", "busy": [(at(13, 17), at(13, 19, 30))], "slots": None, "preferred": None},   # Tue busy 5-7:30pm
+        {"name": "Slo", "busy": None, "slots": [(at(13, 18), at(13, 22))], "preferred": None},        # Tue free 6-10pm
+    ]
+    r = pa.counts(people, TZ, NOW, days=3)
+    assert slot(r, "Tue Oct 13 · 7:00 PM") == {**slot(r, "Tue Oct 13 · 7:00 PM"), "free": 1, "of": 2}   # Cal still busy at 7
+    assert slot(r, "Tue Oct 13 · 8:00 PM")["free"] == 2                                                # both free 8-10pm
+    assert slot(r, "Tue Oct 13 · 12:00 PM")["free"] == 1                                               # Slo only entered evening times
+    assert r["people"] == 2 and r["unknown"] == 0
+
+
+def test_usual_times_are_counted_apart_and_people_with_nothing_are_unknown():
+    people = [
+        {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]},
+        {"name": "Nob", "busy": None, "slots": None, "preferred": None},
+    ]
+    t = slot(pa.counts(people, TZ, NOW, days=2), "Tue Oct 13 · 7:00 PM")
+    assert (t["free"], t["of"], t["fits_usual_times"], t["of_usual"]) == (0, 0, 1, 1)        # a usual time is never "free"
+    assert pa.counts(people, TZ, NOW, days=2)["unknown"] == 1
+
+
+def test_counts_skip_times_already_gone_and_cover_each_day_asked_for():
+    r = pa.counts([{"name": "Cal", "busy": [], "slots": None, "preferred": None}], TZ, at(12, 12, 30), days=2)
+    today = [t["label"] for t in r["times"] if t["label"].startswith("Mon Oct 12")]
+    assert today == [l for l in today if not l.startswith(("Mon Oct 12 · 10:00", "Mon Oct 12 · 12:00"))]   # 10am and noon are past
+    assert {t["label"][:10] for t in r["times"]} == {"Mon Oct 12", "Tue Oct 13"}
+    assert all(t["free"] == 1 and t["of"] == 1 for t in r["times"])                                   # an empty calendar is free

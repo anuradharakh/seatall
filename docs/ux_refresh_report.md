@@ -18,7 +18,7 @@ What each name refers to:
 | Q2 | Preferences write endpoint for onboarding and Profile editing | **Build** (keeps tri-state and `field_meta.source`) |
 | Q3 | "Suggest a different place" | **Current voting options only** (today's API) |
 | Q4 | Venue photos | **Google Places photos**, billed to the existing GCP project key, through a server proxy with caching |
-| Q5 | "4/5 free" in the time picker | **Real counts**: a new `GET /api/plans/{id}/free-times` over our availability service |
+| Q5 | "4/5 free" in the time picker | **Real counts**: `GET /api/plans/{id}/free-times` over our availability service (built in B2: counts only, people in the plan only, no schema change) |
 | Q6 | Unread counts | **Yes**, WhatsApp style (new per-member read marker) |
 | Q7 | App structure | Answered by Q0: Expo Router replaces the `App.tsx` navigation; design clutter git-ignored |
 | Q8 | Tab set | **The prototype's**: Home / Plans / Moods / Friends / Profile. Messages becomes a header icon with an unread badge; our bell stays |
