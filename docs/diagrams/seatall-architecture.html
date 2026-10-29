@@ -43,8 +43,8 @@ body{width:1600px;height:700px;padding:14px 20px;font-family:-apple-system,"Sego
 <div class="t"><div class="i x"><i class="ti ti-ticket"></i></div><div><div class="tl">SeatGeek</div><div class="ts">ticketed shows</div></div></div>
 <div class="t"><div class="i x"><i class="ti ti-building-community"></i></div><div><div class="tl">Choose Chicago</div><div class="ts">events API</div></div></div>
 <div class="t"><div class="i x"><i class="ti ti-brand-x"></i></div><div><div class="tl">X via Grok</div><div class="ts">search posts</div></div></div>
-<div class="t d"><div class="i x"><i class="ti ti-calendar-star"></i></div><div><div class="tl">Luma</div><div class="ts">community events</div></div></div>
-<div class="t d"><div class="i x"><i class="ti ti-brand-meta"></i></div><div><div class="tl">Muse (Meta)</div><div class="ts">Instagram, Facebook</div></div></div>
+<div class="t"><div class="i x"><i class="ti ti-calendar-star"></i></div><div><div class="tl">Luma</div><div class="ts">community events</div></div></div>
+<div class="t"><div class="i x"><i class="ti ti-brand-meta"></i></div><div><div class="tl">Muse (Meta)</div><div class="ts">Instagram, Facebook</div></div></div>
 </div></div>
 
 <div class="ar" style="grid-column:2;grid-row:1"><span>fetch</span><b>&rarr;</b></div>
@@ -53,10 +53,10 @@ body{width:1600px;height:700px;padding:14px 20px;font-family:-apple-system,"Sego
 <div class="gt"><span class="n">1</span>Ingest job</div>
 <div class="gs">Cloud Run job</div>
 <div class="col">
-<div class="t"><div class="i p"><i class="ti ti-plug"></i></div><div><div class="tl">Adapters</div><div class="ts">one per source</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-plug"></i></div><div><div class="tl">Adapters</div><div class="ts">one table per source</div></div></div>
 <div class="t"><div class="i p"><i class="ti ti-filter"></i></div><div><div class="tl">Scope filter</div><div class="ts">fun, 30 mi, dates</div></div></div>
-<div class="t"><div class="i p"><i class="ti ti-git-merge"></i></div><div><div class="tl">Merge, dedupe</div><div class="ts">one row per event</div></div></div>
-<div class="t d"><div class="i p"><i class="ti ti-sparkles"></i></div><div><div class="tl">Embeddings</div><div class="ts">mood matching</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-git-merge"></i></div><div><div class="tl">Compile, dedupe</div><div class="ts">one row per event</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-sparkles"></i></div><div><div class="tl">Embeddings</div><div class="ts">mood matching</div></div></div>
 </div></div>
 
 <div class="ar" style="grid-column:4;grid-row:1"><span>upsert</span><b>&rarr;</b></div>
@@ -68,7 +68,7 @@ body{width:1600px;height:700px;padding:14px 20px;font-family:-apple-system,"Sego
 <div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">seatall</div><div class="ts">users, plans, chat, votes</div></div></div>
 <div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">langgraph</div><div class="ts">agent memory</div></div></div>
 <div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">booking</div><div class="ts">venues, holds, reservations</div></div></div>
-<div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">events</div><div class="ts">events, sources, runs</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">events</div><div class="ts">seatall_events + source tables</div></div></div>
 </div></div>
 
 <div class="ar" style="grid-column:6;grid-row:1"><span>SQL</span><b>&harr;</b></div>

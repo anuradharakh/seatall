@@ -9,7 +9,7 @@
 | [`BOOKING_SERVICE_DATA_MODEL.md`](./BOOKING_SERVICE_DATA_MODEL.md) | The demo booking service's own tables (schema `booking`), invariants, and what SeatAll keeps about a confirmed booking | **Approved 2026-10-10** |
 | [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md) | Steps BK1–BK8 to make the booking service durable and wire it into SeatAll | BK1–BK6 done; BK7–BK8 wait for GCP approval |
 | [`AGENT_DESIGN.md`](./AGENT_DESIGN.md) | ReAct vs deterministic; guardrails inside the agent's tools | Current |
-| [`grok/PLAN.md`](./grok/PLAN.md) | Plan for a second agent (the Grok-powered events agent) that SeatAll talks to over the A2A protocol, shown in the chat | Plan, on branch `grok-agent-integration` |
+| [`events/README.md`](./events/README.md) | The events service (`apps/events`): five sources (SeatGeek, Choose Chicago, Grok/X, Luma, Muse) into one deduplicated `seatall_events` table, mood search by embeddings, read-only access for the app. Design, build plan, diagrams | Built and tested locally on branch `events`; not deployed |
 | [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md) | Step-by-step build plan, laptop → prod, review-and-approve workflow | Current |
 | [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md) | Happy path TEST_001 ("3 Girls"), acceptance scenarios A/B/C, P0/P1 cases, group chat cases, results log | Current |
 | [`PRODUCTION_PLAN.md`](./PRODUCTION_PLAN.md) | — | Retired (see `ROLLOUT_PLAN.md`) |

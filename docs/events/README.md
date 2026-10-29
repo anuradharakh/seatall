@@ -1,11 +1,11 @@
-# docs/grok: events (ingest from SeatGeek, Choose Chicago and X; search by a tool)
+# docs/events: the events service (five sources into one table, mood search)
 
-Everything about the events work lives here, on branch `grok-agent-integration`. Nothing here is on `master` yet.
+Everything about the events work lives here (folder renamed from `docs/grok` on 2026-10-29). Code: `apps/events`, branch `events`. Nothing is deployed.
 
 | File | What it is |
 |---|---|
-| [`DESIGN.md`](./DESIGN.md) | **The current design**: sources, data model, ingest, hybrid retrieval, the search endpoint, how SeatAll uses it, safety, tests, open questions |
-| [`EVENTS_IMPLEMENTATION_PLAN.md`](./EVENTS_IMPLEMENTATION_PLAN.md) | **The step-by-step build plan**: database schema, adapter contract, the three providers, ten steps with gates, stop points, status |
+| [`DESIGN.md`](./DESIGN.md) | **The design**: sources, data model, ingest, compile and dedupe, retrieval and mood search, how SeatAll reads it (read-only role), safety, deployment on GCP |
+| [`EVENTS_IMPLEMENTATION_PLAN.md`](./EVENTS_IMPLEMENTATION_PLAN.md) | **The build plan and status**: schema, adapter contract, the providers, steps E1 to E10 (section 7 is the current state) |
 | [`PLAN.md`](./PLAN.md) | The original plan: research, options compared, the A2A spike (its A2A build is superseded by DESIGN.md; **A2A is not used**) |
 | [`STEPS.md`](./STEPS.md) | The working checklist: every step, its gate (done when), and its status. Updated with each commit |
 | [`SPIKE.md`](./SPIKE.md) | Results of the spike and the manual source checks (X, Choose Chicago, SeatGeek, Do312, Grok Bot, pricing) |

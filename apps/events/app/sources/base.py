@@ -1,4 +1,4 @@
-"""What every provider adapter looks like (see docs/grok/EVENTS_IMPLEMENTATION_PLAN.md section 2)."""
+"""What every provider adapter looks like (see docs/events/EVENTS_IMPLEMENTATION_PLAN.md section 2)."""
 
 from dataclasses import dataclass
 from datetime import date

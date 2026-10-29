@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-See docs/grok/EVENTS_IMPLEMENTATION_PLAN.md section 1 for what each table and constraint is for.
+See docs/events/EVENTS_IMPLEMENTATION_PLAN.md section 1 for what each table and constraint is for.
 """
 from alembic import op
 
