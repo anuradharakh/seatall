@@ -5,7 +5,7 @@ own geo filter), the most popular of each first.
 The client id comes from app.secrets and goes only in the request; errors never contain the URL, so never the key.
 Everything here is `official`: SeatGeek is a ticket seller, the link goes to its page.
 Whether we may store SeatGeek data beyond local development depends on its API terms (not yet read: see
-docs/grok/DESIGN.md), so treat the table as local until that is settled.
+docs/events/DESIGN.md), so treat the table as local until that is settled.
 """
 
 import json

@@ -18,6 +18,7 @@ from scripts.setup_database import setup
 ROOT = Path(__file__).resolve().parent.parent
 APP_URL = get_url("TEST_EVENTS_DATABASE_URL")
 ADMIN_URL = get_url("TEST_EVENTS_ADMIN_DATABASE_URL")
+READER_URL = get_url("TEST_EVENTS_READER_DATABASE_URL")
 # The service under test must use the test database, never the development one.
 os.environ["EVENTS_DATABASE_URL"] = APP_URL
 
@@ -42,8 +43,16 @@ def never_call_google(monkeypatch):
 @pytest.fixture(scope="session")
 def events_db():
     """Engine for the events role with the schema migrated to head."""
-    setup(ADMIN_URL, APP_URL)
+    setup(ADMIN_URL, APP_URL, READER_URL)
     command.upgrade(alembic_config(), "head")
     engine = create_engine(APP_URL, pool_size=3)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def reader_db(events_db):
+    """Engine for the read-only role the main app uses."""
+    engine = create_engine(READER_URL, pool_size=2)
     yield engine
     engine.dispose()

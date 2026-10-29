@@ -14,8 +14,10 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 LOCAL_DEFAULTS = {
     "EVENTS_DATABASE_URL": "postgresql+psycopg://events_app:events_app@localhost:5432/seatall",
     "EVENTS_ADMIN_DATABASE_URL": "postgresql+psycopg://seatall:seatall@localhost:5432/seatall",
+    "EVENTS_READER_DATABASE_URL": "postgresql+psycopg://events_reader:events_reader@localhost:5432/seatall",
     "TEST_EVENTS_DATABASE_URL": "postgresql+psycopg://events_app:events_app@localhost:5432/seatall_test",
     "TEST_EVENTS_ADMIN_DATABASE_URL": "postgresql+psycopg://seatall:seatall@localhost:5432/seatall_test",
+    "TEST_EVENTS_READER_DATABASE_URL": "postgresql+psycopg://events_reader:events_reader@localhost:5432/seatall_test",
 }
 SCHEMA = "events"
 

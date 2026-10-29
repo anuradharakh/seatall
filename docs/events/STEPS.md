@@ -1,5 +1,7 @@
 # Events: step list
 
+> **Historical (2026-10-19).** This checklist predates the six-source layout. The current steps and their status are in [`EVENTS_IMPLEMENTATION_PLAN.md`](./EVENTS_IMPLEMENTATION_PLAN.md) section 7 (E1 to E10).
+
 Legend: [ ] not started · [~] in progress · [x] done. Each step ends with tests passing and an approved commit. Design: [`DESIGN.md`](./DESIGN.md). Everything up to Step 6 can be built and tested with no keys and no network.
 
 ## Step 0. Spike (can we do it?)
