@@ -12,13 +12,14 @@ import MessagesScreen from "./src/components/MessagesScreen";
 import ProfileScreen from "./src/components/ProfileScreen";
 import BottomTabs, { Tab } from "./src/components/BottomTabs";
 import Wordmark from "./src/components/Wordmark";
-import { BellIcon } from "./src/components/Icons";
+import { BellIcon, ChevronLeftIcon } from "./src/components/Icons";
+import MyPlansScreen from "./src/components/MyPlansScreen";
 import ReconnectBanner from "./src/components/ReconnectBanner";
 import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "./src/services/calendarApi";
 
 import { API_BASE_URL } from "./src/constants/api";
 import { COLORS } from "./src/constants/colors";
-import { useFontsReady } from "./src/constants/typography";
+import { FONT, useFontsReady } from "./src/constants/typography";
 import NotificationsPanel from "./src/components/NotificationsPanel";
 import { getGroups, getMyPlans, getNotifications, getPrivateChat, markNotificationsRead } from "./src/services/chatApi";
 import { AppNotification, ConversationItem, MyGroup, PlanSummary, PrivateChat, User } from "./src/types";
@@ -39,6 +40,9 @@ export default function App() {
   // The Messages hub: a group / plan chat opened from it, and a past 1:1 chat being reopened in the Plans tab.
   const [hubChat, setHubChat] = useState<{ conversationId: string; title: string } | null>(null);
   const [resumeChat, setResumeChat] = useState<PrivateChat | null>(null);
+  // The Plans tab: "My Plans" (the list), the private SeatAll chat ("Start a plan"), or a plan opened from the list.
+  const [plansView, setPlansView] = useState<"list" | "chat">("list");
+  const [plansPlan, setPlansPlan] = useState<PlanSummary | null>(null);
   const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
   const [bell, setBell] = useState<{ unread: number; items: AppNotification[] }>({ unread: 0, items: [] });
   const [bellOpen, setBellOpen] = useState(false);
@@ -91,7 +95,14 @@ export default function App() {
 
   const goToPlan = (text?: string) => {
     setStarterText(text || "");
+    setPlansPlan(null);
+    setPlansView("chat");
     setActiveTab("plans");
+  };
+  // Tapping Plans while already in it goes back to the list (QA P-13).
+  const changeTab = (tab: Tab) => {
+    if (tab === "plans" && activeTab === "plans") { setPlansView("list"); setPlansPlan(null); }
+    setActiveTab(tab);
   };
 
   const openPlanChat = (plan: PlanSummary) => {
@@ -106,6 +117,8 @@ export default function App() {
       const chat = await getPrivateChat(selectedUser.user_id, c.plan_id).catch(() => null);
       if (chat) {
         setResumeChat(chat);
+        setPlansPlan(null);
+        setPlansView("chat");
         setActiveTab("plans");
       }
       return;
@@ -155,6 +168,8 @@ export default function App() {
     setPlanDetail(null);
     setHubChat(null);
     setResumeChat(null);
+    setPlansView("list");
+    setPlansPlan(null);
     setActiveTab("home");
   };
 
@@ -201,12 +216,29 @@ export default function App() {
               userName={selectedUser.name}
               onStartChat={goToPlan}
               onOpenPlan={openPlan}
+              onViewAll={() => { setPlansView("list"); setPlansPlan(null); setActiveTab("plans"); }}
             />
           ))}
 
-        {/* Chat stays mounted so the conversation survives tab switches;
-            we just hide it when another tab is active. */}
-        <View style={[styles.fill, activeTab !== "plans" && styles.hidden]}>
+        {activeTab === "plans" && plansView === "list" && (plansPlan ? (
+          <PlanDetailScreen
+            key={plansPlan.id}
+            user={selectedUser}
+            summary={plansPlan}
+            onBack={() => setPlansPlan(null)}
+            onOpenChat={openPlanConversation}
+          />
+        ) : (
+          <MyPlansScreen user={selectedUser} onOpenPlan={setPlansPlan} onStartPlan={() => goToPlan()} />
+        ))}
+
+        {/* The private chat stays mounted so the conversation survives tab switches;
+            we just hide it when another tab (or My Plans) is showing. */}
+        <View style={[styles.fill, (activeTab !== "plans" || plansView !== "chat") && styles.hidden]}>
+          <Pressable onPress={() => setPlansView("list")} style={styles.backToPlans} accessibilityLabel="Back to My Plans">
+            <ChevronLeftIcon color={COLORS.primary} size={14} />
+            <Text style={styles.backToPlansText}>My Plans</Text>
+          </Pressable>
           <ChatScreen
             selectedUser={selectedUser}
             starterText={starterText}
@@ -230,7 +262,7 @@ export default function App() {
               onBack={() => setHubChat(null)}
             />
           ) : (
-            <MessagesScreen user={selectedUser} onOpen={openFromHub} onNewChat={() => setActiveTab("plans")} />
+            <MessagesScreen user={selectedUser} onOpen={openFromHub} onNewChat={() => goToPlan()} />
           ))}
 
         {activeTab === "friends" &&
@@ -275,12 +307,14 @@ export default function App() {
         />
       )}
 
-      <BottomTabs activeTab={activeTab} onChangeTab={setActiveTab} />
+      <BottomTabs activeTab={activeTab} onChangeTab={changeTab} />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  backToPlans: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 16, paddingVertical: 8 },
+  backToPlansText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.primary },
   splash: { flex: 1, backgroundColor: COLORS.bg },
   container: { flex: 1, backgroundColor: COLORS.bg },
   header: {

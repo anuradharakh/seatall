@@ -145,6 +145,9 @@ export type PlanSummary = {
   confirmation_number: string | null; start_at: string | null; timezone: string;
   accepted: number; people: number;
   my_rsvp?: "pending" | "accepted" | "declined" | null;   // this person's answer (null: not in the plan)
+  // the Plans tab (QA §5c)
+  is_organizer?: boolean; organizer_name?: string | null; people_names?: string[];
+  party_size?: number | null; i_voted?: boolean; created_at?: string | null;
   group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
   is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only

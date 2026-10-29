@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select, text
 
-from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, User
+from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, PlanVote, User
 from app.db.session import session_scope
 from app.chat.service import ensure_plan_conversation
 from app.persistence.messages import _uuid
@@ -414,7 +414,10 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
         plans = list(s.scalars(query.limit(limit)))
         out = []
         for plan in plans:
-            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)))
+            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)
+                                   .order_by(PlanParticipant.created_at)))
+            names = {u.id: u.display_name for u in s.scalars(select(User).where(User.id.in_([p.user_id for p in parts if p.user_id])))}
+            me = next((p for p in parts if p.user_id == uid), None)
             booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed"))
             option_id = booking.option_id if booking else plan.selected_option_id
             option = s.get(PlanOption, option_id) if option_id else s.scalar(
@@ -427,7 +430,14 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
                 "confirmation_number": booking.confirmation_number if booking else None,
                 "start_at": _iso(plan.start_at), "timezone": plan.timezone,
                 "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
-                "my_rsvp": next((p.response_status for p in parts if p.user_id == uid), None),
+                "my_rsvp": me.response_status if me else None,
+                # for the Plans tab (QA §5c): who invited you, who's in it, whether you've voted
+                "is_organizer": plan.organizer_id == uid,
+                "organizer_name": names.get(plan.organizer_id),
+                "people_names": [names[p.user_id] for p in parts if p.user_id in names],
+                "party_size": plan.party_size,
+                "i_voted": bool(me and s.scalar(select(PlanVote.option_id).where(PlanVote.plan_id == plan.id, PlanVote.participant_id == me.id))),
+                "created_at": _iso(plan.created_at),
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
                 "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
                 "is_past": is_past(plan),

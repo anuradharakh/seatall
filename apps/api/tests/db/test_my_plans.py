@@ -71,3 +71,16 @@ def test_each_plan_says_whether_this_person_still_has_to_answer(client):
     assert mine(BESTE)["my_rsvp"] == "pending" and mine(MINHAE)["my_rsvp"] == "accepted"     # the organizer is in
     assert client.post(f"/api/plans/{plan}/rsvp", params={"user_id": BESTE}, json={"status": "accepted"}).status_code == 200
     assert mine(BESTE)["my_rsvp"] == "accepted" and mine(BESTE)["accepted"] == 2
+
+
+def test_the_plans_tab_gets_every_plan_with_who_invited_you_and_who_is_in_it(client):
+    """QA §5c: all current plans (Home keeps 5), the organizer, the people, and whether you voted."""
+    ids = [make(f"mp-all-{i}", [MINHAE, BESTE], 10 + i, f"All Cafe {i}") for i in range(6)]
+    home = client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]
+    tab = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": BESTE, "all": "true"}).json()["plans"]}
+    assert len(home) == 5 and set(ids) <= set(tab)
+    p = tab[ids[0]]
+    assert p["is_organizer"] is False and p["organizer_name"] == "Minhae" and p["people_names"] == ["Minhae", "Beste"]
+    assert p["i_voted"] is False and p["created_at"]
+    theirs = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": MINHAE, "all": "true"}).json()["plans"]}
+    assert theirs[ids[0]]["is_organizer"] is True

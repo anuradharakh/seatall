@@ -27,6 +27,7 @@ type Props = {
   userName?: string;
   onStartChat: (starterText?: string) => void;
   onOpenPlan: (plan: PlanSummary) => void;
+  onViewAll?: () => void;           // the Plans tab, "My Plans" (QA P-15)
 };
 
 type QuickStart = { label: string; emoji: string; starter: string };
@@ -70,7 +71,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   return <Text style={styles.sectionLabel}>{children}</Text>;
 }
 
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll }: Props) {
   const [draft, setDraft] = useState("");
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const [recent, setRecent] = useState<GroupMember[]>([]);
@@ -173,7 +174,12 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan }
 
       {/* Your plans: real plans from the database */}
       <View style={styles.section}>
-        <SectionLabel>{plans && plans.length > 1 ? "Your plans" : "Active plan"}</SectionLabel>
+        <View style={styles.sectionHead}>
+          <SectionLabel>{plans && plans.length > 1 ? "Your plans" : "Active plan"}</SectionLabel>
+          {!!onViewAll && !!plans?.length && (
+            <Pressable onPress={onViewAll} hitSlop={8}><Text style={styles.viewAll}>View all</Text></Pressable>
+          )}
+        </View>
         {plans === null ? null : plans.length === 0 ? (
           <Text style={styles.recentEmpty}>
             No plans yet. Ask SeatAll above, or open a group and type @SeatAll.
@@ -358,6 +364,8 @@ const styles = StyleSheet.create({
   planMetaRow: { flexDirection: "row", alignItems: "center", marginTop: 4 },
   planMeta: { fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.muted },
   planConfirm: { flexDirection: "row", alignItems: "center", marginTop: 7 },
+  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  viewAll: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.primary, textDecorationLine: "underline" },
   answerChip: { alignSelf: "flex-start", marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: COLORS.amberSoft, color: COLORS.amber, fontFamily: FONT.bold, fontSize: 11 },
   planConfirmText: {
     fontFamily: FONT.semibold,

@@ -320,6 +320,28 @@ Status: **OK** = already right; **Fixed** = fixed with the RSVP screens. The thr
 | B-04 | A booking on a date after the clocks change (Nov 7 booked on Oct 28) | The summary and the booked message say the zone of that date ("6:30 PM CST") | Fixed (they said today's, "CDT") |
 | B-05 | After "Cancel the table only", the organizer still shows "Works" and their vote | Kept on purpose: the organizer is always in, and the votes let the group book again without voting again | OK (by design) |
 
+## 5c. The Plans tab, "My Plans" (every case)
+
+Design: `SeatAll UX Design/Plans Tab - Overview.png`. Every current plan (not cancelled, not over) is in exactly one section, decided by the person's own answer and the plan's facts. Past plans stay on the Profile.
+
+| ID | Case | Section and what it shows |
+|---|---|---|
+| P-01 | Invited (not the organizer), hasn't answered | **Invitations**: title or place, date, "Invited by X", **Accept** / **Decline**; NEW if it was created in the last day |
+| P-02 | Invited and declined | **You can't make it**: at the bottom, with "Change" (opens the plan) so they can rejoin |
+| P-03 | Accepted, or the organizer, with a time and a place (booked, chosen or top option) | **Upcoming plans**: CONFIRMED when booked, else PLANNING; title, place · time, people's initials, "N of M confirmed"; soonest first |
+| P-04 | Accepted, or the organizer, with no time or no place yet | **Drafts & pending**: "Time not set" / "Place to be decided" |
+| P-05 | Accept on an invitation | Saved; the card moves to Upcoming (or Drafts) without leaving the tab |
+| P-06 | Decline on an invitation | Asks first, with the same facts as the plan screen (who carries on, a vote removed, a booked table stays); then moves to "You can't make it" |
+| P-07 | A time move resets answers | The plan comes back under Invitations (they're asked again, rule R-09) |
+| P-08 | Cancelled or over | Not listed (past plans: Profile) |
+| P-09 | No plans at all | "No plans yet" and Start a plan |
+| P-10 | Start a plan (button or +) | Opens the private chat with SeatAll in this tab, with a way back to My Plans |
+| P-11 | "Ask SeatAll" on Home, "New chat" or a past private chat in Chats | Opens the private chat in this tab, as before |
+| P-12 | Tap a plan | Its plan screen, with back to My Plans |
+| P-13 | Tap the Plans tab while in the chat or a plan | Back to the list |
+| P-14 | Someone else changes a plan (answers, books) | The list reloads each time the tab opens |
+| P-15 | Home | Its plans section gets "View all", which opens this tab |
+
 ---
 
 ## 6. Not in scope — features the team cut

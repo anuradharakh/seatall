@@ -32,6 +32,7 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 | Booking service on its own Postgres schema; venue cancels → SeatAll replans | Built | |
 | Bell: real notifications, polled every 8 s | Built | Live push of alerts |
 | Home screen shows the person's real plans | Built | |
+| Plans tab, "My Plans": invitations (Accept / Decline), upcoming, drafts, can't make it (`MyPlansScreen.tsx`) | Built | Photos |
 | Google Calendar free/busy (tokens encrypted, reconnect banner) | Built (Google "testing" mode) | Contacts import |
 | Add a booked plan to your calendar: a pre-filled Google Calendar link and an `.ics` file (`calendar_links.py`) | Built | Writing the event straight into connected calendars (needs a write scope and an event-id table) |
 | Login | **Not built**: a user picker stands in (S12) | Email + password, Google sign-in, cookie sessions |
