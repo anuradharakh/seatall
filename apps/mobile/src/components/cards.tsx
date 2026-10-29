@@ -25,11 +25,11 @@ const STATUS: Record<string, { label: string; tone: "green" | "amber" | "sand" |
 };
 
 /** A plan in a list (Home): status, time, title, place, who's in, and whether you still have to answer. */
-export function PlanCard({ plan, onPress }: { plan: PlanSummary; onPress: () => void }) {
+export function PlanCard({ plan, onPress, title: given }: { plan: PlanSummary; onPress: () => void; title?: string }) {
   const s = useStyles();
   const { colors } = useTheme();
   const status = plan.booked ? STATUS.booked : STATUS[plan.status] ?? STATUS.planning;
-  const title = plan.title || plan.venue_name || "Plan in progress";
+  const title = given || plan.title || plan.venue_name || "Plan in progress";
   const where = [plan.title && plan.venue_name ? plan.venue_name : null, plan.group_name].filter(Boolean).join(" · ");
   const people = (plan.people_names ?? []).map((name) => ({ name, avatar_tone: toneFor(name) }));
   return (

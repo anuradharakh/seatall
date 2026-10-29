@@ -1,13 +1,12 @@
+import Feather from "@react-native-vector-icons/feather";
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
-import { COLORS, AvatarTone } from "../constants/colors";
-import { FONT } from "../constants/typography";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { getMyPlans, setRsvp } from "../services/chatApi";
 import { PlanSummary, User } from "../types";
-import Avatar from "./Avatar";
-import PhotoPlaceholder from "./PhotoPlaceholder";
-import { ArrowRightIcon, CalendarIcon, PinIcon, PlusIcon } from "./Icons";
+import { PlanCard } from "./cards";
+import { AvatarStack, Badge, Body, Button, Caption, Card, Chip, Display, EmptyState, Kicker, SectionLabel, Skeleton, Title, toneFor } from "./ui";
 
 // The Plans tab, "My Plans" (design: Plans Tab - Overview). Every current plan is in exactly one section,
 // from the person's own answer and the plan's facts (docs/QA_TEST_PLAN.md §5c): invitations to answer,
@@ -19,7 +18,6 @@ type Props = {
   onStartPlan: () => void;
 };
 
-const TONES: AvatarTone[] = ["clay", "olive", "sky", "rose", "sand", "peach"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const day = (p: PlanSummary) =>
@@ -35,128 +33,140 @@ const placeAndTime = (p: PlanSummary) => [
   p.start_at ? `${time(p)}` : "Time not set",
 ].filter(Boolean).join(" · ");
 
+type Section = "invitations" | "upcoming" | "drafts" | "declined";
+
 /** The section a plan belongs in (QA P-01 to P-04). */
-export function sectionOf(p: PlanSummary): "invitations" | "upcoming" | "drafts" | "declined" {
+export function sectionOf(p: PlanSummary): Section {
   if (p.my_rsvp === "declined") return "declined";
   if (!p.is_organizer && p.my_rsvp === "pending") return "invitations";
   return p.start_at && p.venue_name ? "upcoming" : "drafts";
 }
 
+const FILTERS: { key: "all" | Section; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "invitations", label: "Invitations" },
+  { key: "upcoming", label: "Upcoming" },
+  { key: "drafts", label: "Drafts" },
+  { key: "declined", label: "Can't make it" },
+];
+
 export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) {
+  const s = useStyles();
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | Section>("all");
 
   const refresh = useCallback(() => {
+    setError(null);
     getMyPlans(user.user_id, false, true).then((p) => { setPlans(p); setError(null); })
       .catch(() => setError("Couldn't load your plans."));
   }, [user.user_id]);
-  useEffect(() => { refresh(); }, [refresh]);    // the tab remounts this screen each time it opens (QA P-14)
+  useEffect(() => { refresh(); }, [refresh]);    // refreshes each time this person opens the tab (QA P-14)
 
-  const by = (s: ReturnType<typeof sectionOf>) => (plans ?? []).filter((p) => sectionOf(p) === s);
-  const invitations = by("invitations"), upcoming = by("upcoming"), drafts = by("drafts"), declined = by("declined");
+  const by = (sec: Section) => (plans ?? []).filter((p) => sectionOf(p) === sec);
+  const sections = { invitations: by("invitations"), upcoming: by("upcoming"), drafts: by("drafts"), declined: by("declined") };
+  // a filter whose section just emptied (say, the last invitation was answered) falls back to All
+  const active = filter !== "all" && sections[filter].length === 0 ? "all" : filter;
+  const show = (sec: Section) => (active === "all" || active === sec) && sections[sec].length > 0;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.head}>
-        <View style={styles.flex}>
-          <Text style={styles.h1}>My Plans</Text>
-          <Text style={styles.sub}>Manage your social gatherings and events</Text>
+    <ScrollView style={s.screen} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+      <View style={s.head}>
+        <View style={{ flex: 1 }}>
+          <Display style={{ fontSize: 34, lineHeight: 38 }}>My Plans</Display>
+          <Caption style={{ fontSize: 13 }}>Manage your social gatherings and events</Caption>
         </View>
-        <Pressable onPress={onStartPlan} style={styles.start} accessibilityLabel="Start a plan">
-          <PlusIcon color="#fff" size={14} />
-          <Text style={styles.startText}>Start a plan</Text>
-        </Pressable>
+        <Button title="Start a plan" icon="plus" small onPress={onStartPlan} />
       </View>
 
-      {plans === null ? (
-        error ? <Text style={styles.err}>{error}</Text> : <ActivityIndicator color={COLORS.primary} style={{ marginTop: 30 }} />
-      ) : plans.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>No plans yet</Text>
-          <Text style={styles.sub}>Start one with SeatAll, or open a group and type @SeatAll.</Text>
-        </View>
+      {plans && plans.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+          {FILTERS.filter((f) => f.key === "all" || sections[f.key].length > 0).map((f) => (
+            <Chip
+              key={f.key}
+              tone="white"
+              selected={active === f.key}
+              label={f.key === "all" ? f.label : `${f.label} · ${sections[f.key].length}`}
+              onPress={() => setFilter(f.key)}
+            />
+          ))}
+        </ScrollView>
       ) : null}
 
-      {invitations.length > 0 && (
-        <Section label="INVITATIONS">
-          {invitations.map((p) => <Invitation key={p.id} plan={p} userId={user.user_id} onOpen={onOpenPlan} onChanged={refresh} />)}
-        </Section>
+      {plans === null ? (
+        error ? (
+          <Card style={{ alignItems: "center", gap: spacing.sm }}>
+            <Body muted style={{ textAlign: "center" }}>{error}</Body>
+            <Button title="Try again" variant="secondary" small onPress={refresh} />
+          </Card>
+        ) : (
+          <View style={{ gap: spacing.md }}><Skeleton height={170} /><Skeleton height={170} /></View>
+        )
+      ) : plans.length === 0 ? (
+        <EmptyState icon="calendar" title="No plans yet" body="Start one with SeatAll, or open a group and type @SeatAll." action="Start a plan" onAction={onStartPlan} />
+      ) : null}
+
+      {show("invitations") && (
+        <View>
+          <SectionLabel>Invitations</SectionLabel>
+          <View style={s.list}>
+            {sections.invitations.map((p) => <Invitation key={p.id} plan={p} userId={user.user_id} onOpen={onOpenPlan} onChanged={refresh} />)}
+          </View>
+        </View>
       )}
 
-      {upcoming.length > 0 && (
-        <Section label="UPCOMING PLANS">
-          {upcoming.map((p, i) => (
-            <Pressable key={p.id} onPress={() => onOpenPlan(p)} style={styles.card}>
-              <PhotoPlaceholder label="venue" tone={p.booked ? "sage" : "warm"} radius={14} style={styles.photo} />
-              <View style={styles.rowBetween}>
-                <Text style={[styles.pill, p.booked ? styles.pillOn : null]}>{p.booked ? "CONFIRMED" : "PLANNING"}</Text>
-                <Text style={styles.date}>{day(p)}</Text>
-              </View>
-              <Text style={styles.cardTitle} numberOfLines={2}>{titleOf(p)}</Text>
-              <View style={styles.line}>
-                <PinIcon color={COLORS.muted} size={13} />
-                <Text style={styles.meta} numberOfLines={1}> {placeAndTime(p)}</Text>
-              </View>
-              <View style={[styles.rowBetween, styles.divider]}>
-                <Faces names={p.people_names ?? []} offset={i} />
-                <Text style={styles.meta}>{p.accepted} of {p.people} confirmed</Text>
-              </View>
-            </Pressable>
-          ))}
-        </Section>
+      {show("upcoming") && (
+        <View>
+          <SectionLabel>Upcoming plans</SectionLabel>
+          <View style={s.list}>
+            {sections.upcoming.map((p) => <PlanCard key={p.id} plan={p} title={titleOf(p)} onPress={() => onOpenPlan(p)} />)}
+          </View>
+        </View>
       )}
 
-      {drafts.length > 0 && (
-        <Section label="DRAFTS & PENDING">
-          {drafts.map((p) => (
-            <Pressable key={p.id} onPress={() => onOpenPlan(p)} style={styles.draft}>
-              <View style={styles.draftIcon}><CalendarIcon color={COLORS.muted} size={20} /></View>
-              <View style={styles.flex}>
-                <Text style={styles.draftTitle} numberOfLines={1}>{titleOf(p)}</Text>
-                <Text style={styles.draftMeta} numberOfLines={1}>
-                  {[p.start_at ? `${day(p)}, ${time(p)}` : "Time not set", p.venue_name ?? "Place to be decided"].join(" · ")}
-                </Text>
-                <Text style={styles.draftTag}>{p.is_organizer ? "YOU'RE ORGANIZING" : "STILL BEING PLANNED"}</Text>
-              </View>
-              <ArrowRightIcon color={COLORS.faint} size={16} />
-            </Pressable>
-          ))}
-        </Section>
+      {show("drafts") && (
+        <View>
+          <SectionLabel>Drafts & pending</SectionLabel>
+          <View style={s.list}>
+            {sections.drafts.map((p) => <Draft key={p.id} plan={p} onOpen={onOpenPlan} />)}
+          </View>
+        </View>
       )}
 
-      {declined.length > 0 && (
-        <Section label="YOU CAN'T MAKE IT">
-          {declined.map((p) => (
-            <Pressable key={p.id} onPress={() => onOpenPlan(p)} style={styles.declined}>
-              <Text style={[styles.meta, styles.flex]} numberOfLines={1}>{titleOf(p)}{day(p) ? ` · ${day(p)}` : ""}</Text>
-              <Text style={styles.link}>Change</Text>
-            </Pressable>
-          ))}
-        </Section>
+      {show("declined") && (
+        <View>
+          <SectionLabel>You can't make it</SectionLabel>
+          <View style={s.list}>
+            {sections.declined.map((p) => (
+              <Card key={p.id} onPress={() => onOpenPlan(p)} style={s.declined}>
+                <Body muted numberOfLines={1} style={{ flex: 1, fontSize: 14 }}>{titleOf(p)}{day(p) ? ` · ${day(p)}` : ""}</Body>
+                <Text style={s.link}>Change</Text>
+              </Card>
+            ))}
+          </View>
+        </View>
       )}
     </ScrollView>
   );
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function Draft({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSummary) => void }) {
+  const s = useStyles();
+  const { colors } = useTheme();
   return (
-    <View style={styles.section}>
-      <Text style={styles.label}>{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Faces({ names, offset }: { names: string[]; offset: number }) {
-  const shown = names.slice(0, 3);
-  return (
-    <View style={styles.faces}>
-      {shown.map((n, i) => (
-        <Avatar key={`${n}-${i}`} name={n} size={26} ring tone={TONES[(i + offset) % TONES.length]}
-          style={i ? { marginLeft: -8 } : undefined} />
-      ))}
-      {names.length > 3 && <View style={styles.more}><Text style={styles.moreText}>+{names.length - 3}</Text></View>}
-    </View>
+    <Card onPress={() => onOpen(plan)} style={s.draft}>
+      <View style={s.draftIcon}><Feather name="edit-3" size={18} color={colors.brandPrimary} /></View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={s.draftTitle} numberOfLines={1}>{titleOf(plan)}</Text>
+        <Caption numberOfLines={1} style={{ fontStyle: "italic", fontSize: 13 }}>
+          {[plan.start_at ? `${day(plan)}, ${time(plan)}` : "Time not set", plan.venue_name ?? "Place to be decided"].join(" · ")}
+        </Caption>
+        <View style={{ marginTop: 4 }}>
+          <Badge label={plan.is_organizer ? "You're organizing" : "Still being planned"} tone={plan.is_organizer ? "peach" : "sand"} />
+        </View>
+      </View>
+      <Feather name="chevron-right" size={18} color={colors.faint} />
+    </Card>
   );
 }
 
@@ -164,11 +174,14 @@ function Faces({ names, offset }: { names: string[]; offset: number }) {
 function Invitation({ plan, userId, onOpen, onChanged }: {
   plan: PlanSummary; userId: string; onOpen: (p: PlanSummary) => void; onChanged: () => void;
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isNew = !!plan.created_at && Date.now() - new Date(plan.created_at).getTime() < DAY_MS;
   const host = plan.organizer_name ?? "The organizer";
+  const people = (plan.people_names ?? []).map((name) => ({ name, avatar_tone: toneFor(name) }));
 
   const answer = async (status: "accepted" | "declined") => {
     setBusy(true); setError(null);
@@ -184,95 +197,56 @@ function Invitation({ plan, userId, onOpen, onChanged }: {
   ].filter(Boolean).join(" ");
 
   return (
-    <View style={styles.invite}>
-      <Pressable onPress={() => onOpen(plan)} style={styles.inviteTop}>
-        <View>
-          <PhotoPlaceholder label="venue" tone="night" radius={12} style={styles.thumb} />
-          {isNew && <Text style={styles.newBadge}>NEW</Text>}
+    <Card style={{ gap: spacing.md }}>
+      <Pressable onPress={() => onOpen(plan)} style={{ gap: spacing.xs }}>
+        <View style={s.row}>
+          <Kicker style={{ color: colors.brandPrimary }}>{isNew ? "New invite" : "Invitation"}</Kicker>
+          {!!day(plan) && <Text style={s.date}>{day(plan)}</Text>}
         </View>
-        <View style={styles.flex}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.inviteTitle, styles.flex]} numberOfLines={1}>{titleOf(plan)}</Text>
-            {!!day(plan) && <Text style={styles.date}>{day(plan)}</Text>}
-          </View>
-          <View style={styles.line}>
-            <PinIcon color={COLORS.muted} size={12} />
-            <Text style={styles.meta} numberOfLines={1}> {placeAndTime(plan)}</Text>
-          </View>
-          <Text style={styles.meta}>Invited by <Text style={styles.strong}>{host}</Text></Text>
+        <Title style={s.inviteTitle} numberOfLines={2}>{titleOf(plan)}</Title>
+        <View style={s.line}>
+          <Feather name="map-pin" size={12} color={colors.muted} />
+          <Caption numberOfLines={1} style={{ fontSize: 13 }}>{placeAndTime(plan)}</Caption>
         </View>
+        <Caption style={{ fontSize: 13 }}>Invited by <Text style={s.strong}>{host}</Text></Caption>
       </Pressable>
       {asking ? (
-        <View style={styles.ask}>
-          <Text style={styles.body}>Can't make it? {leave}</Text>
-          <View style={styles.buttons}>
-            <Pressable disabled={busy} onPress={() => answer("declined")} style={styles.danger}><Text style={styles.onDark}>Confirm & opt out</Text></Pressable>
-            <Pressable onPress={() => setAsking(false)} style={styles.ghost}><Text style={styles.ghostText}>Keep my seat</Text></Pressable>
+        <View style={{ gap: spacing.sm }}>
+          <Body style={{ fontSize: 14, lineHeight: 20 }}>Can't make it? {leave}</Body>
+          <View style={s.buttons}>
+            <Button title="Confirm & opt out" small loading={busy} onPress={() => answer("declined")} />
+            <Button title="Keep my seat" small variant="outline" onPress={() => setAsking(false)} />
           </View>
         </View>
       ) : (
-        <View style={styles.buttons}>
-          <Pressable disabled={busy} onPress={() => answer("accepted")} style={styles.accept}><Text style={styles.onDark}>Accept</Text></Pressable>
-          <Pressable disabled={busy} onPress={() => setAsking(true)} style={styles.decline}><Text style={styles.declineText}>Decline</Text></Pressable>
+        <View style={[s.row, { flexWrap: "wrap" }]}>
+          {people.length ? <AvatarStack people={people} size={26} /> : <View />}
+          <View style={s.buttons}>
+            <Button title="Accept" small icon="check" loading={busy} onPress={() => answer("accepted")} />
+            <Button title="Decline" small variant="secondary" disabled={busy} onPress={() => setAsking(true)} />
+          </View>
         </View>
       )}
-      {!!error && <Text style={styles.err}>{error}</Text>}
-    </View>
+      {!!error && <Text style={s.err}>{error}</Text>}
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => ({
   screen: { flex: 1 },
-  content: { padding: 20, paddingBottom: 40 },
-  flex: { flex: 1 },
-  head: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  h1: { fontFamily: FONT.display, fontSize: 34, color: COLORS.text },
-  sub: { fontFamily: FONT.regular, fontSize: 13.5, color: COLORS.muted, marginTop: 2 },
-  start: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primary, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12 },
-  startText: { fontFamily: FONT.bold, fontSize: 14, color: "#fff" },
-  section: { marginTop: 26, gap: 12 },
-  label: { fontFamily: FONT.bold, fontSize: 12, letterSpacing: 1.4, color: COLORS.inkSoft },
-  empty: { marginTop: 30, gap: 4 },
-  emptyTitle: { fontFamily: FONT.display, fontSize: 22, color: COLORS.text },
-  err: { fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.primary, marginTop: 6 },
-  // invitations
-  invite: { backgroundColor: COLORS.card, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border, padding: 14, gap: 10 },
-  inviteTop: { flexDirection: "row", gap: 12 },
-  thumb: { width: 84, height: 84 },
-  newBadge: { position: "absolute", top: -6, right: -6, backgroundColor: COLORS.primary, color: "#fff", fontFamily: FONT.bold, fontSize: 10, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, overflow: "hidden" },
-  inviteTitle: { fontFamily: FONT.display, fontSize: 19, color: COLORS.text },
-  buttons: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  accept: { backgroundColor: COLORS.primary, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 8 },
-  decline: { backgroundColor: COLORS.sand, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 8 },
-  declineText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.inkSoft },
-  danger: { backgroundColor: COLORS.primary, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
-  ghost: { borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 16, paddingVertical: 8 },
-  ghostText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.muted },
-  onDark: { fontFamily: FONT.bold, fontSize: 13, color: "#fff" },
-  ask: { gap: 8 },
-  body: { fontFamily: FONT.regular, fontSize: 13.5, lineHeight: 19, color: COLORS.inkSoft },
-  strong: { fontFamily: FONT.semibold, color: COLORS.text },
-  // upcoming
-  card: { backgroundColor: COLORS.card, borderRadius: 24, borderWidth: 1, borderColor: COLORS.border, padding: 16, gap: 6 },
-  photo: { width: "100%", height: 170, marginBottom: 8 },
-  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  pill: { fontFamily: FONT.bold, fontSize: 10.5, letterSpacing: 1, color: COLORS.inkSoft, backgroundColor: COLORS.sand, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, overflow: "hidden" },
-  pillOn: { backgroundColor: COLORS.peach, color: COLORS.clayInk },
-  date: { fontFamily: FONT.display, fontSize: 18, color: COLORS.primary },
-  cardTitle: { fontFamily: FONT.display, fontSize: 26, color: COLORS.text },
-  line: { flexDirection: "row", alignItems: "center" },
-  meta: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border, paddingTop: 10, marginTop: 6 },
-  faces: { flexDirection: "row", alignItems: "center" },
-  more: { marginLeft: -8, width: 26, height: 26, borderRadius: 13, backgroundColor: COLORS.peach, alignItems: "center", justifyContent: "center" },
-  moreText: { fontFamily: FONT.bold, fontSize: 10, color: COLORS.clayInk },
-  // drafts
-  draft: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderStyle: "dashed", borderColor: COLORS.peachDeep, borderRadius: 18, padding: 14, backgroundColor: COLORS.paperDeep },
-  draftIcon: { width: 52, height: 52, borderRadius: 12, backgroundColor: COLORS.sand, alignItems: "center", justifyContent: "center" },
-  draftTitle: { fontFamily: FONT.semibold, fontSize: 16, color: COLORS.text },
-  draftMeta: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted, fontStyle: "italic", marginTop: 2 },
-  draftTag: { fontFamily: FONT.bold, fontSize: 10, letterSpacing: 1, color: COLORS.peachDeep, marginTop: 4 },
-  // declined
-  declined: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 14, backgroundColor: COLORS.paperDeep, borderWidth: 1, borderColor: COLORS.hairSoft, paddingHorizontal: 14, paddingVertical: 12 },
-  link: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.primary },
-});
+  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xl },
+  head: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md },
+  list: { gap: spacing.md },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
+  line: { flexDirection: "row", alignItems: "center", gap: 4 },
+  date: { fontFamily: fonts.display, fontSize: 18, color: colors.brandPrimary },
+  inviteTitle: { fontFamily: fonts.display, fontSize: 24, lineHeight: 28 },
+  strong: { fontFamily: fonts.semibold, color: colors.onSurface },
+  buttons: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+  err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  draft: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderStyle: "dashed", borderColor: colors.peachDeep, backgroundColor: colors.paperDeep },
+  draftIcon: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  draftTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.onSurface },
+  declined: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, backgroundColor: colors.paperDeep },
+  link: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brandPrimary },
+}));
