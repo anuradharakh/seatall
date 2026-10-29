@@ -1,0 +1,215 @@
+# UX refresh report: the prototype's look on our real app
+
+Written 2026-10-29. The analysis came first; the decisions in §0 were made by Beste the same day.
+
+What each name refers to:
+- **Ours** is `apps/mobile/`: Expo SDK 49, React 18.2, RN 0.72, react-native-web. Navigation is `useState` in `App.tsx`.
+- **The prototype** is a generated design build, kept outside git (it holds `.env` files and test logins). Paths below are relative to its folder. It has two parts:
+  - `frontend/`: Expo SDK 58, React 19.3, RN 0.88, Expo Router, react-query, Feather. It has 31 routes in `app/` and its shared code in `src/` (`theme.ts`, `components/{ui,cards,sheets,error-boundary}.tsx`, `api.ts`, `auth.tsx`, `plan.ts`, `images.ts`, `prefs.ts`).
+  - `backend/`: its own FastAPI + MongoDB backend, with JWT auth, mocked venues and booking, and its own Claude agent.
+- **The design comparison:** `docs/DESIGN_GAP_ANALYSIS.md` compares the Figma design with our app. The prototype is a build of that same design.
+
+## 0. Decisions (Beste, 2026-10-29)
+
+| # | Question | Decision |
+|---|---|---|
+| Q0 | Port the prototype's kit into SDK 49, or upgrade | **Upgrade** `apps/mobile` to SDK 58 / React 19 / RN 0.88 and Expo Router |
+| Q1 | Mood boards | **Build** (new backend: `moods` table + endpoints; finding places goes through our agent and Jev) |
+| Q2 | Preferences write endpoint for onboarding and Profile editing | **Build** (keeps tri-state and `field_meta.source`) |
+| Q3 | "Suggest a different place" | **Current voting options only** (today's API) |
+| Q4 | Venue photos | **Google Places photos**, billed to the existing GCP project key, through a server proxy with caching |
+| Q5 | "4/5 free" in the time picker | **Real counts**: a new `GET /api/plans/{id}/free-times` over our availability service |
+| Q6 | Unread counts | **Yes**, WhatsApp style (new per-member read marker) |
+| Q7 | App structure | Answered by Q0: Expo Router replaces the `App.tsx` navigation; design clutter git-ignored |
+| Q8 | Tab set | **The prototype's**: Home / Plans / Moods / Friends / Profile. Messages becomes a header icon with an unread badge; our bell stays |
+| Q9 | Preferences | **Our model stays** (tri-state, `declined_fields`, `field_meta`), shown as prototype-style tiles on Profile |
+
+Rules: backend logic, the agents, Jev, booking and the existing API contracts don't change. New endpoints are added only for Q1, Q2, Q4, Q5 and Q6. Our screen logic is moved, not rewritten. Wherever the prototype's logic looks better, it's raised for discussion (§6).
+
+## 1. Comparison
+
+### 1.1 Architecture
+
+| Topic | Ours | Prototype | Better |
+|---|---|---|---|
+| Navigation | `useState` flags in `App.tsx`; no URLs, no back stack, no deep links | Expo Router file routes, modals | Prototype |
+| Data fetching | Hand-rolled `fetch` (`src/services/chatApi.ts`), `useState` per screen | react-query (cache, invalidation, pull-to-refresh) | Prototype |
+| Live updates | SSE `/api/me/stream` + Postgres LISTEN/NOTIFY (`liveStream.ts`) | Polling: messages every 5 s, chat 6 s, plan 8 s | **Ours** |
+| Agent call | Async, the reply arrives over SSE; 1:1 `/chat/stream` shows a live trace | Synchronous `POST /chats/{id}/messages`, about 12 s | **Ours** |
+| Styling | `StyleSheet` + `COLORS`/`FONT`, few primitives, much inline styling | `makeStyles` + `useTheme` + spacing/radius tokens + a full UI kit | Prototype |
+| Colours / fonts | `constants/colors.ts`, Onest + Instrument Serif | **The same hex values** (including our `paperDeep`, `inkSoft`, avatar tones) under other names | Same |
+| Icons | ~16 hand-drawn SVGs (`Icons.tsx`) | Feather | Prototype |
+| Images | `PhotoPlaceholder` | `expo-image` + gradients; a stock Unsplash fallback for every venue | Prototype visually; real photos need Q4 |
+| Errors | Inline error text | App-level `ErrorBoundary` + toasts, but no error state on Home, Plans or Plan | Mixed |
+| Auth | User picker, `user_id` in the query (S12) | JWT in SecureStore against its own backend | The prototype's screens only |
+
+### 1.2 Screen by screen
+
+| Prototype | Ours | Prototype better | Ours better |
+|---|---|---|---|
+| `app/index`, `login`, `register` | `UserSelectScreen` | Hero, sign-in | Works with no auth |
+| `app/onboarding` + `src/prefs.ts` | none | Whole flow | Our preference model is richer (tri-state) |
+| `(tabs)/index` Home | `HomeScreen` | CTA card, curated hero, activity, skeletons | "Your answer needed", booked code, error state |
+| `(tabs)/plans` + `PlanCard` | `MyPlansScreen` | Photo cards, avatar stack | NEW badge, decline confirmation, "can't make it", errors |
+| `messages` | `MessagesScreen` | Concierge row, unread badges | Kind chip |
+| `chat/[id]` + `OptionCard` | `GroupChatScreen`, `ChatScreen` | Bubbles, plan banner, photo option cards | SSE, thinking trace, failed-send restore, pinned RSVP, vote card, organizer-only Book, Remind to vote, why/cheaper/closer chips |
+| `plan/[id]` | `PlanDetailScreen` + `RsvpPanel` / `VotePanel` / `BookPanel` | Invite vs detail views, suggestion cards, sheets | Every status, venue-cancelled booking, `expected_version`, read-only past plans |
+| `plan/change`, `time`, `place` | none (API exists) | The missing screens | Its `slotFree` availability is fake |
+| `plan/ready` | Book on the card | Confirmed / pending lists | — |
+| `plan/hold` | `BookPanel` | Policy timeline, agree tick | Preview → confirm, missing fields, other times. Its timer and card are fake |
+| `plan/slot`, `plan/callin` | Venue-cancel replan, walk-in label | Layout | Ours is real; its "held", phone number and queue are fake |
+| `venue/[id]` | none | Layout | Its "harmony" would name one person's diet (privacy rule) |
+| `event/*` | none | — | Events are show-and-link; it books a hardcoded `nextSaturday()` |
+| `(tabs)/moods`, `mood/*` | none | Layout | Its "generate" is a keyword search → rebuild on our agent (Q1) |
+| `(tabs)/friends`, `friends/add`, `group/new` | `FriendsScreen` | Promo cards, 3-step group creation | Add by handle or email; its contacts sync is fake |
+| `(tabs)/profile` + `sheets.tsx` | `ProfileScreen` | Preference tiles, editing sheets | Suggestions, the four calendar states. Its logout loops |
+
+### 1.3 Prototype calls vs our endpoints
+
+| Prototype | Ours | Note |
+|---|---|---|
+| `GET /home` | `GET /api/me/plans` | Activity feed: none yet |
+| `GET /plans` (grouped) | `GET /api/me/plans?all=true` (flat) | Group on the client |
+| `GET /plans/{id}` | `GET /api/plans/{id}` | Different shapes (statuses, RSVP values, votes) |
+| `POST /plans/{id}/vote` | `POST /api/plans/{id}/votes` | |
+| `/rsvp {yes\|no\|maybe}` | `/rsvp {accepted\|declined\|pending}` | Map the values |
+| `/suggest {type, value}` | `/suggestions {kind, proposed_start_at, proposed_option_id, note}` | Place = an existing option (Q3) |
+| `/suggestions/{sid} {accept}` | `/suggestions/{sid}/accept\|dismiss` + `expected_version` | |
+| `/book {}` | `/book {option_id, confirm, …}` | Preview → confirm |
+| `/cancel` = cancel the **plan** | `/cancel` = cancel the **booking**; `/cancel-plan` = cancel the plan | ⚠ Same path, different meaning |
+| `/remind` | `/remind-votes` | Once an hour |
+| `/chats*` | `/api/me/conversations`, `/api/conversations/{id}/messages`, `/chat/stream` | Unread counts: Q6 |
+| `/friends`, `/groups`, `/users/search` | `/api/me/friends`, `/api/me/groups`, `/api/groups`, `/api/users/search` | |
+| `/calendar/*` | `/users/{id}/calendar/*`, `/calendar/google/connect`, `/api/me/calendars` | |
+| `PUT /me`, `/me/phone*`, `DELETE /me` | none | Q2; no phone verification, no account deletion |
+| `/venues/*`, `/moods`, `/mood/generate`, `/auth/*` | none | Q4, Q1, S12 |
+
+### 1.4 Dependencies
+- After the Q0 upgrade, the prototype's libraries can be used as they are: `@react-native-vector-icons/feather`, `expo-image`, `expo-linear-gradient`, react-query.
+- Keep our `@expo-google-fonts/*` and map the prototype's `fonts.*` names onto ours.
+- No Tailwind or CSS conflict.
+
+## 2. Missing scenarios in the prototype
+
+**Broken or unfinished:**
+- Logout and delete loop forever (`(tabs)/_layout.tsx`, `(tabs)/profile.tsx`).
+- `plan/callin` is a dead end.
+- Save-for-later and the bookmark are toasts only; "Change card" says payments come later.
+- The mood is dropped when you go on to plan a gathering.
+- Step counters disagree between screens.
+- `event/review` creates duplicate chats.
+- There is no auth gate on deep links.
+- Notification toggles are saved but never used.
+
+**Missing states:**
+- No error state on Home, Plans or Plan.
+- A failed send shows only a toast.
+- No "thinking" indicator during the 12 s synchronous call.
+- No calendar reconnect banner.
+- No notifications bell at all.
+
+**Cases we handle that the prototype drops** (all must survive the redesign):
+- Booking:
+  - Preview → confirm before anything is booked.
+  - Inputs for a missing phone, party size, date or time.
+  - Alternative-time chips.
+  - The vote rule (at least one vote, top choice).
+- Plan states:
+  - The `ready_to_book` and `done` statuses.
+  - Read-only past plans.
+  - A restaurant-side cancellation sends the plan back to planning.
+  - A cancelled plan shows who cancelled it and when.
+  - A time move asks everyone again.
+  - On a booked plan, the table size no longer matching who can come.
+- Actions and permissions:
+  - `expected_version` / 409 on plan actions.
+  - Organizer hand-off through @SeatAll.
+  - Remind-to-vote rate limit.
+  - Declined people can't vote.
+- Chat:
+  - SSE replay and de-duplication.
+  - Resuming the 1:1 chat.
+  - "Continue in the shared chat".
+- Calendar: not configured / needs reconnect / choosing calendars.
+
+**Backend features no UI uses yet:**
+- Plan suggestions (the prototype has the UI).
+- Reschedule, hand-off, `PATCH` plan, manual availability, mark complete.
+- Memory notes and signals.
+- The "pricier" budget step.
+
+## 3. Integration plan
+
+**A. Safe to integrate (UI only):**
+- `src/theme.ts`, with the names aliased to our colours.
+- `src/components/ui.tsx`: Button, Card, Chip, Badge, Avatar(Stack), Header, SectionLabel, EmptyState, Skeleton, Sheet, Toast.
+- `error-boundary.tsx`, Feather icons.
+- Restyling Home, Plans, Messages, chat bubbles, Friends, Landing.
+
+**B. Needs an adapter (wired to our data):**
+- `PlanCard` on `PlanSummary`.
+- `OptionCard` on our plan view: real `match`, Book only on `book_option_ids`, no stock photo.
+- Plan invite and detail views wrapping our panels.
+- Ready to book and Review & book on `BookPanel`'s preview → confirm.
+- Suggest a change on `/suggestions`, with free times from Q5.
+- `CalendarSheet` on `calendarApi.ts`.
+- 3-step Create group and Add friend.
+- Profile tiles and onboarding (Q2).
+- Moods (Q1).
+- Unread badges (Q6).
+- Photos (Q4).
+- Login and register (S12).
+- "How you get in", from each outing's `how_to_book` in `app/registry/outings.yaml` (table / walk-in / ticket / time slot / at home). This makes the plan screens work for all 32 outing types, not only restaurants.
+
+**C. Don't integrate:**
+- The prototype's backend, `src/api.ts` and `src/auth.tsx` as written.
+- The fake helpers in `src/plan.ts`: `slotFree`, `PRICE_PP`, `nextSaturday`.
+- Polling.
+- Hold timers, card holds and pre-authorization.
+- The fake call-in screen.
+- The event booking flow.
+- Named diets in the group "harmony" breakdown.
+- The 123456 phone verification, fake contacts sync, notification toggles and delete account.
+
+## 4. Step order
+The plan is in `~/.claude/plans/…` and is mirrored here. Each step is one commit, approved first.
+
+| Step | Work |
+|---|---|
+| 0 | Close out My Plans, branch `feature/ux-refresh`, git-ignore clutter, this report |
+| 1 | SDK 58 upgrade, behaviour unchanged |
+| 2 | Theme + UI kit |
+| 3 | Expo Router shell with the new tabs, mounting our existing screens |
+| 4–9 | Restyle Home, Plans, Messages, Chat, Plan screen, Ready / Review & book |
+| B2 | Free times |
+| 10 | Suggest a change |
+| B1 | Unread counts, then the Messages badge |
+| B3 | Photos |
+| B4 | Preferences write, then onboarding + Profile |
+| 11 | Friends / group / Landing / Profile restyle |
+| B5 | Mood boards |
+
+S12 login stays its own step.
+
+## 5. Risks
+- **R1.** Restyling the big stateful screens (`ChatScreen` 698 lines, `GroupChatScreen` 386) can drop edge cases. Restyle around the logic, and run QA §5b every step.
+- **R2.** The two meanings of `/cancel` (§1.3).
+- **R3.** The prototype's copy promises things we don't do ("table held", "we'll text you", "reservation count updated"). All copy must be checked against real behaviour.
+- **R4.** Stock fallback photos look like real ones.
+- **R5.** The SDK 49 → 58 jump: libraries and React 19 types. Do it first, alone, with behaviour unchanged.
+- **R6.** Places photos are billed per request, so they must be cached.
+
+## 6. Where the prototype's logic is better (to discuss)
+1. Real sign-in and onboarding. Ours is S12, planned with cookie sessions rather than JWT.
+2. Editing preferences in the Profile → Q2.
+3. Per-chat unread tracking → Q6.
+4. Per-user notification settings. We have none.
+5. The organizer's accept / decline of suggestions. Check who may accept in `plan_suggestions.resolve` before step 10.
+
+Ours stays where it's better:
+- SSE instead of polling.
+- The async agent with a live trace.
+- Booking preview → confirm instead of a silent snap to the nearest seating.
+- A time move asks everyone again instead of silently releasing the booking.
+- The Jev speak gate.
+- Real availability.

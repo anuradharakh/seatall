@@ -96,3 +96,9 @@ htmlcov/
 .idea/
 # Scenario runner traces (make eval-scenarios): replies and tool results from test runs
 apps/api/evals/traces/
+
+# Design inputs kept local: Figma exports, Office lock files
+SeatAll UX Design/
+SeatAll UX Design.zip
+docs/~$*
+docs/*.xlsx
