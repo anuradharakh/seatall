@@ -7,5 +7,5 @@ export default function Messages() {
   const { user } = useSession();
   const nav = useNav();
   if (!user) return null;
-  return <MessagesScreen user={user} onOpen={nav.openFromHub} onNewChat={() => nav.goToPlan()} />;
+  return <MessagesScreen user={user} onOpen={nav.openFromHub} onNewChat={() => nav.goToPlan()} onBack={() => nav.back()} />;
 }
