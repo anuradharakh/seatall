@@ -169,9 +169,9 @@ flowchart LR
 | Embeddings | Vertex AI through the service account, no key |
 | Keys | `XAI_API_KEY`, `SEATGEEK_CLIENT_ID` and the database URLs in Secret Manager; `app/secrets.py` reads them (environment first) |
 
-**To do before deploying (code):** move the Muse tokens from `data/tokens.json` to Secret Manager or a table (Cloud Run's disk is wiped); keep the Luma sign-in tokens in Secret Manager with refresh; take a Postgres advisory lock around the compile (the webhook and the job both compile). **To settle:** Choose Chicago permission, SeatGeek storage terms.
+**Hardening (done in code 2026-10-29, nothing created in GCP yet):** only one compile runs at a time (a Postgres advisory lock; the webhook and the job both compile); Muse webhook tokens are SHA-256 hashes in `events.muse_tokens` (shown once when issued, survive restarts, rotate or revoke with `scripts.muse_show_urls`); the Luma sign-in can live in the Secret Manager secret `LUMA_OAUTH` (`LUMA_TOKEN_STORE=gcp`; renewed tokens are written back as new versions). **To settle:** Choose Chicago permission, SeatGeek storage terms.
 
-**Approvals needed (S3 / S11 / S13, none done):** Cloud SQL with pgvector, the job and the webhook service, Secret Manager entries, a service account and IAM bindings, the `events` migrations and the `events_reader` grant. Nothing is deployed or changed in GCP without explicit approval.
+**Approvals needed (S3 / S11 / S13, none done):** Cloud SQL with pgvector, the job and the webhook service, Secret Manager entries, a service account and IAM bindings, the `events` migrations and the `events_reader` grant, and the `LUMA_OAUTH` secret (create it, then Secret Accessor and Secret Version Adder for the job's service account). Nothing is deployed or changed in GCP without explicit approval.
 
 ## 11. How we know it works
 

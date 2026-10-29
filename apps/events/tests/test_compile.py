@@ -152,3 +152,22 @@ def test_an_event_compiled_alone_and_later_folded_into_a_series_leaves_no_stale_
     assert counts["orphans_removed"] == 1
     (event,) = q(db, "SELECT series_key FROM events.seatall_events")
     assert event["series_key"].startswith("cc-")
+
+
+def test_a_second_compile_waits_for_the_first_and_gives_up_after_the_wait(db):
+    import threading
+    from sqlalchemy.exc import OperationalError
+    sg = SeatGeekAdapter(client_id="x")
+    land(db, sg, [sg_event(1)])
+    done = []
+
+    with compile_events.compile_lock(db):                                           # a compile is running
+        with pytest.raises(OperationalError, match="lock timeout"):
+            with compile_events.compile_lock(db, wait_seconds=0.3):                 # another one gives up
+                pass
+        worker = threading.Thread(target=lambda: done.append(compile_events.compile_source(db, sg, today=TODAY)))
+        worker.start()
+        worker.join(timeout=0.5)
+        assert worker.is_alive() and not done                                       # still waiting, not racing
+    worker.join(timeout=10)
+    assert done and done[0]["inserted"] == 1                                        # ran once the first finished

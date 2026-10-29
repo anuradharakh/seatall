@@ -79,10 +79,9 @@ curl "https://<ngrok-domain>/v1/inbox/<token>/events"
 
 ## Data and secrets
 
-Tokens live in `apps/events/data/tokens.json` (gitignored, created on first run). Events land in
+Tokens live in `events.muse_tokens` as SHA-256 hashes: a URL is shown once, when `python -m scripts.muse_show_urls` issues it (`--rotate USER`, `--revoke USER`, `--status`; an old `data/tokens.json` is imported on the first run). Events land in
 `events.muse_events` and every delivery in `events.muse_deliveries` (raw body kept for accepted ones, never for rejected
-ones); each delivery is then compiled into `events.seatall_events` as `unconfirmed`. To revoke a URL, delete that user's entry from `tokens.json` and
-restart; a new token is generated.
+ones); each delivery is then compiled into `events.seatall_events` as `unconfirmed`. To revoke a URL use `--revoke`.
 
 ## Tests
 

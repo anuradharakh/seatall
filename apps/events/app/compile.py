@@ -6,6 +6,8 @@ rest into `seatall_events` (merging with what other sources said about the same 
 the event it became in `seatall_event_id`. Nothing is fetched, so it is free and can be re-run whenever a rule changes.
 """
 
+import os
+from contextlib import contextmanager
 from datetime import date, datetime
 
 from sqlalchemy import Engine, text
@@ -17,8 +19,32 @@ from app.scope import earliest_day, reason_to_drop, too_soon
 WIDE = Window(date(2000, 1, 1), date(2100, 1, 1))     # the fetch-time window already filtered the rows
 
 
+LOCK_KEY = 7_204_001            # arbitrary, but the same for every process: one compile at a time
+
+
+@contextmanager
+def compile_lock(engine: Engine, wait_seconds: float | None = None):
+    """Only one compile runs at a time, across processes (the Muse webhook and the ingest job both compile): a second one
+    waits for the first, and gives up with an error after COMPILE_LOCK_WAIT_SECONDS (default 120) rather than hang."""
+    wait = float(os.getenv("COMPILE_LOCK_WAIT_SECONDS", "120")) if wait_seconds is None else wait_seconds
+    with engine.connect() as conn:
+        conn.execute(text("SELECT set_config('lock_timeout', :ms, false)"), {"ms": f"{int(wait * 1000)}ms"})
+        conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": LOCK_KEY})
+        try:
+            yield
+        finally:
+            conn.rollback()
+            conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
+            conn.commit()
+
+
 def compile_source(engine: Engine, adapter, now: datetime | None = None, today: date | None = None) -> dict:
     """Rebuild this source's share of `seatall_events`. Returns the counts."""
+    with compile_lock(engine):
+        return _compile_source(engine, adapter, now, today)
+
+
+def _compile_source(engine: Engine, adapter, now: datetime | None, today: date | None) -> dict:
     earliest = earliest_day(now, today)
     table = store.SOURCE_TABLES[adapter.name]
     with engine.connect() as conn:

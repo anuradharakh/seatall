@@ -6,6 +6,7 @@ each keep their own row (the compile merges them into one seatall event). Reject
 
 import hashlib
 import json
+import secrets
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -80,3 +81,45 @@ def deliveries_for(engine: Engine, user_ref: str, limit: int = 20) -> list[dict]
             "SELECT delivery_id, received_at, user_ref, outcome, reason, format, content_type, raw_body, invalid_events, event_ids, duplicates "
             "FROM events.muse_deliveries WHERE user_ref = :u ORDER BY received_at DESC LIMIT :n"), {"u": user_ref, "n": limit}).mappings().all()
     return [dict(r) for r in reversed(rows)]
+
+
+# --- webhook tokens: shown once, kept as SHA-256 hashes -------------------------------------------------
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_token(engine: Engine, user_ref: str) -> str:
+    """A new token for the user, replacing any old one (the old URL stops working). Returns it: this is the only time it is visible."""
+    token = secrets.token_urlsafe(24)
+    save_token_hash(engine, user_ref, _hash(token))
+    return token
+
+
+def import_token(engine: Engine, user_ref: str, token: str) -> None:
+    """Keep a token that already exists elsewhere (the old local file) so URLs already pasted into Muse keep working."""
+    save_token_hash(engine, user_ref, _hash(token))
+
+
+def save_token_hash(engine: Engine, user_ref: str, token_hash: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO events.muse_tokens (user_ref, token_hash) VALUES (:u, :h) "
+            "ON CONFLICT (user_ref) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now()"), {"u": user_ref, "h": token_hash})
+
+
+def user_for_token(engine: Engine, token: str | None) -> str | None:
+    if not token:
+        return None
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT user_ref FROM events.muse_tokens WHERE token_hash = :h"), {"h": _hash(token)}).scalar_one_or_none()
+
+
+def revoke_token(engine: Engine, user_ref: str) -> bool:
+    with engine.begin() as conn:
+        return conn.execute(text("DELETE FROM events.muse_tokens WHERE user_ref = :u"), {"u": user_ref}).rowcount > 0
+
+
+def users_with_tokens(engine: Engine) -> set[str]:
+    with engine.connect() as conn:
+        return {r[0] for r in conn.execute(text("SELECT user_ref FROM events.muse_tokens"))}

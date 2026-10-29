@@ -147,3 +147,10 @@ public event data only.
 - **The token is not read-only.** `scope` is empty, so it can call every tool the account can
   (create_event, invite_guests, create_blast, …). The service calls only a fixed allowlist
   (`luma_client.ALLOWED_TOOLS`). Use a dedicated SeatAll Luma account, not a personal one.
+
+## Where the sign-in is saved
+
+Locally: files under `.luma_tokens` (git-ignored). On Cloud Run (no durable disk): `LUMA_TOKEN_STORE=gcp` keeps it in the
+Secret Manager secret `LUMA_OAUTH` (`token_store.py`); FastMCP renews the access token and each renewal is written back as a new
+version. Do the browser sign-in once on a laptop with `LUMA_TOKEN_STORE=gcp python -m scripts.luma_authorize`. Creating the secret
+and granting the job's service account Secret Accessor and Secret Version Adder is a GCP change that needs approval.

@@ -7,10 +7,9 @@
 
 Each delivery is logged in events.muse_deliveries, its events land in events.muse_events, and the muse source is compiled into
 events.seatall_events straight away. Run from apps/events:  uvicorn webhook.main:app --port 8097
-Print each user's webhook URL:  python -m scripts.muse_show_urls https://<your-ngrok-domain>
+Issue each user's webhook URL (shown once):  python -m scripts.muse_show_urls https://<your-ngrok-domain>
 """
 
-import hmac
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,7 +25,7 @@ from app import compile as compile_events
 from app.db import get_engine
 from app.sources.muse import MuseAdapter, store
 from app.sources.muse.payload import interpret
-from app.sources.muse.settings import INTERNAL_USERS, Settings, load_or_create_tokens, load_settings
+from app.sources.muse.settings import INTERNAL_USERS, Settings, load_settings
 
 log = logging.getLogger("muse_webhook")
 
@@ -34,20 +33,14 @@ log = logging.getLogger("muse_webhook")
 @dataclass
 class Runtime:
     settings: Settings
-    tokens: dict[str, str]
     engine: Engine
 
     def user_for(self, token: str | None) -> str | None:
-        if not token:
-            return None
-        for user_id, expected in self.tokens.items():
-            if hmac.compare_digest(token.encode(), expected.encode()):
-                return user_id
-        return None
+        return store.user_for_token(self.engine, token)           # tokens are kept as hashes in events.muse_tokens
 
 
 def build_runtime(settings: Settings, engine: Engine | None = None) -> Runtime:
-    return Runtime(settings, load_or_create_tokens(settings.tokens_path), engine or get_engine())
+    return Runtime(settings, engine or get_engine())
 
 
 @lru_cache

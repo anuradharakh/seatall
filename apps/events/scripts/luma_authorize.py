@@ -38,7 +38,7 @@ async def authorize(open_browser: bool) -> None:
     print(f"Signed in to Luma as: {name or '(name not available)'}")
     print("If that isn't the SeatAll account, run --sign-out and sign in again in a private window.")
     _print_status(await token_info())
-    print(f"Saved under {config.token_dir()}")
+    print("Saved to Secret Manager secret LUMA_OAUTH" if config.token_store_kind() == "gcp" else f"Saved under {config.token_dir()}")
 
 
 def main() -> None:
