@@ -42,3 +42,11 @@ def callback_port() -> int:
 def token_dir() -> Path:
     """Where the SeatAll Luma account's sign-in is saved. It can act as that account: keep it private."""
     return Path(os.getenv("LUMA_TOKEN_DIR") or DEFAULT_TOKEN_DIR)
+
+
+def token_store_kind() -> str:
+    """`file` (default: .luma_tokens on this machine) or `gcp` (Secret Manager secret LUMA_OAUTH, for Cloud Run)."""
+    kind = os.getenv("LUMA_TOKEN_STORE", "file").lower()
+    if kind not in ("file", "gcp"):
+        raise ValueError("LUMA_TOKEN_STORE must be 'file' or 'gcp'")
+    return kind

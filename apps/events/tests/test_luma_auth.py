@@ -154,3 +154,75 @@ def text_result(body) -> SimpleNamespace:
 ])
 def test_account_name_is_only_the_name(body, name):
     assert account_name(text_result(body)) == name
+
+
+# --- the sign-in in Secret Manager (Cloud Run has no durable disk) -------------------------------
+
+class FakeNotFound(Exception):
+    pass
+
+
+FakeNotFound.__name__ = "NotFound"
+
+
+class FakeSecretManager:
+    """Just enough of the Secret Manager client: one secret with versions, access latest, add a version."""
+    def __init__(self, exists=True):
+        self.versions, self.exists = [], exists
+
+    def access_secret_version(self, request):
+        if not self.exists or not self.versions:
+            raise FakeNotFound("no version")
+        return SimpleNamespace(payload=SimpleNamespace(data=self.versions[-1]))
+
+    def add_secret_version(self, request):
+        if not self.exists:
+            raise FakeNotFound("no secret")
+        self.versions.append(request["payload"]["data"])
+
+
+def gcp_store(fake):
+    from app.sources.luma.token_store import SecretManagerStore
+    return SecretManagerStore(client=fake, project="p")
+
+
+def test_the_sign_in_saved_in_secret_manager_is_read_back_by_a_new_store():
+    fake = FakeSecretManager()
+    token = OAuthToken(access_token="secret-access", token_type="Bearer", expires_in=86400, refresh_token="secret-refresh")
+    asyncio.run(TokenStorageAdapter(async_key_value=gcp_store(fake), server_url="https://mcp.luma.com").set_tokens(token))
+
+    again = TokenStorageAdapter(async_key_value=gcp_store(fake), server_url="https://mcp.luma.com")      # a new instance, as after a restart
+    saved = asyncio.run(again.get_tokens())
+    assert saved.access_token == "secret-access" and saved.refresh_token == "secret-refresh"
+    assert len(fake.versions) >= 1
+    asyncio.run(again.clear())                                                                          # sign out empties it
+    assert asyncio.run(TokenStorageAdapter(async_key_value=gcp_store(fake), server_url="https://mcp.luma.com").get_tokens()) is None
+
+
+def test_a_renewed_token_is_written_back_as_a_new_version():
+    fake = FakeSecretManager()
+    adapter = TokenStorageAdapter(async_key_value=gcp_store(fake), server_url="https://mcp.luma.com")
+    asyncio.run(adapter.set_tokens(OAuthToken(access_token="old", token_type="Bearer", expires_in=3600, refresh_token="r")))
+    before = len(fake.versions)
+    asyncio.run(adapter.set_tokens(OAuthToken(access_token="new", token_type="Bearer", expires_in=3600, refresh_token="r")))
+    assert len(fake.versions) > before and asyncio.run(adapter.get_tokens()).access_token == "new"
+
+
+def test_a_missing_secret_means_not_signed_in_on_read_and_a_clear_error_on_write():
+    from app.sources.luma.token_store import LumaTokenStoreError
+    fake = FakeSecretManager(exists=False)
+    adapter = TokenStorageAdapter(async_key_value=gcp_store(fake), server_url="https://mcp.luma.com")
+    assert asyncio.run(adapter.get_tokens()) is None
+    with pytest.raises(LumaTokenStoreError, match="must exist") as err:
+        asyncio.run(adapter.set_tokens(OAuthToken(access_token="secret-access", token_type="Bearer", expires_in=1)))
+    assert "secret-access" not in str(err.value)
+
+
+def test_the_store_kind_comes_from_the_environment(monkeypatch):
+    from app.sources.luma import settings
+    assert settings.token_store_kind() == "file"
+    monkeypatch.setenv("LUMA_TOKEN_STORE", "gcp")
+    assert settings.token_store_kind() == "gcp"
+    monkeypatch.setenv("LUMA_TOKEN_STORE", "dropbox")
+    with pytest.raises(ValueError):
+        settings.token_store_kind()

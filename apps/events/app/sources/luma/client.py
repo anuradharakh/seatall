@@ -112,7 +112,16 @@ def search_args(query: str, city: str, after: date, before: date) -> dict[str, s
 
 # --- the saved sign-in ------------------------------------------------------
 
-def token_store() -> FileTreeStore:
+def token_store():
+    """Where the saved sign-in lives: files under config.token_dir() locally (the default), or the Secret Manager secret
+    LUMA_OAUTH when LUMA_TOKEN_STORE=gcp (Cloud Run has no durable disk)."""
+    if config.token_store_kind() == "gcp":
+        from app.sources.luma.token_store import SecretManagerStore
+        return SecretManagerStore()
+    return _file_token_store()
+
+
+def _file_token_store() -> FileTreeStore:
     """Files under config.token_dir(); keys are sanitized (they contain URLs, invalid on Windows)."""
     directory = config.token_dir()
     directory.mkdir(parents=True, exist_ok=True)

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests.conftest import alembic_config
 
-TABLES = ["seatall_events", "ingest_runs", "luma_events", "seatgeek_events", "chicago_events", "grok_events", "muse_events", "muse_deliveries"]
+TABLES = ["seatall_events", "ingest_runs", "luma_events", "seatgeek_events", "chicago_events", "grok_events", "muse_events", "muse_deliveries", "muse_tokens"]
 GOOD = dict(key="k1", title="Jazz night", category="music", start="2026-11-07 19:00-06", url="https://venue.example/jazz")
 
 

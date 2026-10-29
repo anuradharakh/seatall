@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.sources.muse.settings import Settings
+from app.sources.muse.settings import INTERNAL_USERS, Settings
 from app.sources.muse import store
 from webhook.main import app, build_runtime, get_runtime
 
@@ -13,14 +13,16 @@ FAR = {"title": "DJ set", "category": "music", "starts_at": "2035-10-17T23:00:00
 
 
 @pytest.fixture
-def runtime(tmp_path, events_db):
+def runtime(events_db):
     with events_db.begin() as c:
         c.execute(text("TRUNCATE events.seatall_events, events.muse_deliveries, events.ingest_runs CASCADE"))
-        c.execute(text("TRUNCATE events.muse_events"))
-    yield build_runtime(Settings(data_dir=tmp_path), events_db)
+        c.execute(text("TRUNCATE events.muse_events, events.muse_tokens"))
+    rt = build_runtime(Settings(), events_db)
+    rt.tokens = {user: store.issue_token(events_db, user) for user in INTERNAL_USERS}          # what a person would be handed once
+    yield rt
     with events_db.begin() as c:
         c.execute(text("TRUNCATE events.seatall_events, events.muse_deliveries, events.ingest_runs CASCADE"))
-        c.execute(text("TRUNCATE events.muse_events"))
+        c.execute(text("TRUNCATE events.muse_events, events.muse_tokens"))
 
 
 @pytest.fixture
@@ -136,3 +138,38 @@ def test_event_without_a_link_is_landed_but_not_compiled(client, runtime, token)
     with runtime.engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM events.muse_events")).scalar_one() == 1
         assert c.execute(text("SELECT count(*) FROM events.seatall_events")).scalar_one() == 0
+
+
+def test_tokens_are_kept_as_hashes_and_the_plain_token_is_not_in_the_database(runtime):
+    token = runtime.tokens["user_001"]
+    with runtime.engine.connect() as c:
+        hashes = [r[0] for r in c.execute(text("SELECT token_hash FROM events.muse_tokens"))]
+        everything = str(c.execute(text("SELECT * FROM events.muse_tokens")).all())
+    assert len(hashes) == 4 and token not in everything and all(len(h) == 64 for h in hashes)
+
+
+def test_rotating_a_token_switches_the_old_url_off_and_revoking_switches_a_user_off(client, runtime):
+    old = runtime.tokens["user_001"]
+    new = store.issue_token(runtime.engine, "user_001")
+    assert client.post(f"/v1/inbox/{old}", content=TIDY).status_code == 401
+    assert client.post(f"/v1/inbox/{new}", content=TIDY).status_code == 200
+    assert store.revoke_token(runtime.engine, "user_001") is True
+    assert client.post(f"/v1/inbox/{new}", content=TIDY).status_code == 401
+
+
+def test_the_url_script_issues_once_imports_the_old_file_and_never_reprints(runtime, tmp_path, monkeypatch, capsys):
+    from scripts import muse_show_urls
+    with runtime.engine.begin() as c:
+        c.execute(text("TRUNCATE events.muse_tokens"))
+    old_file = tmp_path / "tokens.json"
+    old_file.write_text('{"user_002": "old-token-for-beste"}')
+    monkeypatch.setattr(muse_show_urls, "OLD_FILE", old_file)
+    monkeypatch.setattr(muse_show_urls, "get_engine", lambda: runtime.engine)
+
+    muse_show_urls.main(["https://hook.example"])
+    out = capsys.readouterr().out
+    assert "Imported" in out and "user_002" in out and "old-token-for-beste" not in out          # imported, not shown
+    assert out.count("https://hook.example/v1/inbox/") == 3                                         # the other three were issued
+    assert store.user_for_token(runtime.engine, "old-token-for-beste") == "user_002"                # the old URL still works
+    muse_show_urls.main(["https://hook.example"])
+    assert "https://hook.example/v1/inbox/" not in capsys.readouterr().out                           # a second run prints nothing new
