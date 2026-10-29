@@ -1,0 +1,74 @@
+// Every jump between screens, in one place (these used to be state flips in App.tsx).
+
+import { useRouter } from "expo-router";
+import { useCallback, useMemo } from "react";
+
+import { getGroups, getMyPlans, getPrivateChat, markNotificationsRead } from "./services/chatApi";
+import { useSession } from "./session";
+import { AppNotification, ConversationItem, MyGroup, PlanSummary } from "./types";
+
+export function useNav() {
+  const router = useRouter();
+  const { user, setStarterText, setResume, rememberPlan } = useSession();
+  const uid = user?.user_id ?? "";
+
+  // Back, or to a safe place when the screen was opened by URL.
+  const back = useCallback((fallback: "/home" | "/plans" = "/home") => {
+    if (router.canGoBack()) router.back(); else router.replace(fallback);
+  }, [router]);
+
+  // The private SeatAll chat, optionally with text ready to send.
+  const goToPlan = useCallback((text?: string) => {
+    setStarterText(text || "");
+    router.push("/concierge");
+  }, [router, setStarterText]);
+
+  const openMessages = useCallback(() => router.push("/messages"), [router]);
+
+  const openPlan = useCallback((plan: PlanSummary) => {
+    rememberPlan(plan);
+    router.push({ pathname: "/plan/[id]", params: { id: plan.id } });
+  }, [router, rememberPlan]);
+
+  const openChat = useCallback((conversationId: string, title: string, groupId?: string) => {
+    router.push({ pathname: "/chat/[id]", params: { id: conversationId, title, ...(groupId ? { groupId } : {}) } });
+  }, [router]);
+
+  const openGroup = useCallback((g: MyGroup) => {
+    if (g.conversation_id) openChat(g.conversation_id, g.name, g.id);
+  }, [openChat]);
+
+  const findGroup = useCallback(async (groupId?: string | null) =>
+    groupId ? (await getGroups(uid).catch(() => [] as MyGroup[])).find((g) => g.id === groupId) : undefined, [uid]);
+
+  // A plan lives in a group chat, in its own shared plan chat, or in the person's own SeatAll chat.
+  const openPlanConversation = useCallback(async (plan: PlanSummary) => {
+    const group = await findGroup(plan.group_id);
+    if (group?.conversation_id) openGroup(group);
+    else if (plan.plan_chat_id) openChat(plan.plan_chat_id, plan.title || plan.venue_name || "Plan chat");
+    else goToPlan();
+  }, [findGroup, openGroup, openChat, goToPlan]);
+
+  // The Messages hub: a past 1:1 chat reopens the private chat; anything else opens its conversation.
+  const openFromHub = useCallback(async (c: ConversationItem) => {
+    if (c.kind === "private" && c.plan_id) {
+      const chat = await getPrivateChat(uid, c.plan_id).catch(() => null);
+      if (chat) { setResume(chat); router.push("/concierge"); }
+      return;
+    }
+    if (c.conversation_id) openChat(c.conversation_id, c.title);
+  }, [uid, setResume, router, openChat]);
+
+  const openNotification = useCallback(async (n: AppNotification, onRead: () => void) => {
+    if (!n.read_at) markNotificationsRead(uid, [n.id]).then(onRead).catch(() => {});
+    const group = await findGroup(n.group_id);
+    if (group?.conversation_id) { openGroup(group); return; }
+    if (n.plan_id) {      // e.g. "Sam invited you to ...": open that plan's shared chat
+      const plan = (await getMyPlans(uid).catch(() => [] as PlanSummary[])).find((p) => p.id === n.plan_id);
+      if (plan?.plan_chat_id) openChat(plan.plan_chat_id, plan.title || plan.venue_name || "Plan chat");
+    }
+  }, [uid, findGroup, openGroup, openChat]);
+
+  return useMemo(() => ({ back, goToPlan, openMessages, openPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+}
