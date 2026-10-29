@@ -24,6 +24,8 @@ def _content_lines(text: str) -> Counter:
 # Lines changed ON PURPOSE since the split, each with its step. Anything else that differs from the old prompt fails.
 INTENDED = {
     "added": [
+        # The events tool (the `events` branch: events come from the stored list, read-only; Anu asked for it, tools.md owner to confirm)
+        '- search_events: what\'s on in Chicago (concerts, comedy, festivals, free events, get-togethers, food events) from the stored events list: by dates, `free_only`, category, keywords, area, or a `mood` ("cozy date night"). Up to 6 events, each with when, venue, price, a link and who listed it; `confirmed: false` ones come from a single post. They are suggestions with a link: not saved on the plan, not votable yet, not bookable. Never state an event, date or price that this did not return.',
         # The chat's vote reminder (Beste approved the tools.md line, 2026-10-26)
         '- remind_to_vote: send the "Remind to vote" alert (organizer only, only when they ask for it): everyone in the plan who hasn\'t voted gets a bell alert, the chat gets one line with counts only, at most once an hour.',
         '- The organizer asking to remind people to vote ("remind everyone to vote", "nudge the others") -> remind_to_vote; never send one unasked.',

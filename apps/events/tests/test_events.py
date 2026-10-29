@@ -63,3 +63,7 @@ def test_event_repairs_inconsistent_extras_instead_of_failing():
     assert make(lat=95, lng=-87.6).lat is None
     assert make(end_at=START - timedelta(hours=1)).end_at is None
     assert make(price_min_cents=-5).price_min_cents is None
+
+
+def test_a_link_with_html_entities_is_unescaped():
+    assert https_url("https://www.lpzoo.org/event/fall-fest/?utm_source=a&amp;utm_medium=b") == "https://www.lpzoo.org/event/fall-fest/?utm_source=a&utm_medium=b"
