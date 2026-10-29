@@ -76,7 +76,8 @@ def test_ingest_run_rules(conn):
 
 def test_embedding_takes_768_dimensions_only(conn):
     add_event(conn)
-    conn.execute(text("UPDATE events.seatall_events SET embedding = (SELECT array_agg(0.5)::real[] FROM generate_series(1,768))::vector"))
+    conn.execute(text("UPDATE events.seatall_events SET embedding = (SELECT array_agg(0.5)::real[] FROM generate_series(1,768))::vector, "
+                      "embedding_model = 'm', embedding_hash = 'h', embedded_at = now()"))
     with pytest.raises(Exception):
         conn.execute(text("UPDATE events.seatall_events SET embedding = '[1,2,3]'::vector"))
     conn.rollback()

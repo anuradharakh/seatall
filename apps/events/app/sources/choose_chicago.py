@@ -127,6 +127,7 @@ class ChooseChicagoAdapter:
             return Event(
                 title=title, category=_category(slugs, title), start_at=start, end_at=end, all_day=all_day, timezone=str(tz),
                 venue_name=venue_name or None, address=address,
+                summary=item.get("excerpt") or item.get("description") or None,         # their own words about it (HTML is stripped, 280 chars kept)
                 price_text=cost or None, price_min_cents=int(min(prices) * 100) if prices else None, is_free=is_free,
                 url=https_url(item.get("website")) or listing or "", image_url=(item.get("image") or {}).get("url") if isinstance(item.get("image"), dict) else None,
                 confidence="official", source="choose_chicago", source_id=hashlib.sha1((listing or str(item.get("id"))).encode()).hexdigest()[:16],
