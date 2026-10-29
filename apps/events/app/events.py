@@ -47,7 +47,7 @@ def clean_text(value, limit: int) -> str | None:
 
 def https_url(value) -> str | None:
     """The URL if it is a plain https link, else None (http, javascript:, data: and the like are dropped)."""
-    text = (str(value).strip() if value else "")
+    text = html.unescape(str(value).strip()) if value else ""          # feeds send "&amp;" inside links
     return text if text.lower().startswith("https://") and " " not in text and len(text) <= 2000 else None
 
 

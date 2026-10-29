@@ -117,9 +117,9 @@ Decided 2026-10-19: **no A2A events agent.** The first plan had the events servi
 - **No live calls:** a search reads only the events table. If nothing matches, the tool says so and the agent suggests widening the date or area; it never calls a provider.
 - **No LLM on the table path:** the lookup is deterministic and cheap; Grok is used only at ingest.
 
-## 8. Inside SeatAll (the next branch)
+## 8. Inside SeatAll (text version built on branch `events`; cards and voting next)
 
-- **Tool:** `search_events` in `app/agents/tools.py`, querying `events.seatall_events` with the `events_reader` connection (`EVENTS_READER_DATABASE_URL`). If the connection fails the tool says unavailable and the agent carries on with restaurants.
+- **Tool (built):** `search_events` in `app/agents/tools.py` over `app/services/events_search.py`, querying `events.seatall_events` with the `events_reader` connection (`EVENTS_READER_DATABASE_URL`). If the connection fails the tool says unavailable and the agent carries on with restaurants.
 - **Mood:** the user's mood text (or mood-board vector from the moonshot) is embedded with the same model and passed as `mood_vector`. The same vector can rank restaurants, since text and images share one space.
 - **Routing (prompt rules):** restaurant questions → `search_restaurants`; "things to do" → `search_events`; both → events first, then restaurants near the event.
 - **Options:** events become plan options so people can vote (`plan_options.source` allows `events`); snapshot `{kind: "event", start_at, venue, url, price_text, sources}`. `booking_flow` refuses to book an event.

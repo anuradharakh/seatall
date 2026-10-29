@@ -131,6 +131,7 @@ Decided with Anu: folder `apps/events`; one landing table per source plus the co
 | H1 | Hardening: compile advisory lock (`compile.compile_lock`, wait `COMPILE_LOCK_WAIT_SECONDS`, test with a held lock and a thread) | done |
 | H2 | Muse tokens: table `events.muse_tokens` (migration 0008) holding SHA-256 hashes, shown once at issue; `scripts.muse_show_urls` issues, `--rotate`, `--revoke`, `--status`, imports the old `data/tokens.json` once; the webhook checks the database | done |
 | H3 | Luma sign-in: `LUMA_TOKEN_STORE=gcp` keeps it in Secret Manager secret `LUMA_OAUTH` (`luma/token_store.py`, fake-client tests); local default stays files. **Creating the secret and IAM needs approval; not done** | done in code |
+| C1 | Chat: the `search_events` agent tool (text answer; same branch): `apps/api/app/services/events_search.py` reads `seatall_events` as `events_reader` (dates never before tomorrow, free, category, area, keywords, a mood by embedding; unconfirmed events shown with a caution; a run of days is one entry, at most 2 per venue), `tools.py`, a `tools.md` line and `things_to_do.md` updated, tests in `tests/db/test_events_search.py`. Events are links in the reply: not saved on the plan, no cards, no voting yet. Tried through the real agent on the dev data. Also: links with `&amp;` are unescaped | done |
 
 
 ### Result of the first full run through the new pipeline (2026-10-27)

@@ -1697,11 +1697,54 @@ def cancel_booking(config: RunnableConfig = None) -> dict:
     return booking_flow.cancel_booking(plan_id, user_id, True)
 
 
+@tool
+def search_events(
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    free_only: bool = False,
+    category: Optional[list] = None,
+    keywords: Optional[str] = None,
+    area: Optional[str] = None,
+    mood: Optional[str] = None,
+    config: RunnableConfig = None,
+) -> dict:
+    """What's on in Chicago: concerts, comedy, festivals, free events, get-togethers, food events and more, read from the
+    stored events list (nothing is booked or checked live). Returns up to 6 events, each with when, venue, price, a link and
+    who listed it.
+
+    `date_from` / `date_to` are ISO dates (YYYY-MM-DD) worked out from what the person said ("this Saturday",
+    "next weekend"); leave both out for the next two weeks. Nothing before tomorrow is offered. `free_only=True` for
+    "free" ones; `category` is a list of music, comedy_theatre, food_drink, festival_celebration, arts_culture, sports,
+    social (get-togethers: trivia, meetups, run clubs); `keywords` for names and subjects ("jazz", "pizza");
+    `area` for a neighborhood or venue ("Wicker Park"). `mood` is how the person wants it to feel ("cozy date night",
+    "high-energy with friends", "something chill"): use it whenever they describe a feel instead of a kind of event.
+
+    Events marked `confirmed: false` come from a single post: tell the person it is unconfirmed and to check the link.
+    Events are suggestions with a link: they are not saved on the plan, cannot be voted on yet, and cannot be booked here.
+    """
+    from datetime import date
+    from app.services import events_search
+    try:
+        first = date.fromisoformat(date_from) if date_from else None
+        last = date.fromisoformat(date_to) if date_to else None
+    except ValueError:
+        return {"status": "bad_dates", "count": 0, "events": [], "message": "Dates must be YYYY-MM-DD."}
+    try:
+        found = events_search.search(start=first, end=last, free_only=bool(free_only), categories=list(category or []),
+                                     keywords=keywords or "", area=area or "", mood=mood or "")
+    except events_search.EventsUnavailable as exc:
+        return {"status": "events_unavailable", "count": 0, "events": [], "message": f"{exc} No events were made up."}
+    if not found["events"]:
+        return {"status": "no_events", **found, "message": "Nothing matched. Suggest widening the dates or dropping a filter."}
+    return {"status": "ok", **found}
+
+
 ALL_TOOLS = [
     resolve_participants,
     check_availability,
     offer_availability,
     search_places,
+    search_events,
     rank_venues,
     scout_venues,
     check_weather,
