@@ -7,7 +7,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { Platform } from "react-native";
 
 import { API_BASE_URL } from "./constants/api";
-import { getMyPlans } from "./services/chatApi";
+import { getMyPlans, getPlan } from "./services/chatApi";
 import { PlanSummary, PrivateChat, User } from "./types";
 
 const KEY = "seatall.user_id";
@@ -75,7 +75,19 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       getMyPlans(user.user_id, false, true).catch(() => [] as PlanSummary[]),
       getMyPlans(user.user_id, true).catch(() => [] as PlanSummary[]),
     ]);
-    return [...current, ...past].find((p) => p.id === id) ?? null;
+    const listed = [...current, ...past].find((p) => p.id === id);
+    if (listed) return listed;
+    // not in either list (a cancelled plan, say): the plan itself, if this person is in it
+    const view = await getPlan(user.user_id, id).catch(() => null);
+    if (!view) return null;
+    const people = view.participants ?? [];
+    return {
+      id: view.id, title: view.title ?? null, status: view.status, venue_name: null,
+      booked: view.status === "booked", confirmation_number: null, start_at: view.start_at ?? null,
+      timezone: view.timezone ?? "America/Chicago", accepted: people.filter((p) => p.response_status === "accepted").length,
+      people: people.length, my_rsvp: view.my_rsvp ?? null, group_id: view.group_id ?? null, group_name: null,
+      plan_chat_id: null, is_past: view.is_past,
+    } as PlanSummary;
   }, [plans, user]);
 
   const value = useMemo<Session>(() => ({

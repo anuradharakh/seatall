@@ -114,6 +114,8 @@ export type Suggestion = { id: string; field: string; value: string; quote: stri
 
 export type PlanView = {
   id: string;
+  title?: string | null;
+  group_id?: string | null;
   status: string;
   is_past?: boolean;
   organizer_id: string;
