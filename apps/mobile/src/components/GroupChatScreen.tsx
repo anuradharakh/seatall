@@ -22,6 +22,7 @@ type Props = {
   group?: MyGroup;
   onBack: () => void;
   onOpenPlan?: (planId: string) => void;
+  initialText?: string;            // filled into the box, never sent by itself (a new group's "plan your first gathering")
 };
 
 // Ideas to start from; tapping one only fills the box (nothing is sent until you press send).
@@ -32,11 +33,11 @@ const QUICK = [
   "@SeatAll who hasn't voted yet?",
 ];
 
-export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan }: Props) {
+export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [messages, setMessages] = useState<ConvMessage[]>([]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [error, setError] = useState<string | null>(null);
   const [waitingForAgent, setWaitingForAgent] = useState(false);
   const [hasMore, setHasMore] = useState(false);

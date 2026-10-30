@@ -13,7 +13,7 @@ export function useNav() {
   const uid = user?.user_id ?? "";
 
   // Back, or to a safe place when the screen was opened by URL.
-  const back = useCallback((fallback: "/home" | "/plans" = "/home") => {
+  const back = useCallback((fallback: "/home" | "/plans" | "/friends" = "/home") => {
     if (router.canGoBack()) router.back(); else router.replace(fallback);
   }, [router]);
 
@@ -48,6 +48,14 @@ export function useNav() {
 
   const openChat = useCallback((conversationId: string, title: string, groupId?: string) => {
     router.push({ pathname: "/chat/[id]", params: { id: conversationId, title, ...(groupId ? { groupId } : {}) } });
+  }, [router]);
+
+  // Friends: find someone by @handle or email, or make a group (UX refresh step 11).
+  const openAddFriend = useCallback(() => router.push("/friends/add"), [router]);
+  const openNewGroup = useCallback(() => router.push("/group/new"), [router]);
+  // A group just made: its chat replaces the Create group screen, optionally with text ready to send.
+  const openNewGroupChat = useCallback((g: MyGroup, prefill?: string) => {
+    if (g.conversation_id) router.replace({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, ...(prefill ? { prefill } : {}) } });
   }, [router]);
 
   const openGroup = useCallback((g: MyGroup) => {
@@ -85,6 +93,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openOnboarding, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openOnboarding, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
 }
