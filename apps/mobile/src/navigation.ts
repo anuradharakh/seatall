@@ -13,7 +13,7 @@ export function useNav() {
   const uid = user?.user_id ?? "";
 
   // Back, or to a safe place when the screen was opened by URL.
-  const back = useCallback((fallback: "/home" | "/plans" | "/friends" = "/home") => {
+  const back = useCallback((fallback: "/home" | "/plans" | "/friends" | "/moods" = "/home") => {
     if (router.canGoBack()) router.back(); else router.replace(fallback);
   }, [router]);
 
@@ -25,6 +25,13 @@ export function useNav() {
 
   const openMessages = useCallback(() => router.push("/messages"), [router]);
   const openOnboarding = useCallback(() => router.push("/onboarding"), [router]);
+  // Mood boards (B5): a new one, one to look at (new: its pictures and words; saved: its id), and back to the tab.
+  const openMoodCreate = useCallback(() => router.push("/mood/create"), [router]);
+  const openMood = useCallback((m: { id?: string; pictures?: string[]; context?: string }, replace = false) => {
+    const params = m.id ? { id: m.id } : { pictures: (m.pictures ?? []).join(","), context: m.context ?? "" };
+    (replace ? router.replace : router.push)({ pathname: "/mood/result", params });
+  }, [router]);
+  const toMoods = useCallback(() => router.dismissTo("/moods"), [router]);     // back to the tab, not a second copy
 
   const openPlan = useCallback((plan: PlanSummary) => {
     rememberPlan(plan);
@@ -93,6 +100,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openOnboarding, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
 }

@@ -518,6 +518,24 @@ members (decided 2026-10-29).
 
 ## 2.6 Learning — long-term memory tables we own
 
+### `moods` (migration `0009`, UX refresh B5)
+
+A saved mood board: inspiration pictures someone picked, their vibes and a few words of context. Private to its
+owner (`GET/POST/DELETE /api/me/moods`, `app/memory/moods.py`; someone else's is "not found"). It never searches by
+itself: the web turns it into a request typed into the person's private SeatAll chat, which they send.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `user_id` | uuid | Yes | | FK → `users` (cascade) | The owner |
+| `title` | text | Yes | | 1–60 chars | |
+| `pictures` | text[] | Yes | | 1–12 items | Keys of the app's built-in pictures (`apps/mobile/assets/moods`), not URLs |
+| `vibes` | text[] | Yes | `'{}'` | ≤ 5 | Our vibe words (lower case), the Profile's vocabulary |
+| `context` | text | No | | ≤ 200 chars | |
+| `created_at` | timestamptz | Yes | `now()` | | Index `(user_id, created_at)` |
+
+Up to 50 moods per person (checked in code).
+
 ### `user_signals` — recomputed nightly
 
 | Column | Type | Required | Default | Constraints | Description | v9 |

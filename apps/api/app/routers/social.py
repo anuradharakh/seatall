@@ -32,6 +32,13 @@ class PrefsChange(BaseModel):
     source: str = "profile"             # profile | onboarding
 
 
+class NewMood(BaseModel):
+    title: str
+    pictures: list[str]                 # keys of the app's built-in pictures
+    vibes: list[str] = []
+    context: str | None = None
+
+
 class NewGroup(BaseModel):
     name: str
     member_ids: list[str]
@@ -127,3 +134,31 @@ def put_my_preferences(body: PrefsChange, user_id: str):
         return profile_prefs.write(user_id, body.changes, body.declined, body.source)
     except profile_prefs.ProfileError as exc:
         raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+def _moods(fn, *args):
+    from app.memory import moods
+    try:
+        return fn(*args)
+    except moods.MoodError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.get("/me/moods")
+def get_my_moods(user_id: str):
+    """Your saved mood boards, newest first (only yours; UX refresh B5)."""
+    from app.memory import moods
+    return {"moods": _moods(moods.list_mine, user_id)}
+
+
+@router.post("/me/moods")
+def post_mood(body: NewMood, user_id: str):
+    from app.memory import moods
+    return _moods(moods.create, user_id, body.title, body.pictures, body.vibes, body.context)
+
+
+@router.delete("/me/moods/{mood_id}")
+def delete_mood(mood_id: str, user_id: str):
+    from app.memory import moods
+    _moods(moods.delete, user_id, mood_id)
+    return {"deleted": True}

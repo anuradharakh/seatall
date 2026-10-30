@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     Numeric,
@@ -200,8 +201,32 @@ class Consent(Base):
     created_at: Mapped[datetime] = created_at()
 
 
+class Mood(Base):
+    """A saved mood board (UX refresh B5): pictures you picked, their vibes in our words and a few words of
+    context. Private to its owner; it shapes a request to SeatAll, it never searches by itself."""
+
+    __tablename__ = "moods"
+    __table_args__ = (
+        CheckConstraint("char_length(title) BETWEEN 1 AND 60", name="title_length"),
+        CheckConstraint("context IS NULL OR char_length(context) <= 200", name="context_length"),
+        CheckConstraint("cardinality(pictures) BETWEEN 1 AND 12", name="pictures_count"),
+        CheckConstraint("cardinality(vibes) <= 5", name="vibes_count"),
+        Index("ix_moods_user_id_created_at", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    pictures: Mapped[list[str]] = mapped_column(TEXT_ARRAY, nullable=False)   # keys of the app's built-in pictures
+    vibes: Mapped[list[str]] = mapped_column(TEXT_ARRAY, nullable=False, server_default=empty_array())
+    context: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_at()
+
+
 __all__ = [
-    "User", "UserSession", "PasswordResetToken", "UserPreferences",
+    "User", "UserSession", "PasswordResetToken", "UserPreferences", "Mood",
     "Friend", "CalendarConnection", "Consent",
     "DIETARY_VALUES", "PREFERRED_TIME_VALUES",
 ]

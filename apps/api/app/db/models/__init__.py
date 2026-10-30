@@ -5,6 +5,7 @@ from app.db.models.people import (  # noqa: F401
     CalendarConnection,
     Consent,
     Friend,
+    Mood,
     PasswordResetToken,
     User,
     UserPreferences,

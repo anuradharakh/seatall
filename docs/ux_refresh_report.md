@@ -14,7 +14,7 @@ What each name refers to:
 | # | Question | Decision |
 |---|---|---|
 | Q0 | Port the prototype's kit into SDK 49, or upgrade | **Upgrade** `apps/mobile` to SDK 58 / React 19 / RN 0.88 and Expo Router |
-| Q1 | Mood boards | **Build** (new backend: `moods` table + endpoints; finding places goes through our agent and Jev) |
+| Q1 | Mood boards | **Build** (new backend: `moods` table + endpoints; finding places goes through our agent and Jev). Built in B5, see §7 |
 | Q2 | Preferences write endpoint for onboarding and Profile editing | **Build** (keeps tri-state and `field_meta.source`). B4a built: `GET/PUT /api/me/preferences` and the Profile tiles for all seven fields (dietary, cuisines liked / avoided, vibe, budget, home area, usual times), each with None and Prefer not to say; home area is one private neighborhood (decided 2026-10-29). The prototype's "Nut Allergy" isn't one of our dietary values (a DB CHECK), so it's left out until Anu adds it. B4b built: `/onboarding`, four steps (food; budget and vibe; home area and usual times, private; a summary with the calendar). Each step saves only what you touched (`source = onboarding`); Skip leaves fields never answered, "None" is its own chip, and "Prefer not to say" stays on the Profile. Offered by a Home card to someone with all seven fields open (Not now is remembered in that browser) and by "Answer a few questions" on the Profile while any is open. The prototype's phone and contacts rows are left out (no phone check, S16c not built) |
 | Q3 | "Suggest a different place" | **Current voting options only** (today's API) |
 | Q4 | Venue photos | **Google Places photos**, billed to the existing GCP project key, through a server proxy with caching. Built in B3 **by place id** (decided 2026-10-29): `GET /api/places/photo?place_id=` looks up the place's first photo and redirects to it; nothing new is stored and the agent's search is unchanged. Two billed calls per photo the first time a browser shows it (about $0.024), kept a day by the browser; images load only when on screen |
@@ -216,3 +216,39 @@ Ours stays where it's better:
 - A time move asks everyone again instead of silently releasing the booking.
 - The Jev speak gate.
 - Real availability.
+
+## 7. B5 mood boards: design note (for approval before code)
+
+**What the prototype does.** You pick at least 3 stock photos from Unsplash, each tagged with one vibe, and can
+add a few words of context. Its server turns the vibes into a keyword query and searches venues itself
+("cozy intimate dinner wine"). Saving keeps a title, the photo URLs, the vibes and the context.
+
+**What we keep.** The flow and the look: the Moods tab, "Setting the mood" (pick pictures, then add context),
+"Your mood" (a collage, an editable title) and saved moods you can reopen or delete.
+
+**What changes, so it fits our system.**
+- **No keyword search.** "Find places for this mood" opens your private SeatAll chat with the request ready
+  ("Find somewhere cozy and romantic for dinner: candlelit, hidden gem"), and nothing is sent until you press
+  send. The agent, Jev routing and our ranking do the finding, as for any other request.
+- **Vibes in our words.** Each picture carries one of our vibe words (cozy, casual, lively, quiet, upscale,
+  romantic, trendy, intimate, outdoor, artsy, nightlife, family_friendly), the same list as the Profile, so a
+  mood, your profile and a plan speak the same vocabulary. The prototype's "brunch" is an occasion, not a vibe.
+  It becomes the request's wording ("for brunch"), not a vibe.
+- **With a plan.** "Use for a plan" sets an open plan's vibes through the existing `PATCH /api/plans/{id}`
+  (organizer only, up to 5 vibes), so the agent's plan block shows them. Optional: "Add these vibes to my
+  profile" through B4's `PUT /api/me/preferences`.
+- **Storage.** A new `moods` table (migration `0009`, Anu to review): id, user_id, title (≤ 60), vibes (text[],
+  our words, ≤ 5), picture keys (text[], ids of the built-in pictures, not URLs), context (≤ 200), created_at.
+  Only its owner reads or changes it: `GET/POST/DELETE /api/me/moods`.
+
+**Open questions.**
+1. Pictures: inspiration photos bundled with the app (downloaded under the Unsplash licence, credited, labelled
+   as inspiration, not a venue), or illustrated tiles (colour and icon, no photos)? Google Places photos would
+   show real venues and cost money per picture, so they're not offered.
+2. "Find places for this mood": request ready in the private chat (you press send), or sent right away?
+3. Include "Use for a plan" and "Add to my profile" in B5, or leave them for later?
+
+**Decided (Beste, 2026-10-30).** (1) Ten inspiration photos bundled with the app (`apps/mobile/assets/moods/`,
+Unsplash licence, `CREDITS.md`), each re-tagged from what it actually shows (several of the prototype's tags didn't
+match their pictures), and labelled as inspiration. (2) The request is typed into the private chat and you press
+send. (3) "Add these vibes to my profile" is in; "Use for a plan" is left for later (not decided).

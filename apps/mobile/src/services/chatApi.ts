@@ -1,6 +1,7 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
 // `user_id` is a query parameter until real login lands (S12).
 import { API_BASE_URL } from "../constants/api";
+import type { Mood } from "../moods";
 import type { PrefField, Prefs } from "../prefs";
 import { AppNotification, ConvMessage, ConversationItem, FriendPerson, MyGroup, Person, PlanSummary, PlanView, PrivateChat, Suggestion, VoteSummary } from "../types";
 
@@ -106,6 +107,11 @@ export const getMyPreferences = (u: string) =>
 export const saveMyPreferences = (u: string, changes: Partial<Record<PrefField, unknown>>, declined: PrefField[] = [],
   source: "profile" | "onboarding" = "profile") =>
   call<{ fields: Prefs }>("/api/me/preferences", u, { method: "PUT", body: JSON.stringify({ changes, declined, source }) });
+// Your saved mood boards (B5): only yours.
+export const getMyMoods = (u: string) => call<{ moods: Mood[] }>("/api/me/moods", u).then((r) => r.moods);
+export const saveMood = (u: string, m: { title: string; pictures: string[]; vibes: string[]; context?: string | null }) =>
+  call<Mood>("/api/me/moods", u, post(m));
+export const deleteMood = (u: string, id: string) => call<{ deleted: boolean }>(`/api/me/moods/${id}`, u, { method: "DELETE" });
 export const getConversations = (u: string) =>
   call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);
 export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);
