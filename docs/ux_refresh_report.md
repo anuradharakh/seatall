@@ -186,7 +186,7 @@ The plan is in `~/.claude/plans/…` and is mirrored here. Each step is one comm
 | B1 | Unread counts, then the Messages badge |
 | B3 | Photos |
 | B4 | Preferences write, then onboarding + Profile |
-| 11 | Friends / group / Landing / Profile restyle. 11a built: the Friends tab, Find friends (exact @handle or email, one-sided) and the 3-step Create group (friends only, you're the admin; "Plan your first gathering" opens the chat with the message ready, not sent); tapping a friend opens your private chat with a plan for the two of you ready. Left out on purpose: the prototype's dietary badges on friends (never tie a dietary need to a name), "plans together" counts (no API), Sync contacts (S16c). 11b: Landing and the rest of the Profile |
+| 11 | Friends / group / Landing / Profile restyle. 11a built: the Friends tab, Find friends (exact @handle or email, one-sided) and the 3-step Create group (friends only, you're the admin; "Plan your first gathering" opens the chat with the message ready, not sent); tapping a friend opens your private chat with a plan for the two of you ready. Left out on purpose: the prototype's dietary badges on friends (never tie a dietary need to a name), "plans together" counts (no API), Sync contacts (S16c). 11b built: the landing screen (our user picker until S12, no stock photo and no member count, both untrue) and the Profile (header, Save to profile? suggestions, preference tiles, Google Calendar under Integrations, past plans, Switch account / Log out), on the same calls. Left out: the prototype's notification switches (§6 item 4), phone verification and the availability week (no per-person availability yet) |
 | B5 | Mood boards |
 
 S12 login stays its own step.
