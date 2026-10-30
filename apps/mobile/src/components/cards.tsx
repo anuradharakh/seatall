@@ -7,6 +7,7 @@ import { Text, View } from "react-native";
 import { fonts, makeStyles, spacing, useTheme } from "../constants/theme";
 import { PlanSummary } from "../types";
 import { AvatarStack, Badge, Caption, Card, Kicker, Title, toneFor } from "./ui";
+import { VenuePhoto } from "./VenuePhoto";
 
 export function planWhen(p: PlanSummary): string {
   if (!p.start_at) return "Time not set yet";
@@ -34,9 +35,10 @@ export function PlanCard({ plan, onPress, title: given }: { plan: PlanSummary; o
   const people = (plan.people_names ?? []).map((name) => ({ name, avatar_tone: toneFor(name) }));
   return (
     <Card onPress={onPress} style={{ padding: 0, overflow: "hidden" }}>
-      {/* No venue photos yet (step B3): a calm tile instead of a stock picture. */}
+      {/* the place's photo; without one, a calm tile instead of a stock picture */}
       <View style={[s.cover, plan.booked && { backgroundColor: colors.successSoft }]}>
         <Feather name={plan.booked ? "check-circle" : "coffee"} size={24} color={plan.booked ? colors.success : colors.brandPrimary} />
+        <VenuePhoto placeId={plan.venue_place_id} width={720} />
       </View>
       <View style={s.body}>
         <View style={s.row}>
@@ -60,7 +62,7 @@ export function PlanCard({ plan, onPress, title: given }: { plan: PlanSummary; o
 }
 
 const useStyles = makeStyles((colors) => ({
-  cover: { height: 72, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  cover: { height: 96, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   body: { padding: spacing.lg, gap: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
   title: { fontFamily: fonts.display, fontSize: 24, lineHeight: 28 },

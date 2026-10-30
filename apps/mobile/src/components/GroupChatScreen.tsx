@@ -11,6 +11,7 @@ import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
+import { VenuePhoto } from "./VenuePhoto";
 import { VotePanel } from "./VotePanel";
 import { AgentAvatar, Avatar, AvatarStack, Badge, Button, Caption, IconButton, toneFor } from "./ui";
 
@@ -367,8 +368,9 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         const meta = [v.rating != null ? `★ ${v.rating}` : null, priceLabel(v.price_level, "—")].filter(Boolean).join(" · ");
         return (
           <View key={v.option_id || v.place_id || i} style={[s.card, (leading || mineVote) && s.cardLeading]}>
-            {/* No venue photos yet (step B3): a dark tile carries the name, like the photo card will. */}
+            {/* the place's photo behind its name; without one, the dark tile */}
             <View style={s.cardTop}>
+              <VenuePhoto placeId={v.place_id} width={480} shade />
               <View style={s.pills}>
                 <Text style={s.matchPill}>{v.group_match_score != null ? `${v.group_match_score}% match` : "Match"}</Text>
                 {leading && (
@@ -476,7 +478,7 @@ const useStyles = makeStyles((colors) => ({
   carousel: { marginTop: 2 },
   card: { width: 240, backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.hairSoft, overflow: "hidden" },
   cardLeading: { borderColor: colors.brandPrimary },
-  cardTop: { backgroundColor: colors.surfaceInverse, padding: spacing.md, gap: 4, minHeight: 104, justifyContent: "flex-end" },
+  cardTop: { backgroundColor: colors.surfaceInverse, padding: spacing.md, gap: 4, minHeight: 128, justifyContent: "flex-end", overflow: "hidden" },
   pills: { flexDirection: "row", gap: 6, position: "absolute", top: spacing.md, left: spacing.md, right: spacing.md },
   matchPill: {
     fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: colors.onSurfaceInverse,

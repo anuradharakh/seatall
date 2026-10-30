@@ -134,7 +134,7 @@ export type PlanView = {
     user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;
     response_status: "pending" | "accepted" | "declined";
   }[];
-  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null }[];
+  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null; place_id?: string | null }[];
   bookings?: {
     id: string; option_id: string; status: string; start_at: string; party_size: number;
     confirmation_number: string | null; cancelled_reason?: string | null;
@@ -144,6 +144,7 @@ export type PlanView = {
 
 export type PlanSummary = {
   id: string; title: string | null; status: string; venue_name: string | null; booked: boolean;
+  venue_place_id?: string | null;      // for the venue photo (B3)
   confirmation_number: string | null; start_at: string | null; timezone: string;
   accepted: number; people: number;
   my_rsvp?: "pending" | "accepted" | "declined" | null;   // this person's answer (null: not in the plan)

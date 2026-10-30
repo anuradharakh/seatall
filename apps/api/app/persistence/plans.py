@@ -315,6 +315,11 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
+def _place_id(option: PlanOption) -> str | None:
+    """The Google place id behind an option (photos are looked up by it), or None for a place found elsewhere."""
+    return option.external_id if option.source == "google_places" else None
+
+
 def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
     """The plan as the API returns it: participants, ranked options, votes, bookings.
 
@@ -359,6 +364,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
             "id": str(o.id), "name": o.name, "area": o.area, "rank": o.rank,
             "price_tier": o.price_tier, "match_score": float(o.match_score), "match_reasons": o.match_reasons,
             "venue_cancelled_at": (o.snapshot or {}).get("venue_cancelled_at"),
+            "place_id": _place_id(o),         # for the venue photo (UX refresh B3)
         } for o in options],
         "bookings": [{
             "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),
@@ -427,6 +433,7 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
             out.append({
                 "id": str(plan.id), "title": plan.title, "status": plan.status,
                 "venue_name": option.name if option else None, "booked": booking is not None,
+                "venue_place_id": _place_id(option) if option else None,
                 "confirmation_number": booking.confirmation_number if booking else None,
                 "start_at": _iso(plan.start_at), "timezone": plan.timezone,
                 "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),

@@ -9,6 +9,7 @@ import { PlanSummary, PlanView, User } from "../types";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
 import { SuggestionsPanel, canSuggest } from "./SuggestionsPanel";
+import { VenuePhoto } from "./VenuePhoto";
 import { VotePanel } from "./VotePanel";
 import { Avatar, AvatarStack, Badge, Body, Button, Caption, Card, Display, IconButton, Kicker, SectionLabel, toneFor } from "./ui";
 
@@ -138,8 +139,9 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
           </View>
         </View>
       ) : (
-        // the plan's hero: a dark card with the name, the place and who's in (venue photos come in step B3)
-        <View style={s.hero}>
+        // the plan's hero: the place's photo (else a dark card) with the name, the place and who's in
+        <View style={[s.hero, !!place?.place_id && s.heroPhoto]}>
+          <VenuePhoto placeId={place?.place_id} width={1000} shade />
           <Text style={s.heroTitle}>{title}</Text>
           {place ? <Text style={s.heroSub}>{place.name}{place.area ? ` · ${place.area}` : ""}</Text> : null}
           {!cancelled && (
@@ -373,7 +375,8 @@ const useStyles = makeStyles((colors) => ({
   topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   rowGap: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" },
 
-  hero: { backgroundColor: colors.surfaceInverse, borderRadius: radius.lg, padding: spacing.xl, gap: 4 },
+  hero: { backgroundColor: colors.surfaceInverse, borderRadius: radius.lg, padding: spacing.xl, gap: 4, overflow: "hidden" },
+  heroPhoto: { minHeight: 200, justifyContent: "flex-end" },
   heroTitle: { fontFamily: fonts.display, fontSize: 32, lineHeight: 36, color: colors.onSurfaceInverse },
   heroSub: { fontFamily: fonts.medium, fontSize: 14, color: colors.onSurfaceInverse, opacity: 0.85 },
   heroMeta: { fontFamily: fonts.medium, fontSize: 12, color: colors.onSurfaceInverse, opacity: 0.85 },

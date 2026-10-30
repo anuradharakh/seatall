@@ -17,7 +17,7 @@ What each name refers to:
 | Q1 | Mood boards | **Build** (new backend: `moods` table + endpoints; finding places goes through our agent and Jev) |
 | Q2 | Preferences write endpoint for onboarding and Profile editing | **Build** (keeps tri-state and `field_meta.source`) |
 | Q3 | "Suggest a different place" | **Current voting options only** (today's API) |
-| Q4 | Venue photos | **Google Places photos**, billed to the existing GCP project key, through a server proxy with caching |
+| Q4 | Venue photos | **Google Places photos**, billed to the existing GCP project key, through a server proxy with caching. Built in B3 **by place id** (decided 2026-10-29): `GET /api/places/photo?place_id=` looks up the place's first photo and redirects to it; nothing new is stored and the agent's search is unchanged. Two billed calls per photo the first time a browser shows it (about $0.024), kept a day by the browser; images load only when on screen |
 | Q5 | "4/5 free" in the time picker | **Real counts**: `GET /api/plans/{id}/free-times` over our availability service (built in B2: counts only, people in the plan only, no schema change) |
 | Q6 | Unread counts | **Yes**, WhatsApp style (new per-member read marker). Built in B1: table `conversation_reads` (migration `0008`), `unread` on each `/api/me/conversations` item, `POST /api/conversations/{id}/read`; existing chats start read, and SeatAll's late replies count in the private chats (decided 2026-10-29) |
 | Q7 | App structure | Answered by Q0: Expo Router replaces the `App.tsx` navigation; design clutter git-ignored |
@@ -197,7 +197,7 @@ S12 login stays its own step.
 - **R3.** The prototype's copy promises things we don't do ("table held", "we'll text you", "reservation count updated"). All copy must be checked against real behaviour.
 - **R4.** Stock fallback photos look like real ones.
 - **R5.** The SDK 49 → 58 jump: libraries and React 19 types. Do it first, alone, with behaviour unchanged.
-- **R6.** Places photos are billed per request, so they must be cached.
+- **R6.** Places photos are billed per request, so they must be cached. B3: the browser keeps a photo for a day and "no photo" for an hour; images load only when near the screen; ids shorter than a Google place id (the demo places) never reach Google. Not covered: a shared server cache, and a limit on how often one person can ask (both after S12 login).
 
 ## 6. Where the prototype's logic is better (to discuss)
 1. Real sign-in and onboarding. Ours is S12, planned with cookie sessions rather than JWT.

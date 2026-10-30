@@ -19,6 +19,7 @@ import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { setAreaNearMe, stepPlanBudget } from "../services/chatApi";
 import { AgentAvatar, Badge, Button, Caption, Chip, IconButton } from "./ui";
+import { VenuePhoto } from "./VenuePhoto";
 
 type Props = {
   selectedUser: User;
@@ -414,8 +415,9 @@ function VenueCard({ place, index }: { place: Place; index: number }) {
   const meta = [place.rating != null ? `★ ${place.rating}` : null, priceLabel(place.price_level)].filter(Boolean).join(" · ");
   return (
     <View style={[styles.card, isTop && styles.cardTopPick]}>
-      {/* No venue photos yet (step B3): a dark tile carries the name, like the photo card will. */}
+      {/* the place's photo behind its name; without one, the dark tile */}
       <View style={styles.cardTop}>
+        <VenuePhoto placeId={place.place_id} width={480} shade />
         <View style={styles.pills}>
           <Text style={styles.matchPill}>
             {place.group_match_score != null ? `${place.group_match_score}% match` : isTop ? "Top pick" : "Match"}
@@ -501,7 +503,7 @@ const useStyles = makeStyles((colors) => ({
   carouselContent: { paddingHorizontal: spacing.lg, gap: spacing.md },
   card: { width: 240, backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.hairSoft, overflow: "hidden" },
   cardTopPick: { borderColor: colors.brandPrimary },
-  cardTop: { backgroundColor: colors.surfaceInverse, padding: spacing.md, gap: 4, minHeight: 104, justifyContent: "flex-end" },
+  cardTop: { backgroundColor: colors.surfaceInverse, padding: spacing.md, gap: 4, minHeight: 128, justifyContent: "flex-end", overflow: "hidden" },
   pills: { flexDirection: "row", gap: 6, position: "absolute", top: spacing.md, left: spacing.md, right: spacing.md },
   matchPill: {
     fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: colors.onSurfaceInverse,
