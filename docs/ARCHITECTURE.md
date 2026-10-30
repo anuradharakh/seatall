@@ -26,12 +26,13 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 |---|---|---|
 | Group chat, live (SSE + Postgres LISTEN/NOTIFY), friends, groups | Built | |
 | ReAct agent with guarded tools, per-plan memory | Built | |
-| Voting, RSVP, suggest a change, reschedule, hand off, cancel plan | Built; RSVP on the web: an "Are you in?" card pinned in the plan's chat, "Your answer · Change" on the plan screen, "Your answer needed" on Home (`RsvpPanel.tsx`); voting from the newest vote card in chat and the plan screen's Places (`VotePanel.tsx`) | Web screens for suggestions/plan notes (they work through chat and the API) |
+| Voting, RSVP, suggest a change, reschedule, hand off, cancel plan | Built; RSVP on the web: an "Are you in?" card pinned in the plan's chat, "Your answer · Change" on the plan screen, "Your answer needed" on Home (`RsvpPanel.tsx`); voting from the newest vote card in chat and the plan screen's Places (`VotePanel.tsx`); Suggest a change and the organizer's Change the time on the web (`SuggestScreens.tsx`, `SuggestionsPanel.tsx`) | Web screens for plan notes (they work through chat and the API) |
 | Finding a time (calendar, entered times, preferred times) | Built | |
 | Booking and cancelling: the **Book** and **Cancel booking** buttons plus the chat | Built | |
 | Booking service on its own Postgres schema; venue cancels → SeatAll replans | Built | |
 | Bell: real notifications, polled every 8 s | Built | Live push of alerts |
 | Home screen shows the person's real plans | Built | |
+| Plans tab, "My Plans": invitations (Accept / Decline), upcoming, drafts, can't make it (`MyPlansScreen.tsx`) | Built | Photos |
 | Google Calendar free/busy (tokens encrypted, reconnect banner) | Built (Google "testing" mode) | Contacts import |
 | Add a booked plan to your calendar: a pre-filled Google Calendar link and an `.ics` file (`calendar_links.py`) | Built | Writing the event straight into connected calendars (needs a write scope and an event-id table) |
 | Login | **Not built**: a user picker stands in (S12) | Email + password, Google sign-in, cookie sessions |
@@ -301,7 +302,7 @@ flowchart TB
 
 | Part | Where | How it works today |
 |---|---|---|
-| **People** | Backend: `plan_availability.py`, `availability_service.py`, `persistence/availability.py` | For each person the best source wins: calendar, then entered times, then preferred times. If a common window exists the agent proposes it; if not, it offers 2–3 times. Only group-level results are shown, never anyone's calendar. |
+| **People** | Backend: `plan_availability.py`, `availability_service.py`, `persistence/availability.py` | For each person the best source wins: calendar, then entered times, then preferred times. If a common window exists the agent proposes it; if not, it offers 2–3 times. For the web's time picker, `GET /api/plans/{id}/free-times` counts how many are free at each usual start time (10:00, 12:00, 13:00, 18:00–20:00, two hours each; usual times counted apart). Only group-level results are shown, never anyone's calendar. |
 | **Tables** | Booking service: slots, holds, reservations | The backend only asks over HTTP. A table is checked **after** a venue and time are picked, one venue at a time. The demo restaurants only have dinner slots. |
 | **Ranking** | Backend: `consensus.py` | Scores places on rating (30%), dietary fit (30%), cuisine (20%) and budget (20%). It does not look at table availability. |
 
@@ -361,6 +362,7 @@ sequenceDiagram
 | Reconnect | Events carry `messages.id`; the browser resends `Last-Event-ID` and the server replays newer rows |
 | Cards | The agent's reply can carry an **options card** (vote buttons). If a reply names two or more of the plan's options without one, the server attaches it |
 | Alerts (bell) | Written when something happens to a plan; the web app polls `GET /api/me/notifications` every 8 s |
+| Unread | `conversation_reads` holds each person's "read up to message N" per chat. An open chat marks itself read (`POST /api/conversations/{id}/read`) only while it is the screen showing and the tab is visible; the Messages icon sums `unread` from `GET /api/me/conversations` every 8 s |
 | Access | `assistant` → owner; `plan` → participants; `group` → active members; otherwise 403 |
 
 ---

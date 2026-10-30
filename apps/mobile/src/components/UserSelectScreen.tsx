@@ -1,181 +1,68 @@
+import Feather from "@react-native-vector-icons/feather";
+import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
-import {
-  SafeAreaView,
-  View,
-  Text,
-  ScrollView,
-  Pressable,
-  StyleSheet,
-} from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
-import { COLORS } from "../constants/colors";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { User } from "../types";
+import { Avatar, Badge, Body, Caption, Display, Kicker, toneFor } from "./ui";
+
+// The landing screen (the prototype's look): pick who you are. It stands in for sign-in until S12, so there is
+// no "create your account" and no member count: just the people in this demo, the demo people first.
 
 type Props = {
   users: User[];
   onSelectUser: (user: User) => void;
 };
 
-export default function UserSelectScreen({
-  users,
-  onSelectUser,
-}: Props) {
+export default function UserSelectScreen({ users, onSelectUser }: Props) {
+  const s = useStyles();
+  const { colors } = useTheme();
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.hero}>
-        <Text style={styles.logo}>SeatAll</Text>
+    <ScrollView style={s.root} contentContainerStyle={{ paddingBottom: spacing["3xl"] }} testID="landing-screen">
+      <LinearGradient colors={[colors.brandPrimary, colors.brandSecondary]} style={s.hero}>
+        <Text style={s.wordmark}>SeatAll</Text>
+      </LinearGradient>
+      <View style={s.body}>
+        <Kicker style={{ color: colors.brandPrimary }}>Welcome to intentional socializing</Kicker>
+        <Display style={s.title}>
+          A platform where you can do it all and <Display italic style={[s.title, { color: colors.brandPrimary }]}>SeatAll.</Display>
+        </Display>
+        <Body muted style={{ fontSize: 16 }}>Plan outings in Chicago with your friends: SeatAll finds the place, the group votes, the organizer books.</Body>
 
-        <Text style={styles.heroTitle}>
-          A platform where you can{"\n"}
-          <Text style={styles.italic}>do it all</Text> and{"\n"}
-          <Text style={styles.boldTitle}>SeatAll.</Text>
-        </Text>
-
-        <Text style={styles.heroText}>
-          Choose a mock member profile to start planning with saved preferences.
-        </Text>
+        <View style={{ gap: spacing.sm, marginTop: spacing.lg }}>
+          <Kicker>Continue as</Kicker>
+          <Caption>Sign-in comes later; for now, pick a test person.</Caption>
+          {users.map((u) => {
+            const full = [u.name, u.last_name].filter(Boolean).join(" ");
+            const guest = u.account_label === "Guest";
+            return (
+              <Pressable key={u.user_id} onPress={() => onSelectUser(u)} testID={`landing-user-${u.user_id}`}
+                style={({ pressed }) => [s.row, pressed && { opacity: 0.85 }]} accessibilityRole="button" accessibilityLabel={`Continue as ${full}`}>
+                <Avatar name={full} tone={toneFor(u.name)} size={46} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                    <Text style={s.name} numberOfLines={1}>{full}</Text>
+                    <Badge label={u.account_label || "SeatAll member"} tone={guest ? "sand" : "peach"} />
+                  </View>
+                  <Caption numberOfLines={1}>{u.preferences?.cuisines?.join(", ") || (guest ? "Hasn't set anything up yet" : " ")}</Caption>
+                </View>
+                <Feather name="arrow-right" size={18} color={colors.brandPrimary} />
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-
-      <Text style={styles.sectionTitle}>Continue as</Text>
-
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {users.map((user) => (
-          <Pressable
-            key={user.user_id}
-            style={styles.userCard}
-            onPress={() => onSelectUser(user)}
-          >
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {user.name.charAt(0)}
-              </Text>
-            </View>
-
-            <View style={{ flex: 1 }}>
-              <Text style={styles.userName}>{[user.name, user.last_name].filter(Boolean).join(" ")}</Text>
-
-              <Text style={styles.userType}>
-                {user.account_label || "SeatAll member"}
-              </Text>
-
-              <Text style={styles.userMeta}>
-                {user.preferences?.cuisines?.join(", ") ||
-                  "Guest user"}
-              </Text>
-            </View>
-
-            <Text style={styles.arrow}>→</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-    </SafeAreaView>
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    padding: 24,
-  },
-
-  hero: {
-    marginTop: 24,
-    marginBottom: 26,
-  },
-
-  logo: {
-    fontSize: 28,
-    color: COLORS.primary,
-    fontStyle: "italic",
-    textAlign: "center",
-    marginBottom: 24,
-  },
-
-  heroTitle: {
-    fontSize: 42,
-    lineHeight: 52,
-    color: COLORS.text,
-    textAlign: "center",
-    fontFamily: "Georgia",
-  },
-
-  italic: {
-    color: COLORS.primary,
-    fontStyle: "italic",
-  },
-
-  boldTitle: {
-    fontWeight: "900",
-  },
-
-  heroText: {
-    marginTop: 24,
-    fontSize: 17,
-    lineHeight: 26,
-    color: COLORS.muted,
-    textAlign: "center",
-  },
-
-  sectionTitle: {
-    fontSize: 15,
-    color: COLORS.muted,
-    marginBottom: 12,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 1,
-  },
-
-  userCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 22,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    flexDirection: "row",
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-  },
-
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: COLORS.primary,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 14,
-  },
-
-  avatarText: {
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: 18,
-  },
-
-  userName: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: COLORS.text,
-  },
-
-  userType: {
-    color: COLORS.primary,
-    fontSize: 12,
-    textTransform: "uppercase",
-    marginTop: 2,
-  },
-
-  userMeta: {
-    color: COLORS.muted,
-    marginTop: 4,
-  },
-
-  arrow: {
-    fontSize: 24,
-    color: COLORS.primary,
-  },
-});
+const useStyles = makeStyles((colors) => ({
+  root: { flex: 1, backgroundColor: colors.surface },
+  hero: { height: 180, justifyContent: "flex-end", padding: spacing.xl },
+  wordmark: { fontFamily: fonts.displayItalic, fontSize: 34, color: colors.onBrandPrimary },
+  body: { padding: spacing.xl, gap: spacing.md, maxWidth: 640, width: "100%", alignSelf: "center" },
+  title: { fontSize: 44, lineHeight: 48 },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
+  name: { fontFamily: fonts.semibold, fontSize: 16, color: colors.onSurface, flexShrink: 1 },
+}));

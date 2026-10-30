@@ -1,70 +1,57 @@
+import Feather from "@react-native-vector-icons/feather";
 import React, { useEffect, useState } from "react";
-import { View, Text, ScrollView, Pressable, Linking, StyleSheet } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
-import { COLORS } from "../constants/colors";
-import { FONT } from "../constants/typography";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { getMyPlans, getSuggestions, resolveSuggestion } from "../services/chatApi";
 import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
 import { PlanSummary, Suggestion, User } from "../types";
-import Avatar from "./Avatar";
-import Chip from "./Chip";
-import { PrimaryButton, GhostButton } from "./Buttons";
-import { CalendarIcon } from "./Icons";
+import { PreferencesPanel } from "./PreferencesPanel";
+import { Avatar, Badge, Body, Button, Caption, Card, Display, SectionLabel, toneFor } from "./ui";
+
+// The Profile (the prototype's look; UX refresh step 11b): who you are, "Save to profile?" suggestions from chat,
+// your preference tiles, the Google Calendar connection (free/busy only) and past plans. Same calls as before.
 
 type Props = {
   user: User;
   onSwitchAccount: () => void;
   onLogout: () => void;
   onOpenPlan?: (plan: PlanSummary) => void;
+  onSetUpPrefs?: () => void;        // onboarding (B4b)
 };
 
 // Plans whose time has gone by (they left Home): tap to look back, read-only.
 function PastPlans({ userId, onOpen }: { userId: string; onOpen?: (plan: PlanSummary) => void }) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   useEffect(() => { getMyPlans(userId, true).then(setPlans).catch(() => setPlans([])); }, [userId]);
   if (!plans || plans.length === 0) return null;
   return (
-    <View style={styles.pastCard}>
-      <Text style={styles.pastLabel}>PAST PLANS</Text>
-      {plans.map((p) => (
-        <Pressable key={p.id} onPress={() => onOpen?.(p)} style={styles.pastRow}>
-          <Text style={styles.pastTitle} numberOfLines={1}>{p.venue_name || p.title || "A plan"}</Text>
-          <Text style={styles.pastMeta} numberOfLines={1}>
-            {p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: p.timezone }) : ""}
-            {p.group_name ? ` · ${p.group_name}` : ""}{p.booked ? " · booked" : ""}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
-function PrefSection({
-  label,
-  values,
-  variant = "solid",
-}: {
-  label: string;
-  values?: (string | number)[];
-  variant?: "solid" | "outline";
-}) {
-  if (!values || values.length === 0) return null;
-  return (
-    <View style={styles.prefBlock}>
-      <Text style={styles.prefLabel}>{label}</Text>
-      <View style={styles.prefChips}>
-        {values.map((v) => (
-          <Chip key={String(v)} variant={variant} size="sm">
-            {String(v)}
-          </Chip>
+    <View style={{ gap: spacing.sm }}>
+      <SectionLabel>Past plans</SectionLabel>
+      <Card style={{ padding: 0 }}>
+        {plans.map((p, i) => (
+          <Pressable key={p.id} onPress={() => onOpen?.(p)} style={[s.pastRow, i > 0 && s.divider]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.pastTitle} numberOfLines={1}>{p.venue_name || p.title || "A plan"}</Text>
+              <Caption numberOfLines={1}>
+                {p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: p.timezone }) : ""}
+                {p.group_name ? ` · ${p.group_name}` : ""}
+              </Caption>
+            </View>
+            {p.booked && <Badge label="Booked" tone="green" />}
+            <Feather name="chevron-right" size={16} color={colors.faint} />
+          </Pressable>
         ))}
-      </View>
+      </Card>
     </View>
   );
 }
 
-// "Save to profile?" — things you said in chat that SeatAll isn't sure should become permanent.
+// "Save to profile?": things you said in chat that SeatAll isn't sure should become permanent.
 function SuggestionsBlock({ userId }: { userId: string }) {
+  const s = useStyles();
   const [items, setItems] = useState<Suggestion[]>([]);
   const load = () => getSuggestions(userId).then(setItems).catch(() => {});
   useEffect(() => { load(); }, [userId]);
@@ -76,273 +63,153 @@ function SuggestionsBlock({ userId }: { userId: string }) {
   };
 
   return (
-    <View style={sugStyles.card}>
-      <Text style={sugStyles.title}>Save to profile?</Text>
-      {items.map((s) => (
-        <View key={s.id} style={sugStyles.row}>
-          <Text style={sugStyles.quote}>“{s.quote}”</Text>
-          <Text style={sugStyles.what}>{s.field.replace(/_/g, " ")}: {s.value}</Text>
-          <View style={sugStyles.buttons}>
-            <Pressable style={sugStyles.save} onPress={() => answer(s.id, true)}><Text style={sugStyles.saveText}>Save</Text></Pressable>
-            <Pressable style={sugStyles.skip} onPress={() => answer(s.id, false)}><Text style={sugStyles.skipText}>Not now</Text></Pressable>
+    <Card style={s.suggest}>
+      <Display style={{ fontSize: 22 }}>Save to profile?</Display>
+      {items.map((x, i) => (
+        <View key={x.id} style={[{ gap: 4, paddingTop: spacing.sm }, i > 0 && s.divider]}>
+          <Body muted style={{ fontSize: 13 }}>“{x.quote}”</Body>
+          <Text style={s.what}>{x.field.replace(/_/g, " ")}: {x.value}</Text>
+          <View style={s.row}>
+            <Button title="Save" small onPress={() => answer(x.id, true)} />
+            <Button title="Not now" small variant="outline" onPress={() => answer(x.id, false)} />
           </View>
         </View>
       ))}
-    </View>
+    </Card>
   );
 }
 
-const sugStyles = StyleSheet.create({
-  card: { backgroundColor: COLORS.paperDeep, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: 14, marginBottom: 14 },
-  title: { fontFamily: FONT.display, fontSize: 18, color: COLORS.text, marginBottom: 6 },
-  row: { paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.hairSoft },
-  quote: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.inkSoft },
-  what: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.text, marginTop: 2 },
-  buttons: { flexDirection: "row", gap: 8, marginTop: 8 },
-  save: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, backgroundColor: COLORS.primary },
-  saveText: { fontFamily: FONT.bold, fontSize: 12, color: "#fff" },
-  skip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border },
-  skipText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.muted },
-});
-
-export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan }: Props) {
-  const p = user.preferences;
-
+function CalendarCard({ userId }: { userId: string }) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [cal, setCal] = useState<CalendarStatus | null>(null);
   const [calError, setCalError] = useState<string>("");
-
   const [calendars, setCalendars] = useState<GoogleCalendar[]>([]);
 
-  const fetchStatus = () => {
-    getCalendarStatus(user.user_id).then(setCal).catch(() => {});
-  };
-
-  useEffect(fetchStatus, [user.user_id]);
+  const fetchStatus = () => { getCalendarStatus(userId).then(setCal).catch(() => {}); };
+  useEffect(fetchStatus, [userId]);
 
   // When connected, list the person's calendars so they can choose which ones count.
   useEffect(() => {
     if (!cal?.connected) { setCalendars([]); return; }
-    getCalendars(user.user_id).then(setCalendars).catch((e) => setCalError(e.message));
-  }, [cal?.connected, user.user_id]);
+    getCalendars(userId).then(setCalendars).catch((e) => setCalError(e.message));
+  }, [cal?.connected, userId]);
 
   const connect = async () => {
     setCalError("");
-    const problem = await startCalendarConnect(user.user_id);
+    const problem = await startCalendarConnect(userId);
     if (problem) setCalError(problem);
   };
-
-  const disconnect = async () => {
-    await disconnectCalendar(user.user_id);
-    fetchStatus();
-  };
-
+  const disconnect = async () => { await disconnectCalendar(userId); fetchStatus(); };
   const toggle = async (id: string) => {
     const next = calendars.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c));
     const chosen = next.filter((c) => c.selected).map((c) => c.id);
     if (chosen.length === 0) { setCalError("Keep at least one calendar selected."); return; }
     setCalError("");
     setCalendars(next);
-    try { await selectCalendars(user.user_id, chosen); } catch (e: any) { setCalError(e.message); fetchStatus(); }
+    try { await selectCalendars(userId, chosen); } catch (e: any) { setCalError(e.message); fetchStatus(); }
   };
 
   return (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.head}>
-        <Avatar name={user.name} size={72} tone="clay" />
-        <Text style={styles.name}>{user.name}</Text>
-        <Text style={styles.memberType}>{user.member_type.replace(/_/g, " ")}</Text>
-        {!!user.email && <Text style={styles.email}>{user.email}</Text>}
+    <Card style={{ gap: spacing.sm }}>
+      <View style={s.row}>
+        <View style={s.intIcon}><Feather name="calendar" size={18} color={colors.brandPrimary} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.intTitle}>Google Calendar</Text>
+          <Caption style={{ color: cal?.connected ? colors.success : cal?.needs_reconnect ? colors.warning : colors.muted }}>
+            {cal?.connected ? `Connected${cal.email ? ` · ${cal.email}` : ""}` : cal?.needs_reconnect ? "Connection expired" : "Not connected"}
+          </Caption>
+        </View>
+        {cal?.connected && <Button title="Disconnect" small variant="secondary" onPress={disconnect} />}
+      </View>
+
+      {cal?.connected ? (
+        <>
+          <Caption>SeatAll only sees when you're busy, never event details. Choose the calendars that count:</Caption>
+          {calendars.map((c) => (
+            <Pressable key={c.id} onPress={() => toggle(c.id)} style={s.calRow}>
+              <View style={[s.calBox, c.selected && s.calBoxOn]}>{c.selected && <Feather name="check" size={12} color={colors.onBrandPrimary} />}</View>
+              <Text style={s.calName} numberOfLines={1}>{c.summary}{c.primary ? " (primary)" : ""}</Text>
+            </Pressable>
+          ))}
+        </>
+      ) : cal?.needs_reconnect ? (
+        <>
+          <Caption>Your connection{cal.email ? ` (${cal.email})` : ""} expired, so SeatAll can't see when you're free.</Caption>
+          <View style={s.row}>
+            <Button title="Reconnect Google Calendar" small onPress={connect} />
+            <Button title="I've reconnected, refresh" small variant="ghost" onPress={fetchStatus} />
+          </View>
+        </>
+      ) : (
+        <>
+          <Caption>
+            {cal?.configured === false
+              ? "Calendar sync isn't configured on the server yet."
+              : "Connect your calendar so SeatAll can find times that actually work, for you or your whole group."}
+          </Caption>
+          <View style={s.row}>
+            <Button title="Connect Google Calendar" small disabled={cal?.configured === false} onPress={connect} />
+            <Button title="I've connected, refresh" small variant="ghost" onPress={fetchStatus} />
+          </View>
+        </>
+      )}
+      {!!calError && <Text style={s.err}>{calError}</Text>}
+    </Card>
+  );
+}
+
+export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan, onSetUpPrefs }: Props) {
+  const s = useStyles();
+  const full = [user.name, user.last_name].filter(Boolean).join(" ");
+  return (
+    <ScrollView style={s.root} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} testID="profile-screen">
+      <View style={s.head}>
+        <View style={s.ring}><Avatar name={full} tone={toneFor(user.name)} size={96} /></View>
+        <Display style={{ fontSize: 30, marginTop: spacing.sm }}>{full}</Display>
+        {!!user.email && <Caption>{user.email}</Caption>}
+        <View style={{ alignSelf: "center", marginTop: 4 }}>
+          <Badge label={user.account_label || user.member_type.replace(/_/g, " ")} tone="peach" />
+        </View>
       </View>
 
       <SuggestionsBlock userId={user.user_id} />
 
-      {/* Google Calendar */}
-      <View style={styles.calCard}>
-        <View style={styles.calHead}>
-          <CalendarIcon color={COLORS.primary} size={18} />
-          <Text style={styles.calTitle}>Google Calendar</Text>
-        </View>
+      <PreferencesPanel userId={user.user_id} onSetUp={onSetUpPrefs} />
 
-        {cal?.connected ? (
-          <>
-            <Text style={styles.calConnected}>
-              Connected{cal.email ? ` · ${cal.email}` : ""}
-            </Text>
-            <Text style={styles.calSub}>
-              SeatAll only sees when you're busy, never event details. Choose the calendars that count:
-            </Text>
-            {calendars.map((c) => (
-              <Pressable key={c.id} onPress={() => toggle(c.id)} style={styles.calRow}>
-                <View style={[styles.calBox, c.selected && styles.calBoxOn]}>{c.selected && <Text style={styles.calTick}>✓</Text>}</View>
-                <Text style={styles.calName} numberOfLines={1}>{c.summary}{c.primary ? " (primary)" : ""}</Text>
-              </Pressable>
-            ))}
-            <GhostButton onPress={disconnect} style={styles.calBtn}>
-              Disconnect
-            </GhostButton>
-          </>
-        ) : cal?.needs_reconnect ? (
-          <>
-            <Text style={styles.calErr}>
-              Your connection{cal.email ? ` (${cal.email})` : ""} expired, so SeatAll can't see when you're free.
-            </Text>
-            <PrimaryButton onPress={connect} style={styles.calBtn}>
-              Reconnect Google Calendar
-            </PrimaryButton>
-            <Pressable onPress={fetchStatus} hitSlop={8}>
-              <Text style={styles.calRefresh}>I've reconnected — refresh</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Text style={styles.calSub}>
-              {cal?.configured === false
-                ? "Calendar sync isn't configured on the server yet."
-                : "Connect your calendar so SeatAll can find times that actually work — for you or your whole group."}
-            </Text>
-            <PrimaryButton
-              onPress={connect}
-              disabled={cal?.configured === false}
-              style={styles.calBtn}
-            >
-              Connect Google Calendar
-            </PrimaryButton>
-            <Pressable onPress={fetchStatus} hitSlop={8}>
-              <Text style={styles.calRefresh}>I've connected — refresh</Text>
-            </Pressable>
-          </>
-        )}
-
-        {!!calError && <Text style={styles.calErr}>{calError}</Text>}
+      <View style={{ gap: spacing.sm }}>
+        <SectionLabel>Integrations</SectionLabel>
+        <CalendarCard userId={user.user_id} />
       </View>
-
-      {p && (
-        <View style={styles.card}>
-          <Text style={styles.cardLabel}>Your preferences</Text>
-          <PrefSection label="Cuisines" values={p.cuisines} />
-          <PrefSection label="Dietary" values={p.dietary} />
-          <PrefSection label="Vibe" values={p.vibe} />
-          <PrefSection label="Avoid" values={p.avoid} variant="outline" />
-          {p.budget_per_person != null && (
-            <PrefSection label="Budget" values={[`$${p.budget_per_person} / person`]} variant="outline" />
-          )}
-          {p.max_distance_miles != null && (
-            <PrefSection label="Max distance" values={[`${p.max_distance_miles} mi`]} variant="outline" />
-          )}
-        </View>
-      )}
 
       <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
 
-      <View style={styles.actions}>
-        <PrimaryButton onPress={onSwitchAccount}>Switch account</PrimaryButton>
-        <GhostButton onPress={onLogout} style={styles.logout}>
-          Log out
-        </GhostButton>
+      <View style={s.actions}>
+        <Button title="Switch account" icon="users" variant="secondary" onPress={onSwitchAccount} />
+        <Pressable onPress={onLogout} hitSlop={8} accessibilityRole="button"><Text style={s.logout}>Log out</Text></Pressable>
       </View>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  scroll: { flex: 1 },
-  content: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 96 },
-
-  head: { alignItems: "center", marginBottom: 18 },
-  name: {
-    fontFamily: FONT.display,
-    fontSize: 28,
-    color: COLORS.text,
-    letterSpacing: -0.4,
-    marginTop: 12,
-  },
-  memberType: {
-    fontFamily: FONT.bold,
-    fontSize: 11,
-    color: COLORS.primary,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    marginTop: 4,
-  },
-  email: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted, marginTop: 6 },
-
-  pastCard: { backgroundColor: COLORS.card, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, padding: 18, marginTop: 14 },
-  pastLabel: { fontFamily: FONT.bold, fontSize: 11, color: COLORS.muted, letterSpacing: 1.2, marginBottom: 6 },
-  pastRow: { paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border },
-  pastTitle: { fontFamily: FONT.semibold, fontSize: 14, color: COLORS.text },
-  pastMeta: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted, marginTop: 2 },
-  card: {
-    backgroundColor: COLORS.card,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 18,
-  },
-  cardLabel: {
-    fontFamily: FONT.bold,
-    fontSize: 11,
-    color: COLORS.muted,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    marginBottom: 6,
-  },
-  prefBlock: { marginTop: 12 },
-  prefLabel: {
-    fontFamily: FONT.medium,
-    fontSize: 12.5,
-    color: COLORS.inkSoft,
-    marginBottom: 6,
-  },
-  prefChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-
-  actions: { marginTop: 22, gap: 10 },
-  logout: { borderColor: COLORS.border },
-
-  // Google Calendar
-  calCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 18,
-    marginTop: 14,
-  },
-  calHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
-  calTitle: { fontFamily: FONT.semibold, fontSize: 15, color: COLORS.text },
-  calConnected: {
-    fontFamily: FONT.semibold,
-    fontSize: 13,
-    color: COLORS.good,
-    marginBottom: 2,
-  },
-  calSub: {
-    fontFamily: FONT.regular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: COLORS.muted,
-    marginBottom: 12,
-  },
-  calBtn: { marginTop: 2 },
-  calRefresh: {
-    fontFamily: FONT.medium,
-    fontSize: 12.5,
-    color: COLORS.primary,
-    textAlign: "center",
-    marginTop: 10,
-  },
-  calRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
-  calBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
-  calBoxOn: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  calTick: { color: "#fff", fontSize: 12, fontFamily: FONT.bold },
-  calName: { flex: 1, fontFamily: FONT.regular, fontSize: 13.5, color: COLORS.text },
-  calErr: {
-    fontFamily: FONT.regular,
-    fontSize: 12.5,
-    color: COLORS.primary,
-    marginTop: 10,
-  },
-});
+const useStyles = makeStyles((colors) => ({
+  root: { flex: 1, backgroundColor: colors.surface },
+  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xl, maxWidth: 760, width: "100%", alignSelf: "center" },
+  head: { alignItems: "center", gap: 4 },
+  ring: { padding: 4, borderRadius: 56, borderWidth: 2, borderColor: colors.peachDeep },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
+  divider: { borderTopWidth: 1, borderTopColor: colors.hairSoft },
+  suggest: { gap: spacing.sm, backgroundColor: colors.surfaceTertiary, borderColor: colors.peachDeep },
+  what: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
+  intIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  intTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
+  calRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: 6 },
+  calBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  calBoxOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
+  calName: { flex: 1, fontFamily: fonts.regular, fontSize: 13.5, color: colors.onSurface },
+  err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  pastRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  pastTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
+  actions: { gap: spacing.lg, alignItems: "center" },
+  logout: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brandSecondary },
+}));

@@ -51,7 +51,7 @@ make accounts      # create seed/accounts.local.json (handle -> Google account) 
 make seed         # idempotent seed: 12 personas + 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test); `make seed ARGS=--all-groups` = the 17 scenario groups the tests use; make fresh = redo + seed
 make reset-demo   # delete local plans/chats/groups + agent short-term memory, reload the 4 demo groups (keeps people, preferences, calendars)
 make test-db      # DB tests on seatall_test (needs db-up);  make test = all API tests + make test-booking
-make api          # :8080      make web   # Expo web http://localhost:19006 (Metro :8081; needs Node 20)     make booking  # :8090
+make api          # :8080      make web   # Expo web http://localhost:19006 (Expo SDK 58 / React 19, Metro)     make booking  # :8090
 make eval-validate  # check the agent scenarios in apps/api/evals/scenarios (no Gemini)   make eval-routing  # the routing label set through real Jev   make eval-yes  # the booking yes check (rules + Jev)
 make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
 ```
@@ -65,15 +65,19 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 - `apps/api/app/registry/outings.yaml` + `outings.py` — the team's slim outing sheet (`docs/SeatAll_Outings_Slim.xlsx`, kept out of git; regenerate with `python3 scripts/build_outings.py`): 32 activities in 5 categories, each with where, how it's booked and the words Jev reads, plus 16 occasions in 7 rule groups. Estimates: hints only. Used by `app/agents/routing.py` (S24b: Jev answers What / Where / Occasion in one call, `SEATALL_ROUTING=on` by default since S24c batch 7).
 - `apps/api/app/agents/prompts/` — the system prompt as files (S24a): `identity.md`, `rules.md`, `tools.md` frozen; `strategy/` editable (GEPA may change only this; `restaurants.md` = finding places, `tables.md` = table check and booking; in routing `on` mode they and their tools are left out by level: `search` for a confident non-food outing, `none` at someone's home). Assembled by `app/agents/prompt.py`.
 - `apps/api/app/db/` — SQLAlchemy models (`models/`), `session.py` (`DATABASE_URL`), `base.py`.
-- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`, `0007_weather_trigger`.
+- `apps/api/migrations/versions/` — `0001_initial` (27 tables), `0002_group_aliases_norms`, `0003_plan_thread_id`, `0004_pending_actions`, `0005_booking_provider_fields`, `0006_agent_triggers`, `0007_weather_trigger`, `0008_conversation_reads` (unread counts), `0009_moods` (mood boards).
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
   uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
 - `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
 - `apps/api/app/persistence/calendar.py` + `app/security/crypto.py` — Google Calendar connections in Postgres, refresh token encrypted (KMS in prod, local key in dev). No SQLite anywhere in `apps/api`.
 - `apps/api/seed/` — `data.py`, `mock_calendars.json` (dev-only: only marks who "has a calendar" in a plan's scheduling summary; availability reads real connections),
   `accounts.local.json` (git-ignored test Gmail mapping).
+- `apps/api/app/services/place_photos.py` + `app/routers/places.py` — venue photos (UX refresh B3): `GET /api/places/photo?place_id=` finds the place's first Google photo and redirects to it (key stays on the server, browser keeps it a day); the web's `VenuePhoto` lays it over the card. Nothing stored; the agent's search is unchanged.
+- `apps/api/app/memory/profile_prefs.py` — your own preferences from the Profile and onboarding (`GET/PUT /api/me/preferences`, UX refresh B4): a field is replaced, `[]` = none, `declined` = prefer not to say, `field_meta.source` profile | onboarding. Web: `src/components/PreferencesPanel.tsx` (tiles + sheets), `src/prefs.ts` (choices, labels), `app/onboarding.tsx` + `OnboardingScreen.tsx` (offered on Home and Profile, never forced).
+- `apps/api/app/memory/moods.py` — mood boards (UX refresh B5, `GET/POST/DELETE /api/me/moods`, table `moods`). Web: the Moods tab, `mood/create`, `mood/result` (`src/components/MoodScreens.tsx`), `src/moods.ts` (the ten bundled inspiration pictures in `assets/moods/`, Unsplash licence, each tagged with one of our vibe words, and the request a mood becomes). "Find places" types the request into the private chat; nothing is sent until the person sends it.
 - `apps/fake_booking/` — booking service: `app/store.py` (SQL), `migrations/` (schema `booking`), `scripts/setup_database.py` (role + schema), own tests and README. SeatAll talks to it only via `app/services/booking_provider.py` (HTTP).
-- `apps/mobile/src/components/` — `MessagesScreen` (Chats tab: every group chat, plan chat and past 1:1 SeatAll chat; `GET /api/me/conversations`, `app/chat/hub.py`, read-only), `GroupChatScreen` (chat, vote cards, the organizer's "Remind to vote": `POST /api/plans/{id}/remind-votes`, once an hour), `BookPanel` (Book / Cancel), `PlanDetailScreen` (tap a plan on Home: time, place, guests, booking + cancellation window, I'm in / leave, cancel plan, open chat), `HomeScreen`, `NotificationsPanel`, `RichText`.
+- `apps/mobile/app/` — Expo Router routes (UX refresh step 3): `(tabs)/` = Home / Plans / Moods / Friends / Profile; `messages`, `chat/[id]`, `plan/[id]` (+ `change`, `time`, `place`: Suggest a change, UX refresh step 10), `friends/add` and `group/new` (Find friends, the 3-step Create group: `FriendFlows.tsx`, step 11a), `onboarding`, `concierge` (the private SeatAll chat, mounted once in `_layout.tsx` so it survives navigation). `_layout.tsx` = header (Messages icon, bell), calendar reconnect banner, notifications. `src/session.tsx` = who is signed in (kept in the browser until S12), `src/navigation.ts` = every jump between screens. `src/constants/theme.ts` + `src/components/ui/` = the shared theme and UI kit.
+- `apps/mobile/src/components/` — `MyPlansScreen` (the Plans tab, "My Plans": invitations with Accept / Decline, upcoming, drafts, can't make it; `/api/me/plans?all=true`; "Start a plan" opens the private SeatAll chat), `MessagesScreen` (the header's Messages icon: every group chat, plan chat and past 1:1 SeatAll chat; `GET /api/me/conversations`, `app/chat/hub.py`; unread counts on the rows and the icon, `app/chat/reads.py` + `src/unread.ts`, `POST /api/conversations/{id}/read`), `GroupChatScreen` (chat, vote cards, the organizer's "Remind to vote": `POST /api/plans/{id}/remind-votes`, once an hour), `BookPanel` (Book / Cancel), `PlanDetailScreen` (tap a plan on Home: time, place, guests, booking + cancellation window, I'm in / leave, cancel plan, open chat), `HomeScreen`, `NotificationsPanel`, `RichText`.
 - `docs/ARCHITECTURE.md` — the diagrams (system, agent run, confirmation gate, venue cancellation, data, deployment).
 - `apps/api/tests/fixtures/` — Beste's original mock personas/groups (fixed `user_001` ids) for the
   resolution scenario tests; `tests/db/` = tests against real Postgres.
@@ -81,7 +85,7 @@ Gemini needs `gcloud auth application-default login` on the Mac (Anu does this h
 ## Status (update this section after every commit)
 
 Branch `feature/postgres-memory` (tracks origin; many local commits are **not pushed**: push only when Anu asks).
-Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` (rewritten by `npm install`) is deliberately left uncommitted.
+Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` is committed since the SDK 58 upgrade (branch `feature/ux-refresh`).
 
 **Done and committed (local):**
 - S1–S2 Postgres + schema; S4 seed (12 people + **4 demo groups**: Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test; `make reset-demo`); S5 directory adapter; S6 short-term memory.
@@ -106,7 +110,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 
 - **Availability-first:** partly done in S24d: `scout_venues` checks the top 5 places for a table before they're shown (`app/services/venue_scout.py`). Still open: the demo restaurants only have dinner seatings (17:00, 18:30, 20:00, 21:30), so lunch and brunch get "other times" until the booking service has daytime slots (Alberto).
 - Booking needs at least one vote and the top choice (a tie for the top is fine), in chat and on the button (decided 2026-10-26; `plan_status.vote_refusal`). The organizer's "Remind to vote" is built (button and `@SeatAll remind everyone to vote`, PR #34).
-- Tagging friends in chat; web screens for suggestions / notes; group rename; starting a plan from plain chat.
+- Tagging friends in chat; web screens for notes; group rename; starting a plan from plain chat.
 - `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.
 - Four real emails remain in git history (`tests/fixtures/mock_users.py` was fixed in 688f5de); removing them needs a history rewrite and force-push, which needs Anu's approval.
 - `make migrate-redo` and `make db-reset` wipe the dev database (keep using `make reset-demo` for a clean chat).

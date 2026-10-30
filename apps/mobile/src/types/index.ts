@@ -114,6 +114,8 @@ export type Suggestion = { id: string; field: string; value: string; quote: stri
 
 export type PlanView = {
   id: string;
+  title?: string | null;
+  group_id?: string | null;
   status: string;
   is_past?: boolean;
   organizer_id: string;
@@ -132,7 +134,7 @@ export type PlanView = {
     user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;
     response_status: "pending" | "accepted" | "declined";
   }[];
-  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null }[];
+  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null; place_id?: string | null }[];
   bookings?: {
     id: string; option_id: string; status: string; start_at: string; party_size: number;
     confirmation_number: string | null; cancelled_reason?: string | null;
@@ -142,9 +144,13 @@ export type PlanView = {
 
 export type PlanSummary = {
   id: string; title: string | null; status: string; venue_name: string | null; booked: boolean;
+  venue_place_id?: string | null;      // for the venue photo (B3)
   confirmation_number: string | null; start_at: string | null; timezone: string;
   accepted: number; people: number;
   my_rsvp?: "pending" | "accepted" | "declined" | null;   // this person's answer (null: not in the plan)
+  // the Plans tab (QA §5c)
+  is_organizer?: boolean; organizer_name?: string | null; people_names?: string[];
+  party_size?: number | null; i_voted?: boolean; created_at?: string | null;
   group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
   is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
@@ -167,6 +173,7 @@ export type ConversationItem = {
   last_text: string | null;
   last_sender: string | null;
   last_at: string | null;
+  unread?: number;                   // messages from others since you last read it (B1)
 };
 
 export type PrivateChat = { plan_id: string; thread_id: string; title: string; messages: ConvMessage[] };

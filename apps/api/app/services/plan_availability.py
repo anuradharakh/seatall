@@ -198,3 +198,38 @@ def compute(people: list[dict], tz_name: str, now: datetime | None = None, days:
             check_with.append(name)
     return {"windows": windows, "sources": sources, "proposals": proposals, "note": note, "based_on": based_on,
             "check_with": check_with}
+
+
+# The start times a time picker offers each day (brunch, lunch, evening), each checked for PROPOSAL_LENGTH.
+SLOT_TIMES = (time(10, 0), time(12, 0), time(13, 0), time(18, 0), time(19, 0), time(20, 0))
+
+
+def counts(people: list[dict], tz_name: str, now: datetime | None = None, days: int = 14,
+           slot_times=SLOT_TIMES) -> dict:
+    """For each day ahead and each start time in `slot_times`: how many people are free for PROPOSAL_LENGTH, as
+    counts only. Same sources as compute(): a calendar or entered times say who is free (`free` of `of`); usual times
+    only say what fits someone's usual times (`fits_usual_times` of `of_usual`); `unknown` people have neither."""
+    tz = ZoneInfo(tz_name)
+    now = now or datetime.now(timezone.utc)
+    bounds = _bounds(now, tz, days)
+    known, usual, unknown = [], [], 0
+    for p in people:
+        if p.get("busy") is not None:
+            known.append(_subtract(bounds, p["busy"]))
+        elif p.get("slots"):
+            known.append(_clip(p["slots"], bounds))
+        elif p.get("preferred"):
+            usual.append(_from_preferred(p["preferred"], bounds, tz))
+        else:
+            unknown += 1
+    times = []
+    for bs, _ in bounds:
+        for t in slot_times:
+            start = datetime.combine(bs.astimezone(tz).date(), t, tzinfo=tz)
+            end = start + PROPOSAL_LENGTH
+            if start <= now:
+                continue
+            fits = lambda free: any(s <= start and end <= e for s, e in free)
+            times.append({**_window(start, end, tz), "free": sum(map(fits, known)), "of": len(known),
+                          "fits_usual_times": sum(map(fits, usual)), "of_usual": len(usual)})
+    return {"times": times, "people": len(people), "unknown": unknown}

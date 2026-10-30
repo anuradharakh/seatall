@@ -3,12 +3,16 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.chat import agent_runner, gate, reply_classifier, service
+from app.chat import agent_runner, gate, reads, reply_classifier, service
 from app.chat.service import ChatError
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
 
 _STATUS = {"not_found": 404, "forbidden": 403, "invalid": 422}
+
+
+class MarkRead(BaseModel):
+    up_to: int | None = None           # the newest message id the person has seen; none = the chat's newest
 
 
 class NewMessage(BaseModel):
@@ -46,5 +50,14 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
 def get_messages(conversation_id: str, user_id: str, before: int | None = None, limit: int = service.DEFAULT_PAGE):
     try:
         return service.list_messages(user_id, conversation_id, before, limit)
+    except ChatError as exc:
+        _raise(exc)
+
+
+@router.post("/{conversation_id}/read")
+def post_read(conversation_id: str, user_id: str, body: MarkRead | None = None):
+    """Mark the chat read up to a message (unread counts, UX refresh B1). Only people in the chat."""
+    try:
+        return reads.mark_read(user_id, conversation_id, body.up_to if body else None)
     except ChatError as exc:
         _raise(exc)

@@ -497,9 +497,44 @@ CHECK: exactly the key matching `kind` is set. Who can read: `assistant` → own
 
 CHECK: `text` or `card` present. Index `(conversation_id, id)`. Read receipts are not in scope (CV-12).
 
+### `conversation_reads` (migration `0008`, UX refresh B1)
+
+How far each person has read each chat, for WhatsApp-style unread counts. Private to that person: nobody else
+sees it, so it is not a read receipt (CV-12).
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `conversation_id` | uuid | Yes | | PK, FK → `conversations` (cascade) | |
+| `user_id` | uuid | Yes | | PK, FK → `users` (cascade) | |
+| `last_read_message_id` | bigint | Yes | | no FK (like `last_message_id`) | Messages up to and including this id are read |
+| `updated_at` | timestamptz | Yes | `now()` | | |
+
+No row = nothing read yet. Unread = messages after the marker that someone else sent, not deleted
+(`app/chat/reads.py`). The marker only moves forward and never past the chat's newest message. The 1:1 SeatAll chats
+share one marker (the `assistant` conversation's). The migration started every existing chat as read for its current
+members (decided 2026-10-29).
+
 ---
 
 ## 2.6 Learning — long-term memory tables we own
+
+### `moods` (migration `0009`, UX refresh B5)
+
+A saved mood board: inspiration pictures someone picked, their vibes and a few words of context. Private to its
+owner (`GET/POST/DELETE /api/me/moods`, `app/memory/moods.py`; someone else's is "not found"). It never searches by
+itself: the web turns it into a request typed into the person's private SeatAll chat, which they send.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `user_id` | uuid | Yes | | FK → `users` (cascade) | The owner |
+| `title` | text | Yes | | 1–60 chars | |
+| `pictures` | text[] | Yes | | 1–12 items | Keys of the app's built-in pictures (`apps/mobile/assets/moods`), not URLs |
+| `vibes` | text[] | Yes | `'{}'` | ≤ 5 | Our vibe words (lower case), the Profile's vocabulary |
+| `context` | text | No | | ≤ 200 chars | |
+| `created_at` | timestamptz | Yes | `now()` | | Index `(user_id, created_at)` |
+
+Up to 50 moods per person (checked in code).
 
 ### `user_signals` — recomputed nightly
 

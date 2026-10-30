@@ -153,7 +153,7 @@ Everyone's database gets the **same** people and groups with the same ids (they 
 ```bash
 make api        # API on http://localhost:8080 (restarts itself when you edit code)
 make booking    # booking service on http://localhost:8090 (needs make migrate first)
-make web        # web app on http://localhost:19006 (Expo's Metro manifest is on :8081)
+make web        # web app on http://localhost:19006 (Expo SDK 58, served by Metro)
 ```
 
 `make status` shows what is running.
@@ -222,7 +222,7 @@ Start at [`docs/README.md`](./docs/README.md). The ones you will use most:
 | `docker: command not found` | Open Docker Desktop, or fix your PATH |
 | Gemini says `DefaultCredentialsError` | Run the two `gcloud auth application-default` commands above |
 | `gcloud: command not found` after installing | Open a new terminal tab |
-| Web app is blank at `:8081` | That port only serves Expo's manifest: use `http://localhost:19006` |
+| `make web` fails on install after a `git pull` | The web app moved to Expo SDK 58: delete `apps/mobile/node_modules` and run `make web` again |
 | Calendar connect says "Access blocked" | Your Google account must be listed under *Test users* in the Google Cloud console (Audience), and the app's scopes under *Data Access* |
 | Calendar was connected last week and now asks to reconnect | Expected: in Google's testing mode connections expire after 7 days |
 | New tables missing after `git pull` | Run `make migrate` |

@@ -225,6 +225,12 @@ def get_availability_for_plan(plan_id: str, user_id: str):
     return {"my_slots": mine, **_act(availability_store.for_plan, thread, [], plan_tz)}
 
 
+@router.get("/{plan_id}/free-times")
+def get_free_times(plan_id: str, user_id: str, days: int = 14):
+    """How many of the plan's people are free at each usual start time over the next `days` (counts only)."""
+    return _act(availability_store.free_times, plan_id, user_id, days)
+
+
 @router.post("/{plan_id}/complete")
 def complete_plan(plan_id: str, user_id: str, background: BackgroundTasks):
     """The organizer marks a booked plan as done; SeatAll then learns from it in the background."""

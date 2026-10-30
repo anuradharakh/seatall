@@ -1,16 +1,25 @@
+import Feather from "@react-native-vector-icons/feather";
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, TextInput, Pressable, StyleSheet, Linking } from "react-native";
+import { View, Text, TextInput, Linking, ActivityIndicator } from "react-native";
 
-import { COLORS } from "../constants/colors";
-import { FONT } from "../constants/typography";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { BookOverrides, BookResult, bookPlan, calendarFileUrl, cancelBooking, cancelPlan } from "../services/chatApi";
+import { Body, Button, Card, Chip, Kicker, Title } from "./ui";
 
 const LABEL: Record<string, string> = { phone: "Mobile number", party_size: "Party size", date: "Date (YYYY-MM-DD)", time_of_day: "Time (e.g. 6:30pm)" };
+
+// The server's summary ends with "Heads up: …" when someone hasn't answered; shown apart so it isn't missed.
+const splitHeadsUp = (summary?: string) => {
+  const [main, ...rest] = (summary ?? "").split(" Heads up: ");
+  return { main, headsUp: rest.join(" Heads up: ") || null };
+};
 
 /** Book a venue for the plan: shows exactly what will be booked (and any fee), then books on the organizer's click. */
 export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone }: {
   userId: string; planId: string; optionId: string; venueName: string; onClose: () => void; onDone: () => void;
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [result, setResult] = useState<BookResult | null>(null);
   const [overrides, setOverrides] = useState<BookOverrides>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -42,54 +51,65 @@ export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone
 
   const missing = result?.missing ?? [];
   const ready = result?.reason === "needs_confirmation";
+  const { main, headsUp } = splitHeadsUp(result?.confirmation?.summary);
 
   return (
-    <View style={styles.panel}>
-      <Text style={styles.kicker}>BOOK {venueName.toUpperCase()}</Text>
-      {busy && <Text style={styles.body}>Checking the table…</Text>}
-      {!!error && <Text style={styles.err}>{error}</Text>}
+    <Card style={s.panel}>
+      <Kicker style={{ color: colors.brandPrimary }}>Review & book</Kicker>
+      <Title style={s.venue}>{venueName}</Title>
+      {busy && (
+        <View style={s.row}><ActivityIndicator color={colors.brandPrimary} /><Body muted>Checking the table…</Body></View>
+      )}
+      {!!error && <Text style={s.err}>{error}</Text>}
 
       {!busy && result?.booked && (
         <>
-          <Text style={styles.done}>Booked ✓</Text>
-          <Text style={styles.body}>{result.message}</Text>
-          <Pressable onPress={onClose} style={styles.ghost}><Text style={styles.ghostText}>Close</Text></Pressable>
+          <View style={s.row}><Feather name="check-circle" size={20} color={colors.success} /><Text style={s.done}>Booked ✓</Text></View>
+          <Body style={s.body}>{result.message}</Body>
+          <View style={s.row}><Button title="Close" variant="outline" small onPress={onClose} /></View>
         </>
       )}
 
       {!busy && !result?.booked && ready && (
         <>
-          <Text style={styles.body}>{result?.confirmation?.summary}</Text>
-          <View style={styles.row}>
-            <Pressable onPress={() => run(true, overrides)} style={styles.go}><Text style={styles.goText}>Confirm booking</Text></Pressable>
-            <Pressable onPress={onClose} style={styles.ghost}><Text style={styles.ghostText}>Not now</Text></Pressable>
+          <View style={s.summary}>
+            <Feather name="calendar" size={16} color={colors.brandPrimary} />
+            <Body style={[s.body, { flex: 1 }]}>{main}</Body>
+          </View>
+          {!!headsUp && (
+            <View style={s.headsUp}>
+              <Feather name="alert-circle" size={15} color={colors.warning} />
+              <Body style={[s.body, { flex: 1 }]}><Text style={s.bold}>Heads up: </Text>{headsUp}</Body>
+            </View>
+          )}
+          <View style={s.row}>
+            <Button title="Confirm booking" icon="check" small onPress={() => run(true, overrides)} />
+            <Button title="Not now" variant="outline" small onPress={onClose} />
           </View>
         </>
       )}
 
       {!busy && !result?.booked && !ready && !!result && (
         <>
-          <Text style={styles.body}>{result.message}</Text>
+          <Body style={s.body}>{result.message}</Body>
           {missing.map((k) => (
-            <TextInput key={k} style={styles.input} placeholder={LABEL[k] || k} placeholderTextColor={COLORS.faint}
+            <TextInput key={k} style={s.input} placeholder={LABEL[k] || k} placeholderTextColor={colors.faint}
               value={typed[k] || ""} onChangeText={(v) => setTyped((t) => ({ ...t, [k]: v }))}
               keyboardType={k === "phone" || k === "party_size" ? "phone-pad" : "default"} />
           ))}
           {!!result.alternatives?.length && (
-            <View style={styles.row}>
-              {result.alternatives.map((t) => (
-                <Pressable key={t} onPress={() => pickTime(t)} style={styles.chip}><Text style={styles.chipText}>{t}</Text></Pressable>
-              ))}
+            <View style={s.row}>
+              {result.alternatives.map((t) => <Chip key={t} label={t} icon="clock" tone="white" onPress={() => pickTime(t)} />)}
             </View>
           )}
-          <View style={styles.row}>
-            {missing.length > 0 && <Pressable onPress={recheck} style={styles.go}><Text style={styles.goText}>Check again</Text></Pressable>}
-            <Pressable onPress={onClose} style={styles.ghost}><Text style={styles.ghostText}>Close</Text></Pressable>
+          <View style={s.row}>
+            {missing.length > 0 && <Button title="Check again" small onPress={recheck} />}
+            <Button title="Close" variant="outline" small onPress={onClose} />
           </View>
         </>
       )}
-      {!busy && !!error && <Pressable onPress={onClose} style={styles.ghost}><Text style={styles.ghostText}>Close</Text></Pressable>}
-    </View>
+      {!busy && !!error && <View style={s.row}><Button title="Close" variant="outline" small onPress={onClose} /></View>}
+    </Card>
   );
 }
 
@@ -98,6 +118,8 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
   userId: string; planId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
   calendarUrl?: string | null;   // the plan's pre-filled Google Calendar link (only for an upcoming booking)
 }) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,56 +145,54 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
   };
 
   return (
-    <View style={styles.banner}>
-      <Text style={styles.kicker}>BOOKED ✓</Text>
-      <Text style={styles.bannerTitle}>{venueName}</Text>
-      <Text style={styles.body}>{when}{code ? ` · ${code}` : ""}</Text>
+    <Card style={s.banner}>
+      <View style={s.row}>
+        <Feather name="check-circle" size={16} color={colors.success} />
+        <Kicker style={{ color: colors.success }}>Booked</Kicker>
+      </View>
+      <Title style={s.venue}>{venueName}</Title>
+      <Body style={s.body}>{when}{code ? ` · ${code}` : ""}</Body>
       {!!calendarUrl && (
-        <View style={styles.row}>
-          <Pressable onPress={() => Linking.openURL(calendarUrl)} style={styles.chip}>
-            <Text style={styles.chipText}>Add to Google Calendar</Text>
-          </Pressable>
-          <Pressable onPress={() => Linking.openURL(calendarFileUrl(userId, planId))} style={styles.chip}>
-            <Text style={styles.chipText}>Apple / Outlook (.ics)</Text>
-          </Pressable>
+        <View style={s.row}>
+          <Button title="Add to Google Calendar" icon="calendar" variant="outline" small onPress={() => Linking.openURL(calendarUrl)} />
+          <Button title="Apple / Outlook (.ics)" icon="download" variant="outline" small onPress={() => Linking.openURL(calendarFileUrl(userId, planId))} />
         </View>
       )}
-      {!!error && <Text style={styles.err}>{error}</Text>}
+      {!!error && <Text style={s.err}>{error}</Text>}
       {isOrganizer && !asking && (
-        <Pressable disabled={busy} onPress={preview} style={styles.ghost}><Text style={styles.ghostText}>Cancel booking</Text></Pressable>
+        <View style={s.row}><Button title="Cancel booking" variant="secondary" small loading={busy} onPress={preview} /></View>
       )}
       {!!asking && (
-        <>
-          <Text style={styles.body}>{asking}</Text>
-          <Text style={styles.body}>
+        <View style={s.ask}>
+          <Body style={s.body}>{asking}</Body>
+          <Body style={s.body}>
             Cancel just the table and the plan stays on, so you can book again. Or cancel the whole plan: everyone is told.
-          </Text>
-          <View style={styles.row}>
-            <Pressable disabled={busy} onPress={confirm} style={styles.danger}><Text style={styles.goText}>Cancel the table only</Text></Pressable>
-            <Pressable disabled={busy} onPress={endPlan} style={styles.danger}><Text style={styles.goText}>Cancel the whole plan</Text></Pressable>
-            <Pressable onPress={() => setAsking(null)} style={styles.ghost}><Text style={styles.ghostText}>Keep it</Text></Pressable>
+          </Body>
+          <View style={s.row}>
+            <Button title="Cancel the table only" variant="danger" small disabled={busy} onPress={confirm} />
+            <Button title="Cancel the whole plan" variant="danger" small disabled={busy} onPress={endPlan} />
+            <Button title="Keep it" variant="outline" small onPress={() => setAsking(null)} />
           </View>
-        </>
+        </View>
       )}
-    </View>
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { marginTop: 10, backgroundColor: COLORS.paperDeep, borderWidth: 1, borderColor: COLORS.border, borderRadius: 18, padding: 14, gap: 8 },
-  banner: { marginTop: 10, backgroundColor: COLORS.paperDeep, borderWidth: 2, borderColor: COLORS.good, borderRadius: 18, padding: 14, gap: 6 },
-  kicker: { fontFamily: FONT.bold, fontSize: 10.5, color: COLORS.primary, letterSpacing: 1.2 },
-  bannerTitle: { fontFamily: FONT.display, fontSize: 20, color: COLORS.text },
-  body: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: COLORS.text },
-  done: { fontFamily: FONT.display, fontSize: 20, color: COLORS.good },
-  err: { fontFamily: FONT.regular, fontSize: 12.5, color: COLORS.primary },
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 4 },
-  go: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, backgroundColor: COLORS.good },
-  danger: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, backgroundColor: COLORS.primary },
-  goText: { fontFamily: FONT.bold, fontSize: 13, color: "#fff" },
-  ghost: { alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border },
-  ghostText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.muted },
-  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: COLORS.primary },
-  chipText: { fontFamily: FONT.semibold, fontSize: 12.5, color: COLORS.primary },
-  input: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontFamily: FONT.regular, fontSize: 14, color: COLORS.text },
-});
+const useStyles = makeStyles((colors) => ({
+  panel: { marginTop: spacing.sm, gap: spacing.sm, backgroundColor: colors.paperDeep, borderColor: colors.border },
+  banner: { marginTop: spacing.sm, gap: spacing.sm, borderWidth: 1.5, borderColor: colors.success },
+  venue: { fontFamily: fonts.display, fontSize: 22, lineHeight: 26 },
+  body: { fontSize: 14, lineHeight: 20, color: colors.inkSoft },
+  bold: { fontFamily: fonts.semibold, color: colors.onSurface },
+  done: { fontFamily: fonts.display, fontSize: 22, color: colors.success },
+  err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, alignItems: "center" },
+  summary: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start", padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
+  headsUp: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start", padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.warningSoft },
+  ask: { gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.hairSoft },
+  input: {
+    backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
+    paddingHorizontal: spacing.md, paddingVertical: 10, fontFamily: fonts.regular, fontSize: 14, color: colors.onSurface,
+  },
+}));

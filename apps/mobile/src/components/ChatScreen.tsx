@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import Feather from "@react-native-vector-icons/feather";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -6,23 +7,19 @@ import {
   Pressable,
   FlatList,
   ScrollView,
-  StyleSheet,
   Animated,
   Easing,
   Linking,
 } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
-import { COLORS } from "../constants/colors";
-import { FONT } from "../constants/typography";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { Message, Place, PrivateChat, Reservation, User } from "../types";
-import Avatar from "./Avatar";
-import Chip from "./Chip";
 import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { setAreaNearMe, stepPlanBudget } from "../services/chatApi";
-import PhotoPlaceholder from "./PhotoPlaceholder";
-import { SparkleIcon, ArrowRightIcon, StarIcon, PinIcon, CheckIcon } from "./Icons";
+import { AgentAvatar, Badge, Button, Caption, Chip, IconButton } from "./ui";
+import { VenuePhoto } from "./VenuePhoto";
 
 type Props = {
   selectedUser: User;
@@ -33,12 +30,12 @@ type Props = {
   // A past 1:1 chat to reopen (from the Messages hub): its history and the chat id to continue with.
   resume?: PrivateChat | null;
   onResumeConsumed?: () => void;
+  onBack?: () => void;
 };
 
 type TraceStep = { id: number; text: string };
 
 const SUGGESTIONS = ["Why this pick?", "Cheaper option", "Closer to me"];
-const CARD_TONES = ["sage", "rose", "warm", "clay", "dim"] as const;
 
 // Each chat is its own conversation on the backend. A fresh id per chat means old
 // chats never bleed into new ones — SeatAll still knows your saved profile, but it
@@ -53,7 +50,10 @@ export default function ChatScreen({
   onOpenSharedChat,
   resume,
   onResumeConsumed,
+  onBack,
 }: Props) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const [text, setText] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
@@ -229,31 +229,37 @@ export default function ChatScreen({
     }
   };
 
+  // Stay at the newest message (see GroupChatScreen: on the web set the scroll element's position directly).
+  const listRef = useRef<FlatList<Message>>(null);
+  const toEnd = useCallback(() => {
+    setTimeout(() => {
+      const node = (listRef.current as any)?.getScrollableNode?.();
+      if (node && typeof node.scrollHeight === "number") node.scrollTop = node.scrollHeight;
+      else listRef.current?.scrollToEnd({ animated: false });
+    }, 0);
+  }, []);
+  useEffect(() => { toEnd(); }, [messages.length, steps.length, places, loading, toEnd]);
+
   return (
     <View style={styles.screen}>
-      {/* Context strip */}
-      <View style={styles.context}>
-        <View>
-          <Text style={styles.contextTitle}>New plan</Text>
-          <Text style={styles.contextSub}>Planning as {selectedUser.name}</Text>
+      {/* Header: your private planner */}
+      <View style={styles.header}>
+        {onBack ? <IconButton icon="arrow-left" onPress={onBack} testID="concierge-back" /> : null}
+        <AgentAvatar size={36} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title} numberOfLines={1}>SeatAll Concierge</Text>
+          <Caption numberOfLines={1}>Your private planner · planning as {selectedUser.name}</Caption>
         </View>
-        <View style={styles.contextRight}>
-          <Pressable
-            onPress={startNewChat}
-            disabled={loading}
-            style={[styles.newChatBtn, loading && styles.newChatBtnDisabled]}
-          >
-            <Text style={styles.newChatText}>New chat</Text>
-          </Pressable>
-          <Avatar name={selectedUser.name} size={30} tone="clay" />
-        </View>
+        <Button title="New chat" variant="outline" small icon="plus" onPress={startNewChat} disabled={loading} />
       </View>
 
       <FlatList
+        ref={listRef}
         style={styles.thread}
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.threadContent}
+        onContentSizeChange={toEnd}
         renderItem={({ item }) => <Bubble message={item} onOpenSharedChat={onOpenSharedChat} />}
         ListFooterComponent={
           <>
@@ -275,9 +281,7 @@ export default function ChatScreen({
             {places.length > 0 && !loading && (
               <View style={styles.suggestions}>
                 {SUGGESTIONS.map((s) => (
-                  <Pressable key={s} onPress={() => onSuggestion(s)}>
-                    <Chip variant="ghost">{s}</Chip>
-                  </Pressable>
+                  <Chip key={s} label={s} tone="white" onPress={() => onSuggestion(s)} />
                 ))}
               </View>
             )}
@@ -285,28 +289,27 @@ export default function ChatScreen({
         }
       />
 
-      {/* Input pill */}
-      <View style={styles.inputWrap}>
-        <View style={styles.inputPill}>
-          <TextInput
-            style={styles.input}
-            placeholder="Ask SeatAll…"
-            value={text}
-            onChangeText={setText}
-            placeholderTextColor={COLORS.faint}
-            onSubmitEditing={() => sendMessage()}
-            returnKeyType="send"
-            blurOnSubmit={false}
-            editable={!loading}
-          />
-          <Pressable
-            style={styles.sendBtn}
-            onPress={() => sendMessage()}
-            disabled={loading}
-          >
-            <ArrowRightIcon color="#fff" size={16} />
-          </Pressable>
-        </View>
+      {/* Composer */}
+      <View style={styles.composer}>
+        <TextInput
+          style={styles.input}
+          placeholder="Ask SeatAll…"
+          value={text}
+          onChangeText={setText}
+          placeholderTextColor={colors.faint}
+          onSubmitEditing={() => sendMessage()}
+          returnKeyType="send"
+          blurOnSubmit={false}
+          editable={!loading}
+        />
+        <Pressable
+          style={[styles.sendBtn, (loading || !text.trim()) && { opacity: 0.4 }]}
+          onPress={() => sendMessage()}
+          disabled={loading}
+          accessibilityLabel="Send"
+        >
+          <Feather name="arrow-up" size={18} color={colors.onBrandPrimary} />
+        </Pressable>
       </View>
     </View>
   );
@@ -316,40 +319,40 @@ function Bubble({ message, onOpenSharedChat }: {
   message: Message;
   onOpenSharedChat?: (conversationId: string, title: string) => void;
 }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const isUser = message.sender === "user";
-  return (
-    <View
-      style={[
-        styles.bubble,
-        isUser ? styles.userBubble : styles.agentBubble,
-      ]}
-    >
-      {!isUser && (
-        <View style={styles.bubbleBrand}>
-          <SparkleIcon color={COLORS.primary} size={12} />
-          <Text style={styles.bubbleBrandText}>SeatAll</Text>
-        </View>
-      )}
-      {isUser ? (
+  if (isUser) {
+    return (
+      <View style={[styles.bubble, styles.userBubble]}>
         <Text style={[styles.bubbleText, styles.userBubbleText]}>{message.text}</Text>
-      ) : (
+      </View>
+    );
+  }
+  return (
+    <View style={styles.agentRow}>
+      <AgentAvatar size={30} />
+      <View style={[styles.bubble, styles.agentBubble]}>
+        <Text style={styles.agentName}>@SeatAll</Text>
         <RichText text={message.text} style={styles.bubbleText} />
-      )}
-      {!!message.sharedChat && !!onOpenSharedChat && (
-        <Pressable
-          style={styles.sharedChatButton}
-          accessibilityRole="button"
-          onPress={() => onOpenSharedChat(message.sharedChat!.conversation_id, `Plan with ${message.sharedChat!.with.join(" & ")}`)}
-        >
-          <Text style={styles.sharedChatButtonText}>Continue in the shared chat with {message.sharedChat.with.join(" & ")}</Text>
-          <ArrowRightIcon color={COLORS.card} size={14} />
-        </Pressable>
-      )}
+        {!!message.sharedChat && !!onOpenSharedChat && (
+          <Pressable
+            style={styles.sharedChatButton}
+            accessibilityRole="button"
+            onPress={() => onOpenSharedChat(message.sharedChat!.conversation_id, `Plan with ${message.sharedChat!.with.join(" & ")}`)}
+          >
+            <Text style={styles.sharedChatButtonText}>Continue in the shared chat with {message.sharedChat.with.join(" & ")}</Text>
+            <Feather name="arrow-right" size={14} color={colors.onBrandPrimary} />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
 
 function ThinkingTrace({ steps }: { steps: TraceStep[] }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const pulse = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
@@ -379,67 +382,55 @@ function ThinkingTrace({ steps }: { steps: TraceStep[] }) {
     : [{ id: -1, text: "Getting started…" }];
 
   return (
-    <View style={styles.trace}>
-      <View style={styles.bubbleBrand}>
-        <SparkleIcon color={COLORS.primary} size={12} />
-        <Text style={styles.bubbleBrandText}>SeatAll is thinking…</Text>
-      </View>
-      {shown.map((s, i) => {
-        const isActive = i === shown.length - 1;
-        return (
-          <View key={s.id} style={styles.traceRow}>
-            <View style={[styles.traceDotWrap, !isActive && styles.traceDotWrapDone]}>
-              {isActive ? (
-                <Animated.View style={[styles.traceDot, { opacity: pulse }]} />
-              ) : (
-                <CheckIcon color={COLORS.good} size={10} />
-              )}
+    <View style={[styles.agentRow, { marginTop: spacing.md }]}>
+      <AgentAvatar size={30} />
+      <View style={[styles.bubble, styles.agentBubble]}>
+        <Text style={styles.agentName}>SeatAll is thinking…</Text>
+        {shown.map((s, i) => {
+          const isActive = i === shown.length - 1;
+          return (
+            <View key={s.id} style={styles.traceRow}>
+              <View style={[styles.traceDotWrap, !isActive && styles.traceDotWrapDone]}>
+                {isActive ? (
+                  <Animated.View style={[styles.traceDot, { opacity: pulse }]} />
+                ) : (
+                  <Feather name="check" size={10} color={colors.success} />
+                )}
+              </View>
+              <Text style={[styles.traceText, !isActive && styles.traceTextDone]}>
+                {s.text}
+              </Text>
             </View>
-            <Text style={[styles.traceText, !isActive && styles.traceTextDone]}>
-              {s.text}
-            </Text>
-          </View>
-        );
-      })}
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 function VenueCard({ place, index }: { place: Place; index: number }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
   const isTop = index === 0;
-  const tone = CARD_TONES[index % CARD_TONES.length];
+  const meta = [place.rating != null ? `★ ${place.rating}` : null, priceLabel(place.price_level)].filter(Boolean).join(" · ");
   return (
-    <View style={[styles.card, isTop && styles.cardTop]}>
-      <PhotoPlaceholder label="venue" tone={tone} radius={0} style={styles.cardPhoto} />
+    <View style={[styles.card, isTop && styles.cardTopPick]}>
+      {/* the place's photo behind its name; without one, the dark tile */}
+      <View style={styles.cardTop}>
+        <VenuePhoto placeId={place.place_id} width={480} shade />
+        <View style={styles.pills}>
+          <Text style={styles.matchPill}>
+            {place.group_match_score != null ? `${place.group_match_score}% match` : isTop ? "Top pick" : "Match"}
+          </Text>
+        </View>
+        <Text style={styles.cardTitle} numberOfLines={1}>{place.name}</Text>
+        <Text style={styles.cardSub} numberOfLines={1}>{meta}</Text>
+      </View>
       <View style={styles.cardBody}>
-        <View style={styles.cardChipRow}>
-          <Chip variant={isTop ? "clay" : "solid"} size="sm">
-            {place.group_match_score != null
-              ? `${place.group_match_score}% match`
-              : isTop
-              ? "Top pick"
-              : "Match"}
-          </Chip>
-        </View>
-        <Text style={styles.cardTitle} numberOfLines={1}>
-          {place.name}
-        </Text>
-        <View style={styles.cardMeta}>
-          {place.rating != null && (
-            <>
-              <StarIcon color={COLORS.amber} size={12} />
-              <Text style={styles.cardMetaText}> {place.rating} · </Text>
-            </>
-          )}
-          <Text style={styles.cardMetaText}>{priceLabel(place.price_level)}</Text>
-        </View>
         {!!place.address && (
           <View style={styles.cardAddr}>
-            <PinIcon color={COLORS.faint} size={11} />
-            <Text style={styles.cardAddrText} numberOfLines={1}>
-              {" "}
-              {place.address}
-            </Text>
+            <Feather name="map-pin" size={11} color={colors.faint} />
+            <Text style={styles.cardAddrText} numberOfLines={1}>{place.address}</Text>
           </View>
         )}
         {!!place.reservation && <ReservationRow reservation={place.reservation} />}
@@ -449,6 +440,7 @@ function VenueCard({ place, index }: { place: Place; index: number }) {
 }
 
 function ReservationRow({ reservation }: { reservation: Reservation }) {
+  const styles = useStyles();
   const { status, for_time, opentable_search_url } = reservation;
   const label =
     status === "reservable"
@@ -459,240 +451,82 @@ function ReservationRow({ reservation }: { reservation: Reservation }) {
       ? "Walk-in only"
       : "Check availability";
   const canBook = status !== "walk_in_only" && !!opentable_search_url;
-  const dotColor =
-    status === "reservable"
-      ? COLORS.primary
-      : status === "walk_in_only"
-      ? COLORS.faint
-      : COLORS.amber;
+  const tone = status === "reservable" ? "green" : status === "walk_in_only" ? "sand" : "amber";
 
   return (
     <View style={styles.resvRow}>
-      <View style={[styles.resvDot, { backgroundColor: dotColor }]} />
-      <Text style={styles.resvText}>{label}</Text>
+      <Badge label={label} tone={tone} />
       {canBook && (
-        <Pressable
-          onPress={() => Linking.openURL(opentable_search_url!)}
-          style={styles.resvBtn}
-        >
-          <Text style={styles.resvBtnText}>Book on OpenTable</Text>
-        </Pressable>
+        <Button small variant="outline" title="Book on OpenTable" onPress={() => Linking.openURL(opentable_search_url!)} />
       )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
+const useStyles = makeStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.surface },
 
-  context: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 18,
-    paddingTop: 4,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.hairSoft,
+  header: {
+    flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm,
+    borderBottomWidth: 1, borderBottomColor: colors.hairSoft,
   },
-  contextTitle: { fontFamily: FONT.semibold, fontSize: 14, color: COLORS.text },
-  contextSub: { fontFamily: FONT.regular, fontSize: 11, color: COLORS.muted, marginTop: 1 },
-  contextRight: { flexDirection: "row", alignItems: "center", gap: 10 },
-  newChatBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.card,
-  },
-  newChatBtnDisabled: { opacity: 0.5 },
-  newChatText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.primary },
+  title: { fontFamily: fonts.display, fontSize: 22, lineHeight: 26, color: colors.onSurface },
 
   thread: { flex: 1 },
-  threadContent: { padding: 16, paddingBottom: 12, gap: 10 },
+  threadContent: { padding: spacing.lg, paddingBottom: spacing.md, gap: spacing.md },
 
-  bubble: {
-    maxWidth: "88%",
-    borderRadius: 18,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-  },
+  bubble: { maxWidth: "88%", borderRadius: radius.lg, padding: spacing.md },
+  agentRow: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-end" },
   agentBubble: {
-    alignSelf: "flex-start",
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderBottomLeftRadius: 6,
+    flexShrink: 1, backgroundColor: colors.surfaceSecondary, borderWidth: 1.5, borderColor: colors.brandPrimary, borderBottomLeftRadius: 6,
   },
-  userBubble: {
-    alignSelf: "flex-end",
-    backgroundColor: COLORS.primary,
-    borderBottomRightRadius: 6,
-  },
-  bubbleBrand: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 4,
-  },
-  bubbleBrandText: {
-    fontFamily: FONT.bold,
-    fontSize: 10.5,
-    color: COLORS.primary,
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
+  userBubble: { alignSelf: "flex-end", backgroundColor: colors.brandPrimary, borderBottomRightRadius: 6, maxWidth: "80%" },
+  agentName: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.6, color: colors.brandPrimary, marginBottom: 4 },
   sharedChatButton: {
-    marginTop: 10,
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: COLORS.primary,
-    borderRadius: 999,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
+    marginTop: 10, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6,
+    backgroundColor: colors.brandPrimary, borderRadius: radius.pill, paddingVertical: 8, paddingHorizontal: 14,
   },
-  sharedChatButtonText: {
-    fontFamily: FONT.semibold,
-    fontSize: 13,
-    color: COLORS.card,
-  },
-  bubbleText: {
-    fontFamily: FONT.regular,
-    fontSize: 14,
-    lineHeight: 20,
-    color: COLORS.text,
-    letterSpacing: -0.1,
-  },
-  userBubbleText: { color: "#fff" },
+  sharedChatButtonText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.onBrandPrimary },
+  bubbleText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.onSurface, letterSpacing: -0.1 },
+  userBubbleText: { color: colors.onBrandPrimary },
 
   // Thinking trace
-  trace: {
-    alignSelf: "flex-start",
-    maxWidth: "88%",
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 18,
-    borderBottomLeftRadius: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginTop: 10,
-  },
-  traceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 4,
-  },
-  traceDotWrap: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.cream,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  traceDotWrapDone: { backgroundColor: COLORS.goodSoft },
-  traceDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.amber,
-  },
-  traceText: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted },
-  traceTextDone: { color: COLORS.inkSoft },
+  traceRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
+  traceDotWrap: { width: 16, height: 16, borderRadius: 8, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" },
+  traceDotWrapDone: { backgroundColor: colors.successSoft },
+  traceDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warning },
+  traceText: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
+  traceTextDone: { color: colors.inkSoft },
 
   // Carousel
-  carousel: { marginTop: 14, marginHorizontal: -16 },
-  carouselContent: { paddingHorizontal: 16, gap: 10 },
-  card: {
-    width: 200,
-    backgroundColor: COLORS.card,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: "hidden",
+  carousel: { marginTop: spacing.md, marginHorizontal: -spacing.lg },
+  carouselContent: { paddingHorizontal: spacing.lg, gap: spacing.md },
+  card: { width: 240, backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.hairSoft, overflow: "hidden" },
+  cardTopPick: { borderColor: colors.brandPrimary },
+  cardTop: { backgroundColor: colors.surfaceInverse, padding: spacing.md, gap: 4, minHeight: 128, justifyContent: "flex-end", overflow: "hidden" },
+  pills: { flexDirection: "row", gap: 6, position: "absolute", top: spacing.md, left: spacing.md, right: spacing.md },
+  matchPill: {
+    fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: colors.onSurfaceInverse,
+    backgroundColor: colors.overlay, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, overflow: "hidden",
   },
-  cardTop: {
-    borderColor: COLORS.primary,
-    borderWidth: 2,
-    shadowColor: COLORS.primary,
-    shadowOpacity: 0.18,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 4,
-  },
-  cardPhoto: { height: 96, width: "100%" },
-  cardBody: { padding: 12 },
-  cardChipRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  cardTitle: {
-    fontFamily: FONT.display,
-    fontSize: 17,
-    color: COLORS.text,
-    marginTop: 8,
-    letterSpacing: -0.2,
-  },
-  cardMeta: { flexDirection: "row", alignItems: "center", marginTop: 4 },
-  cardMetaText: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.muted },
-  cardAddr: { flexDirection: "row", alignItems: "center", marginTop: 4 },
-  cardAddrText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.faint, flex: 1 },
-  resvRow: { flexDirection: "row", alignItems: "center", marginTop: 8, gap: 6 },
-  resvDot: { width: 7, height: 7, borderRadius: 999 },
-  resvText: { fontFamily: FONT.regular, fontSize: 11.5, color: COLORS.muted },
-  resvBtn: {
-    marginLeft: "auto",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  resvBtnText: { fontFamily: FONT.semibold, fontSize: 11, color: COLORS.primary },
+  cardTitle: { fontFamily: fonts.display, fontSize: 21, color: colors.onSurfaceInverse },
+  cardSub: { fontFamily: fonts.medium, fontSize: 12, color: colors.onSurfaceInverse, opacity: 0.85 },
+  cardBody: { padding: spacing.md, gap: spacing.sm },
+  cardAddr: { flexDirection: "row", alignItems: "center", gap: 4 },
+  cardAddrText: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted, flex: 1 },
+  resvRow: { gap: spacing.sm, alignItems: "flex-start" },
 
   // Suggestions
-  suggestions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 },
+  suggestions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
 
-  // Input
-  inputWrap: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 84,
-    backgroundColor: COLORS.bg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.hairSoft,
-  },
-  inputPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: COLORS.card,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 999,
-    paddingLeft: 16,
-    paddingRight: 6,
-    paddingVertical: 6,
+  // Composer
+  composer: {
+    flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    borderTopWidth: 1, borderTopColor: colors.hairSoft, backgroundColor: colors.surface,
   },
   input: {
-    flex: 1,
-    fontFamily: FONT.regular,
-    fontSize: 14,
-    color: COLORS.text,
-    paddingVertical: 6,
+    flex: 1, minHeight: 42, borderRadius: 21, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary,
+    paddingHorizontal: spacing.lg, paddingVertical: 10, fontFamily: fonts.regular, fontSize: 14, color: colors.onSurface,
   },
-  sendBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
+  sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
+}));
