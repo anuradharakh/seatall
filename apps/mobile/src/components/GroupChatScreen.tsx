@@ -5,6 +5,7 @@ import { View, Text, TextInput, Pressable, FlatList, ScrollView } from "react-na
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { castVote, getMessages, getPlan, postMessage, remindToVote } from "../services/chatApi";
 import { subscribe } from "../services/liveStream";
+import { useMarkRead } from "../unread";
 import { ConvMessage, MyGroup, OptionVenue, PlanView, User, VoteSummary } from "../types";
 import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
@@ -62,6 +63,9 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
     });
     return () => { alive = false; off(); };
   }, [user.user_id, conversationId, addMessages]);
+
+  // Unread counts: what is shown here is read (only while this screen is showing).
+  useMarkRead(user.user_id, conversationId, messages[messages.length - 1]?.id);
 
   // Scroll to the newest message. On the web the list's scroll methods don't move the page element (RN 0.88 +
   // react-native-web 0.21), so set the element's position directly there; elsewhere use the list's own method.

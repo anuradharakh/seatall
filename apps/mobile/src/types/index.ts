@@ -172,6 +172,7 @@ export type ConversationItem = {
   last_text: string | null;
   last_sender: string | null;
   last_at: string | null;
+  unread?: number;                   // messages from others since you last read it (B1)
 };
 
 export type PrivateChat = { plan_id: string; thread_id: string; title: string; messages: ConvMessage[] };

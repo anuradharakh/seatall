@@ -21,9 +21,10 @@ import { COLORS } from "../src/constants/colors";
 import { useFontsReady } from "../src/constants/typography";
 import { useNav } from "../src/navigation";
 import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "../src/services/calendarApi";
-import { getNotifications, markNotificationsRead } from "../src/services/chatApi";
+import { getMe, getNotifications, markNotificationsRead } from "../src/services/chatApi";
 import { SessionProvider, useSession } from "../src/session";
 import { AppNotification } from "../src/types";
+import { markRead, useUnreadTotal } from "../src/unread";
 
 export default function RootLayout() {
   const fontsReady = useFontsReady();
@@ -72,6 +73,7 @@ function SignedInChrome({ pathname }: { pathname: string }) {
   const [bell, setBell] = useState<{ unread: number; items: AppNotification[] }>({ unread: 0, items: [] });
   const [bellOpen, setBellOpen] = useState(false);
   const uid = user!.user_id;
+  const unread = useUnreadTotal(uid, pathname);
 
   // Re-check the calendar connection when someone signs in and whenever they move around.
   useEffect(() => {
@@ -97,6 +99,9 @@ function SignedInChrome({ pathname }: { pathname: string }) {
         <View style={styles.headerRight}>
           <Pressable style={styles.iconBtn} accessibilityLabel="Messages" onPress={() => nav.openMessages()}>
             <Feather name="message-circle" size={18} color={COLORS.inkSoft} />
+            {unread > 0 && (
+              <View style={styles.badge}><Text style={styles.badgeText}>{unread > 9 ? "9+" : unread}</Text></View>
+            )}
           </Pressable>
           <Pressable style={styles.iconBtn} accessibilityLabel="Notifications" onPress={() => { setBellOpen((o) => !o); refreshBell(); }}>
             <BellIcon color={COLORS.inkSoft} size={20} />
@@ -124,6 +129,19 @@ function SignedInChrome({ pathname }: { pathname: string }) {
 function PrivateChat({ visible }: { visible: boolean }) {
   const { user, starterText, setStarterText, resume, setResume } = useSession();
   const nav = useNav();
+  // Unread counts: while it's showing, SeatAll's replies here are read (one marker for every private chat).
+  useEffect(() => {
+    if (!visible) return;
+    let conv: string | null = null;
+    const mark = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (conv) markRead(user!.user_id, conv);
+      else getMe(user!.user_id).then((me) => { conv = me.assistant_conversation_id; if (conv) markRead(user!.user_id, conv); }).catch(() => {});
+    };
+    mark();
+    const id = setInterval(mark, 5000);
+    return () => clearInterval(id);
+  }, [visible, user]);
   return (
     <View style={[StyleSheet.absoluteFill, styles.chat, !visible && styles.hidden]}>
       <ChatScreen

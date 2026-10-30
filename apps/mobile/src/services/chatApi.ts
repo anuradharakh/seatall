@@ -94,6 +94,10 @@ export const reschedulePlan = (u: string, planId: string, startAt: string, expec
 export type FreeTime = { start: string; end: string; label: string; free: number; of: number; fits_usual_times: number; of_usual: number };
 export const getFreeTimes = (u: string, planId: string, days = 14) =>
   call<{ times: FreeTime[]; people: number; unknown: number }>(`/api/plans/${planId}/free-times`, u, undefined, { days: String(days) });
+// Read up to a message (default: the chat's newest); only moves forward (B1).
+export const markConversationRead = (u: string, conversationId: string, upTo?: number) =>
+  call<{ unread: number; last_read_message_id: number }>(`/api/conversations/${conversationId}/read`, u,
+    post({ up_to: upTo ?? null }));
 export const getConversations = (u: string) =>
   call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);
 export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);

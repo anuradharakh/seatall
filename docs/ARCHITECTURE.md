@@ -362,6 +362,7 @@ sequenceDiagram
 | Reconnect | Events carry `messages.id`; the browser resends `Last-Event-ID` and the server replays newer rows |
 | Cards | The agent's reply can carry an **options card** (vote buttons). If a reply names two or more of the plan's options without one, the server attaches it |
 | Alerts (bell) | Written when something happens to a plan; the web app polls `GET /api/me/notifications` every 8 s |
+| Unread | `conversation_reads` holds each person's "read up to message N" per chat. An open chat marks itself read (`POST /api/conversations/{id}/read`) only while it is the screen showing and the tab is visible; the Messages icon sums `unread` from `GET /api/me/conversations` every 8 s |
 | Access | `assistant` → owner; `plan` → participants; `group` → active members; otherwise 403 |
 
 ---

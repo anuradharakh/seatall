@@ -25,6 +25,6 @@ from app.db.models.plans import (  # noqa: F401
     PlanSummary,
     PlanVote,
 )
-from app.db.models.chat import Conversation, Message  # noqa: F401
+from app.db.models.chat import Conversation, ConversationRead, Message  # noqa: F401
 from app.db.models.learning import MemorySuggestion, UserSignal, VenueFeedback  # noqa: F401
 from app.db.models.system import ActivityEvent, Notification  # noqa: F401

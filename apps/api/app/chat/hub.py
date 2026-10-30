@@ -10,6 +10,9 @@ replies there carry the plan they were about; the person's own messages don't. S
 giving each of the person's messages the plan of the SeatAll reply that came right after it. Reopening it uses
 the plan's original chat id (`plans.thread_id`), so the agent carries on with the same plan and memory.
 
+Each item carries `unread`: messages from others since the person last read that chat (app/chat/reads.py). The
+private chats share one marker, the one on the `assistant` conversation.
+
 Nothing here writes or reaches the agent.
 """
 
@@ -17,6 +20,7 @@ import uuid
 
 from sqlalchemy import select
 
+from app.chat.reads import read_up_to, unread_counts
 from app.chat.service import _names, message_dict
 from app.db.models import Conversation, Group, GroupMember, Message, Plan, PlanOption, PlanParticipant
 from app.db.session import session_scope
@@ -44,9 +48,13 @@ def _preview(msg: Message | None, names: dict) -> dict:
     return {"last_text": text[:PREVIEW], "last_sender": who, "last_at": msg.created_at.isoformat()}
 
 
+def _assistant_id(session, owner: uuid.UUID) -> uuid.UUID | None:
+    return session.scalar(select(Conversation.id).where(Conversation.kind == "assistant", Conversation.owner_user_id == owner))
+
+
 def _private_threads(session, owner: uuid.UUID) -> dict[uuid.UUID, list[Message]]:
     """The person's 1:1 messages split by plan: each of their messages joins the plan of the next SeatAll reply."""
-    conv = session.scalar(select(Conversation.id).where(Conversation.kind == "assistant", Conversation.owner_user_id == owner))
+    conv = _assistant_id(session, owner)
     if conv is None:
         return {}
     threads: dict[uuid.UUID, list[Message]] = {}
@@ -82,20 +90,26 @@ def my_conversations(user_id: str) -> list[dict]:
         private = _private_threads(s, uid)
         private_plans = {p.id: p for p in s.scalars(select(Plan).where(Plan.id.in_(list(private))))} if private else {}
         names = _names(s, [m for m in last.values() if m] + [msgs[-1] for msgs in private.values()])
+        unread = unread_counts(s, uid, list(last))
+        assistant = _assistant_id(s, uid) if private else None
+        private_read = read_up_to(s, uid, assistant) if assistant else 0
 
         for conv, group in groups:
             out.append({"kind": "group", "conversation_id": str(conv.id), "group_id": str(group.id), "plan_id": None,
-                        "title": group.name, **_preview(last[conv.id], names)})
+                        "title": group.name, "unread": unread[conv.id], **_preview(last[conv.id], names)})
         for conv, plan in plans:
             out.append({"kind": "plan", "conversation_id": str(conv.id), "group_id": None, "plan_id": str(plan.id),
-                        "title": _plan_name(s, plan), "plan_status": plan.status, **_preview(last[conv.id], names)})
+                        "title": _plan_name(s, plan), "plan_status": plan.status, "unread": unread[conv.id],
+                        **_preview(last[conv.id], names)})
         for plan_id, msgs in private.items():
             plan = private_plans.get(plan_id)
             if plan is None:
                 continue
             out.append({"kind": "private", "conversation_id": None, "group_id": None, "plan_id": str(plan_id),
                         "thread_id": plan.thread_id, "title": f"SeatAll · {_plan_name(s, plan)}",
-                        "plan_status": plan.status, **_preview(msgs[-1], names)})
+                        "plan_status": plan.status,
+                        "unread": sum(1 for m in msgs if m.id > private_read and m.sender_type != "user"),
+                        **_preview(msgs[-1], names)})
     out.sort(key=lambda c: c["last_at"] or "", reverse=True)
     return out
 

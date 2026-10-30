@@ -497,6 +497,23 @@ CHECK: exactly the key matching `kind` is set. Who can read: `assistant` → own
 
 CHECK: `text` or `card` present. Index `(conversation_id, id)`. Read receipts are not in scope (CV-12).
 
+### `conversation_reads` (migration `0008`, UX refresh B1)
+
+How far each person has read each chat, for WhatsApp-style unread counts. Private to that person: nobody else
+sees it, so it is not a read receipt (CV-12).
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `conversation_id` | uuid | Yes | | PK, FK → `conversations` (cascade) | |
+| `user_id` | uuid | Yes | | PK, FK → `users` (cascade) | |
+| `last_read_message_id` | bigint | Yes | | no FK (like `last_message_id`) | Messages up to and including this id are read |
+| `updated_at` | timestamptz | Yes | `now()` | | |
+
+No row = nothing read yet. Unread = messages after the marker that someone else sent, not deleted
+(`app/chat/reads.py`). The marker only moves forward and never past the chat's newest message. The 1:1 SeatAll chats
+share one marker (the `assistant` conversation's). The migration started every existing chat as read for its current
+members (decided 2026-10-29).
+
 ---
 
 ## 2.6 Learning — long-term memory tables we own

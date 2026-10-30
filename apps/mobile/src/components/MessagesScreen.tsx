@@ -1,5 +1,6 @@
 import Feather from "@react-native-vector-icons/feather";
-import React, { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
@@ -9,7 +10,7 @@ import { AgentAvatar, Badge, Body, Button, Caption, Card, EmptyState, Header, Sk
 
 // The Messages hub (the "Messages & Groups Hub" mock): every chat in one list, newest first.
 // Group chats, plans' shared chats and past 1:1 chats with SeatAll. Read-only: tapping opens the chat.
-// The list reloads whenever it opens. It is a plain ScrollView with every row rendered, like Home: a FlatList
+// The list reloads whenever it opens or you come back to it; unread chats show a count (B1). It is a plain ScrollView with every row rendered, like Home: a FlatList
 // renders ~10 rows and adds more only when the list itself scrolls, but on the web the page scrolls instead, so
 // the last chats never appeared.
 
@@ -45,7 +46,7 @@ export default function MessagesScreen({ user, onOpen, onNewChat, onBack }: Prop
     setError(null);
     return getConversations(user.user_id).then((c) => { setItems(c); setError(null); }).catch((e) => setError(e.message));
   }, [user.user_id]);
-  useEffect(() => { load(); }, [load]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   return (
     <View style={s.screen}>
@@ -81,15 +82,22 @@ export default function MessagesScreen({ user, onOpen, onNewChat, onBack }: Prop
             )}
             <View style={s.flex}>
               <View style={s.top}>
-                <Text style={s.name} numberOfLines={1}>{item.title}</Text>
+                <Text style={[s.name, !!item.unread && s.bold]} numberOfLines={1}>{item.title}</Text>
                 <Badge label={KIND[item.kind]} tone="sand" />
-                <Text style={s.time}>{ago(item.last_at)}</Text>
+                <Text style={[s.time, !!item.unread && { color: colors.brandPrimary }]}>{ago(item.last_at)}</Text>
               </View>
-              <Text style={s.preview} numberOfLines={2}>
+              <View style={s.top}>
+              <Text style={[s.preview, s.flex, !!item.unread && { color: colors.onSurface }]} numberOfLines={2}>
                 {item.last_text
                   ? <>{!!item.last_sender && <Text style={s.sender}>{item.last_sender}: </Text>}{plain(item.last_text)}</>
                   : <Text style={{ color: colors.faint }}>No messages yet</Text>}
               </Text>
+              {!!item.unread && (
+                <View style={s.count} accessibilityLabel={`${item.unread} unread`}>
+                  <Text style={s.countText}>{item.unread > 99 ? "99+" : item.unread}</Text>
+                </View>
+              )}
+              </View>
               {item.plan_status === "booked" && <View style={{ marginTop: 6 }}><Badge label="Booked ✓" tone="green" /></View>}
             </View>
           </Pressable>
@@ -115,5 +123,8 @@ const useStyles = makeStyles((colors) => ({
   time: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted, marginLeft: "auto" },
   preview: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkSoft, marginTop: 4, lineHeight: 19 },
   sender: { fontFamily: fonts.semibold, color: colors.brandPrimary },
+  bold: { fontFamily: fonts.bold },
+  count: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", marginTop: 4 },
+  countText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.onBrandPrimary },
   footer: { textAlign: "center", paddingVertical: spacing.sm, color: colors.faint },
 }));

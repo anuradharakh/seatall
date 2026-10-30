@@ -19,7 +19,7 @@ What each name refers to:
 | Q3 | "Suggest a different place" | **Current voting options only** (today's API) |
 | Q4 | Venue photos | **Google Places photos**, billed to the existing GCP project key, through a server proxy with caching |
 | Q5 | "4/5 free" in the time picker | **Real counts**: `GET /api/plans/{id}/free-times` over our availability service (built in B2: counts only, people in the plan only, no schema change) |
-| Q6 | Unread counts | **Yes**, WhatsApp style (new per-member read marker) |
+| Q6 | Unread counts | **Yes**, WhatsApp style (new per-member read marker). Built in B1: table `conversation_reads` (migration `0008`), `unread` on each `/api/me/conversations` item, `POST /api/conversations/{id}/read`; existing chats start read, and SeatAll's late replies count in the private chats (decided 2026-10-29) |
 | Q7 | App structure | Answered by Q0: Expo Router replaces the `App.tsx` navigation; design clutter git-ignored |
 | Q8 | Tab set | **The prototype's**: Home / Plans / Moods / Friends / Profile. Messages becomes a header icon with an unread badge; our bell stays |
 | Q9 | Preferences | **Our model stays** (tri-state, `declined_fields`, `field_meta`), shown as prototype-style tiles on Profile |
