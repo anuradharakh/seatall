@@ -16,6 +16,7 @@ export default function Home() {
       onStartChat={nav.goToPlan}
       onOpenPlan={nav.openPlan}
       onViewAll={() => router.navigate("/plans")}
+      onSetUpPrefs={nav.openOnboarding}
     />
   );
 }

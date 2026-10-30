@@ -1,10 +1,11 @@
 import Feather from "@react-native-vector-icons/feather";
+import { useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getMyPlans } from "../services/chatApi";
+import { getMyPlans, getMyPreferences } from "../services/chatApi";
 import { GroupMember, PlanSummary } from "../types";
 import { planWhen, PlanCard } from "./cards";
 import { Avatar, Body, Button, Card, Display, Kicker, SectionLabel, Skeleton, toneFor } from "./ui";
@@ -15,9 +16,24 @@ type Props = {
   onStartChat: (starterText?: string) => void;
   onOpenPlan: (plan: PlanSummary) => void;
   onViewAll?: () => void;           // the Plans tab, "My Plans" (QA P-15)
+  onSetUpPrefs?: () => void;        // onboarding, offered to someone who has answered nothing (B4b)
 };
 
 type IconName = React.ComponentProps<typeof Feather>["name"];
+
+// The "Set up your preferences" card: only for someone who has answered nothing yet (all seven open, none
+// declined), until they tap Not now (remembered in this browser). Re-checked on coming back to Home.
+const DISMISS = (u: string) => `seatall.setup_dismissed.${u}`;
+function useSetUpOffer(userId: string) {
+  const [show, setShow] = useState(false);
+  useFocusEffect(useCallback(() => {
+    if (typeof localStorage !== "undefined" && localStorage.getItem(DISMISS(userId))) { setShow(false); return; }
+    getMyPreferences(userId).then((r) => setShow(Object.values(r.fields).every((e) => e.state === "unanswered")))
+      .catch(() => setShow(false));
+  }, [userId]));
+  const dismiss = () => { if (typeof localStorage !== "undefined") localStorage.setItem(DISMISS(userId), "1"); setShow(false); };
+  return { show, dismiss };
+}
 type QuickStart = { label: string; icon: IconName; starter: string };
 
 const QUICK_STARTS: QuickStart[] = [
@@ -39,7 +55,8 @@ const PLACEHOLDERS = [
 
 const PLACEHOLDER_INTERVAL = 3500;
 
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs }: Props) {
+  const setUp = useSetUpOffer(userId);
   const s = useStyles();
   const { colors } = useTheme();
   const [draft, setDraft] = useState("");
@@ -113,6 +130,22 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         </View>
       </View>
 
+      {setUp.show && !!onSetUpPrefs && (
+        <Card style={s.setUp} testID="home-setup-prefs">
+          <View style={{ flexDirection: "row", gap: spacing.md, alignItems: "center" }}>
+            <Feather name="sliders" size={20} color={colors.brandPrimary} />
+            <View style={{ flex: 1 }}>
+              <Body weight="semibold">Set up your preferences</Body>
+              <Body muted style={{ fontSize: 13 }}>A few quick questions so SeatAll picks places that suit you. Skip any of them.</Body>
+            </View>
+          </View>
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <Button title="Start" small icon="arrow-right" onPress={onSetUpPrefs} testID="home-setup-start" />
+            <Button title="Not now" small variant="outline" onPress={setUp.dismiss} />
+          </View>
+        </Card>
+      )}
+
       {/* Quick starts */}
       <View>
         <SectionLabel>Quick starts</SectionLabel>
@@ -177,6 +210,7 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
 const useStyles = makeStyles((colors) => ({
   scroll: { flex: 1 },
   content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xl },
+  setUp: { gap: spacing.md, borderWidth: 1, borderColor: colors.peachDeep, backgroundColor: colors.surfaceTertiary },
   cta: { backgroundColor: colors.brandPrimary, borderRadius: radius.lg, padding: spacing.xl, gap: spacing.sm },
   ctaKicker: { color: colors.onBrandPrimary, opacity: 0.8 },
   ctaTitle: { color: colors.onBrandPrimary, fontSize: 32, lineHeight: 36 },

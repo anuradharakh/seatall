@@ -24,6 +24,7 @@ export function useNav() {
   }, [router, setStarterText]);
 
   const openMessages = useCallback(() => router.push("/messages"), [router]);
+  const openOnboarding = useCallback(() => router.push("/onboarding"), [router]);
 
   const openPlan = useCallback((plan: PlanSummary) => {
     rememberPlan(plan);
@@ -84,6 +85,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openOnboarding, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
 }

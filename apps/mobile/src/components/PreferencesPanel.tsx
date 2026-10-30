@@ -1,5 +1,6 @@
 import Feather from "@react-native-vector-icons/feather";
-import React, { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import React, { useCallback, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
@@ -106,7 +107,7 @@ export function useFieldSave(userId: string, source: "profile" | "onboarding", o
   return { run, busy, error, setError };
 }
 
-export function PreferencesPanel({ userId }: { userId: string }) {
+export function PreferencesPanel({ userId, onSetUp }: { userId: string; onSetUp?: () => void }) {
   const s = useStyles();
   const { colors } = useTheme();
   const toast = useToast();
@@ -121,7 +122,7 @@ export function PreferencesPanel({ userId }: { userId: string }) {
     setLoadError(null);
     getMyPreferences(userId).then((r) => { setPrefs(r.fields); setChoices(r.choices); }).catch((e) => setLoadError(e.message));
   }, [userId]);
-  useEffect(() => { load(); }, [load]);
+  useFocusEffect(load);          // also after coming back from onboarding
 
   const open = (f: PrefField) => {
     const e: PrefEntry | undefined = prefs?.[f];
@@ -166,6 +167,11 @@ export function PreferencesPanel({ userId }: { userId: string }) {
             })}
           </View>
           <Caption><Feather name="lock" size={11} color={colors.faint} /> Home area and usual times are only for you: SeatAll uses them without telling anyone.</Caption>
+          {!!onSetUp && PREF_FIELDS.some((f) => prefs[f].state === "unanswered") && (
+            <View style={{ alignSelf: "flex-start" }}>
+              <Button title="Answer a few questions" icon="sliders" variant="secondary" small onPress={onSetUp} testID="profile-setup" />
+            </View>
+          )}
         </>
       )}
 

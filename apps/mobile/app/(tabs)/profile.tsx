@@ -10,5 +10,5 @@ export default function Profile() {
   const router = useRouter();
   if (!user) return null;
   const leave = () => { signOut(); router.replace("/"); };
-  return <ProfileScreen user={user} onSwitchAccount={leave} onLogout={leave} onOpenPlan={nav.openPlan} />;
+  return <ProfileScreen user={user} onSwitchAccount={leave} onLogout={leave} onOpenPlan={nav.openPlan} onSetUpPrefs={nav.openOnboarding} />;
 }

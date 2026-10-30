@@ -16,6 +16,7 @@ type Props = {
   onSwitchAccount: () => void;
   onLogout: () => void;
   onOpenPlan?: (plan: PlanSummary) => void;
+  onSetUpPrefs?: () => void;        // onboarding (B4b)
 };
 
 // Plans whose time has gone by (they left Home): tap to look back, read-only.
@@ -81,7 +82,7 @@ const sugStyles = StyleSheet.create({
   skipText: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.muted },
 });
 
-export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan }: Props) {
+export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan, onSetUpPrefs }: Props) {
 
   const [cal, setCal] = useState<CalendarStatus | null>(null);
   const [calError, setCalError] = useState<string>("");
@@ -196,7 +197,7 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenP
       </View>
 
       <View style={{ marginTop: 14 }}>
-        <PreferencesPanel userId={user.user_id} />
+        <PreferencesPanel userId={user.user_id} onSetUp={onSetUpPrefs} />
       </View>
 
       <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
