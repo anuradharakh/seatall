@@ -7,9 +7,9 @@ import { getMyPlans, getSuggestions, resolveSuggestion } from "../services/chatA
 import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
 import { PlanSummary, Suggestion, User } from "../types";
 import Avatar from "./Avatar";
-import Chip from "./Chip";
 import { PrimaryButton, GhostButton } from "./Buttons";
 import { CalendarIcon } from "./Icons";
+import { PreferencesPanel } from "./PreferencesPanel";
 
 type Props = {
   user: User;
@@ -35,30 +35,6 @@ function PastPlans({ userId, onOpen }: { userId: string; onOpen?: (plan: PlanSum
           </Text>
         </Pressable>
       ))}
-    </View>
-  );
-}
-
-function PrefSection({
-  label,
-  values,
-  variant = "solid",
-}: {
-  label: string;
-  values?: (string | number)[];
-  variant?: "solid" | "outline";
-}) {
-  if (!values || values.length === 0) return null;
-  return (
-    <View style={styles.prefBlock}>
-      <Text style={styles.prefLabel}>{label}</Text>
-      <View style={styles.prefChips}>
-        {values.map((v) => (
-          <Chip key={String(v)} variant={variant} size="sm">
-            {String(v)}
-          </Chip>
-        ))}
-      </View>
     </View>
   );
 }
@@ -106,7 +82,6 @@ const sugStyles = StyleSheet.create({
 });
 
 export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan }: Props) {
-  const p = user.preferences;
 
   const [cal, setCal] = useState<CalendarStatus | null>(null);
   const [calError, setCalError] = useState<string>("");
@@ -220,21 +195,9 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenP
         {!!calError && <Text style={styles.calErr}>{calError}</Text>}
       </View>
 
-      {p && (
-        <View style={styles.card}>
-          <Text style={styles.cardLabel}>Your preferences</Text>
-          <PrefSection label="Cuisines" values={p.cuisines} />
-          <PrefSection label="Dietary" values={p.dietary} />
-          <PrefSection label="Vibe" values={p.vibe} />
-          <PrefSection label="Avoid" values={p.avoid} variant="outline" />
-          {p.budget_per_person != null && (
-            <PrefSection label="Budget" values={[`$${p.budget_per_person} / person`]} variant="outline" />
-          )}
-          {p.max_distance_miles != null && (
-            <PrefSection label="Max distance" values={[`${p.max_distance_miles} mi`]} variant="outline" />
-          )}
-        </View>
-      )}
+      <View style={{ marginTop: 14 }}>
+        <PreferencesPanel userId={user.user_id} />
+      </View>
 
       <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
 
@@ -290,14 +253,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     marginBottom: 6,
   },
-  prefBlock: { marginTop: 12 },
-  prefLabel: {
-    fontFamily: FONT.medium,
-    fontSize: 12.5,
-    color: COLORS.inkSoft,
-    marginBottom: 6,
-  },
-  prefChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
 
   actions: { marginTop: 22, gap: 10 },
   logout: { borderColor: COLORS.border },

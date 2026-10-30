@@ -1,6 +1,7 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
 // `user_id` is a query parameter until real login lands (S12).
 import { API_BASE_URL } from "../constants/api";
+import type { PrefField, Prefs } from "../prefs";
 import { AppNotification, ConvMessage, ConversationItem, FriendPerson, MyGroup, Person, PlanSummary, PlanView, PrivateChat, Suggestion, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
@@ -98,6 +99,13 @@ export const getFreeTimes = (u: string, planId: string, days = 14) =>
 export const markConversationRead = (u: string, conversationId: string, upTo?: number) =>
   call<{ unread: number; last_read_message_id: number }>(`/api/conversations/${conversationId}/read`, u,
     post({ up_to: upTo ?? null }));
+// Your own preferences with their state (B4); a change replaces each given field ([] = none) and `declined`
+// marks "prefer not to say".
+export const getMyPreferences = (u: string) =>
+  call<{ fields: Prefs; choices: { dietary: string[]; preferred_times: string[] } }>("/api/me/preferences", u);
+export const saveMyPreferences = (u: string, changes: Partial<Record<PrefField, unknown>>, declined: PrefField[] = [],
+  source: "profile" | "onboarding" = "profile") =>
+  call<{ fields: Prefs }>("/api/me/preferences", u, { method: "PUT", body: JSON.stringify({ changes, declined, source }) });
 export const getConversations = (u: string) =>
   call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);
 export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);

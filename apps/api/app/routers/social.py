@@ -26,6 +26,12 @@ class MarkRead(BaseModel):
     ids: list[str] | None = None        # none = everything
 
 
+class PrefsChange(BaseModel):
+    changes: dict = {}                  # field -> your whole answer ([] = none)
+    declined: list[str] = []            # fields you'd rather not say
+    source: str = "profile"             # profile | onboarding
+
+
 class NewGroup(BaseModel):
     name: str
     member_ids: list[str]
@@ -101,3 +107,23 @@ def get_groups(user_id: str):
 @router.post("/groups")
 def post_group(body: NewGroup, user_id: str):
     return _call(service.create_group, user_id, body.name, body.member_ids)
+
+
+@router.get("/me/preferences")
+def get_my_preferences(user_id: str):
+    """Your own preferences, each with its state: answered, unanswered or declined (UX refresh B4)."""
+    from app.memory import profile_prefs
+    try:
+        return profile_prefs.read(user_id)
+    except profile_prefs.ProfileError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.put("/me/preferences")
+def put_my_preferences(body: PrefsChange, user_id: str):
+    """Edit your own preferences from the Profile or onboarding: each given field is replaced; all or nothing."""
+    from app.memory import profile_prefs
+    try:
+        return profile_prefs.write(user_id, body.changes, body.declined, body.source)
+    except profile_prefs.ProfileError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
