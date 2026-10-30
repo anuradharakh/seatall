@@ -35,6 +35,16 @@ export function useNav() {
     router.push({ pathname: "/plan/[id]", params: { id } });
   }, [router]);
 
+  // A plan's own sub-screens: suggest a change, or pick a time / place (time?mode=move: the organizer moves it).
+  const openPlanStep = useCallback((id: string, step: "change" | "time" | "place", params: Record<string, string> = {}) => {
+    router.push({ pathname: `/plan/[id]/${step}`, params: { id, ...params } });
+  }, [router]);
+
+  // After a suggestion is sent: back to the plan itself, past the change menu.
+  const backToPlan = useCallback((id: string) => {
+    router.dismissTo({ pathname: "/plan/[id]", params: { id } });
+  }, [router]);
+
   const openChat = useCallback((conversationId: string, title: string, groupId?: string) => {
     router.push({ pathname: "/chat/[id]", params: { id: conversationId, title, ...(groupId ? { groupId } : {}) } });
   }, [router]);
@@ -74,6 +84,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openPlan, openPlanId, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openPlan, openPlanId, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
 }

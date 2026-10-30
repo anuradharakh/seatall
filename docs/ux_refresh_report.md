@@ -204,7 +204,10 @@ S12 login stays its own step.
 2. Editing preferences in the Profile → Q2.
 3. Per-chat unread tracking → Q6.
 4. Per-user notification settings. We have none.
-5. The organizer's accept / decline of suggestions. Check who may accept in `plan_suggestions.resolve` before step 10.
+5. The organizer's accept / decline of suggestions. Checked in step 10: ours already lets only the organizer decide (`plan_edits.locked_plan`), as the prototype does. Built in step 10 with these decisions (Beste, 2026-10-29):
+   - The organizer gets **Change the time** (the same picker, a confirm, then `POST /reschedule`) instead of Suggest a change; there is no place picker for them, because they choose by booking.
+   - On a **booked** plan, guests can still suggest. The organizer's Accept for a time or place is replaced by "Cancel the booking first to accept this"; Decline works, and a note can still be accepted. Change the time is hidden.
+   - **Backend gap, not fixed here:** `plan_suggestions.resolve` accepts a place on a booked plan, which changes `selected_option_id` while the table at the old place stays booked. The web never offers it; the agent's `decide_suggestion` path should refuse it too (for Anu).
 
 Ours stays where it's better:
 - SSE instead of polling.

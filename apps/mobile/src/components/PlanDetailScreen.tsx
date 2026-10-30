@@ -1,5 +1,6 @@
 import Feather from "@react-native-vector-icons/feather";
-import React, { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import React, { useCallback, useState } from "react";
 import { View, Text, Pressable, ScrollView, Linking, ActivityIndicator } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
@@ -7,6 +8,7 @@ import { cancelPlan, getPlan, remindToVote } from "../services/chatApi";
 import { PlanSummary, PlanView, User } from "../types";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
+import { SuggestionsPanel, canSuggest } from "./SuggestionsPanel";
 import { VotePanel } from "./VotePanel";
 import { Avatar, AvatarStack, Badge, Body, Button, Caption, Card, Display, IconButton, Kicker, SectionLabel, toneFor } from "./ui";
 
@@ -19,6 +21,8 @@ type Props = {
   summary: PlanSummary;           // from Home: title, venue, the chat the plan lives in
   onBack: () => void;
   onOpenChat: (plan: PlanSummary) => void;
+  onSuggest: () => void;          // a guest's "Suggest a change"
+  onMoveTime: () => void;         // the organizer's "Change the time"
 };
 
 const RSVP: Record<string, { label: string; tone: "green" | "amber" | "sand" }> = {
@@ -40,7 +44,7 @@ const TONE: Record<string, "green" | "amber" | "sand" | "peach"> = {
   draft: "sand", planning: "amber", ready_to_book: "amber", booked: "green", completed: "sand", cancelled: "peach",
 };
 
-export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: Props) {
+export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onMoveTime }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [plan, setPlan] = useState<PlanView | null>(null);
@@ -51,7 +55,8 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
   const refresh = useCallback(() => {
     getPlan(user.user_id, summary.id).then((p) => { setPlan(p); setError(null); }).catch((e) => setError(e.message));
   }, [user.user_id, summary.id]);
-  useEffect(() => { refresh(); }, [refresh]);
+  // also on coming back from Suggest a change / Change the time
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(null);
@@ -230,6 +235,10 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         <View style={s.section}><RsvpPanel userId={user.user_id} plan={plan} onChanged={refresh} /></View>
       )}
 
+      {!closed && (
+        <SuggestionsPanel userId={user.user_id} plan={plan} isOrganizer={isOrganizer} onChanged={refresh} />
+      )}
+
       {!booking && !cancelled && (plan.options?.length ?? 0) > 0 && (
         <View style={s.section}>
           <SectionLabel>Places</SectionLabel>
@@ -260,6 +269,13 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
 
       <View style={s.actions}>
         <Button title="Open chat" icon="message-circle" onPress={() => onOpenChat(summary)} />
+        {canSuggest(plan, user.user_id) && (
+          <Button title="Suggest a change" icon="edit-3" variant="secondary" onPress={onSuggest} testID="plan-suggest-change" />
+        )}
+        {/* a booked plan can't be moved until its table is cancelled (plan_edits.reschedule_in) */}
+        {!closed && isOrganizer && plan.status !== "booked" && (
+          <Button title="Change the time" icon="clock" variant="secondary" onPress={onMoveTime} testID="plan-change-time" />
+        )}
         {!closed && isOrganizer && !dropped && confirming !== "cancel" && (
           <Button title="Cancel this plan" variant="outline" onPress={() => setConfirming("cancel")} />
         )}

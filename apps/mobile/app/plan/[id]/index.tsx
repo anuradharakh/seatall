@@ -3,11 +3,11 @@ import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 
-import PlanDetailScreen from "../../src/components/PlanDetailScreen";
-import { COLORS } from "../../src/constants/colors";
-import { useNav } from "../../src/navigation";
-import { useSession } from "../../src/session";
-import { PlanSummary } from "../../src/types";
+import PlanDetailScreen from "../../../src/components/PlanDetailScreen";
+import { COLORS } from "../../../src/constants/colors";
+import { useNav } from "../../../src/navigation";
+import { useSession } from "../../../src/session";
+import { PlanSummary } from "../../../src/types";
 
 export default function Plan() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -18,5 +18,6 @@ export default function Plan() {
   if (!user || !id) return null;
   if (summary === undefined) return <View style={{ padding: 24 }}><ActivityIndicator color={COLORS.primary} /></View>;
   if (summary === null) return <View style={{ padding: 24 }}><Text style={{ color: COLORS.muted }}>This plan isn't one of yours, or it no longer exists.</Text></View>;
-  return <PlanDetailScreen key={id} user={user} summary={summary} onBack={() => nav.back("/plans")} onOpenChat={nav.openPlanConversation} />;
+  return <PlanDetailScreen key={id} user={user} summary={summary} onBack={() => nav.back("/plans")} onOpenChat={nav.openPlanConversation}
+    onSuggest={() => nav.openPlanStep(id, "change")} onMoveTime={() => nav.openPlanStep(id, "time", { mode: "move" })} />;
 }

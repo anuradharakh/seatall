@@ -72,6 +72,28 @@ export const setRsvp = (u: string, planId: string, status: "accepted" | "decline
 export const cancelPlan = (u: string, planId: string, withBooking: boolean, expectedVersion?: number) =>
   call<{ status?: string }>(`/api/plans/${planId}/cancel-plan`, u,
     post({ with_booking: withBooking, expected_version: expectedVersion ?? null }));
+// "Suggest a change" (TEST_001 T05): anyone in the plan proposes; the organizer accepts or declines.
+export type PlanSuggestion = {
+  id: string; kind: "time" | "venue" | "other"; status: "open" | "accepted" | "dismissed"; by: string | null;
+  note: string | null; proposed_start_at: string | null; proposed_option_id: string | null;
+  proposed_option_name: string | null; created_at: string;
+};
+export const getPlanSuggestions = (u: string, planId: string) =>
+  call<{ suggestions: PlanSuggestion[] }>(`/api/plans/${planId}/suggestions`, u).then((r) => r.suggestions);
+export const suggestChange = (u: string, planId: string,
+  b: { kind: PlanSuggestion["kind"]; proposed_start_at?: string; proposed_option_id?: string; note?: string }) =>
+  call<PlanSuggestion>(`/api/plans/${planId}/suggestions`, u, post(b));
+export const decideSuggestion = (u: string, planId: string, id: string, accept: boolean, expectedVersion?: number) =>
+  call<{ status: string; version: number }>(`/api/plans/${planId}/suggestions/${id}/${accept ? "accept" : "dismiss"}`, u,
+    post({ expected_version: expectedVersion ?? null }));
+// Organizer only: move the plan (everyone is asked again).
+export const reschedulePlan = (u: string, planId: string, startAt: string, expectedVersion?: number) =>
+  call<{ version: number; start_at: string }>(`/api/plans/${planId}/reschedule`, u,
+    post({ start_at: startAt, expected_version: expectedVersion ?? null }));
+// Time picker counts (B2): per start time, how many are free; usual times counted apart.
+export type FreeTime = { start: string; end: string; label: string; free: number; of: number; fits_usual_times: number; of_usual: number };
+export const getFreeTimes = (u: string, planId: string, days = 14) =>
+  call<{ times: FreeTime[]; people: number; unknown: number }>(`/api/plans/${planId}/free-times`, u, undefined, { days: String(days) });
 export const getConversations = (u: string) =>
   call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);
 export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);
