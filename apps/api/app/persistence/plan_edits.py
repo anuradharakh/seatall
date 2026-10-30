@@ -62,10 +62,10 @@ def reschedule_in(session, plan: Plan, actor: uuid.UUID, start_at: datetime, end
     plan.start_at, plan.end_at = start_at, end_at
     plan.revision += 1
     plan.version += 1
-    # Everyone agreed to the old time; the organizer chose the new one, the rest are asked again.
+    # Everyone answered for the old time; the organizer chose the new one, the rest are asked again. That includes
+    # people who couldn't make the old time: the new one may suit them (decided 2026-10-28, QA R-09).
     for part in session.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.is_organizer.is_(False))):
-        if part.response_status != "declined":
-            part.response_status, part.responded_at = "pending", None
+        part.response_status, part.responded_at = "pending", None
     name = session.get(User, actor).display_name
     line = f"{name} moved the plan to {when_text(start_at, plan.timezone)}. Please confirm again."
     plan_chat.notify(session, plan, "plan_updated", line, actor=actor)

@@ -342,6 +342,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "version": plan.version, "revision": plan.revision, "timezone": plan.timezone,
         "start_at": _iso(plan.start_at), "end_at": _iso(plan.end_at),
         "is_past": is_past(plan),
+        "cancelled_at": _iso(plan.cancelled_at),
         "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
         "votes": votes.summary(session, plan),
         "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
@@ -357,6 +358,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "options": [{
             "id": str(o.id), "name": o.name, "area": o.area, "rank": o.rank,
             "price_tier": o.price_tier, "match_score": float(o.match_score), "match_reasons": o.match_reasons,
+            "venue_cancelled_at": (o.snapshot or {}).get("venue_cancelled_at"),
         } for o in options],
         "bookings": [{
             "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),
@@ -425,6 +427,7 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
                 "confirmation_number": booking.confirmation_number if booking else None,
                 "start_at": _iso(plan.start_at), "timezone": plan.timezone,
                 "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
+                "my_rsvp": next((p.response_status for p in parts if p.user_id == uid), None),
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
                 "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
                 "is_past": is_past(plan),

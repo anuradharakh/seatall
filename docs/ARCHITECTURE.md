@@ -26,7 +26,7 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 |---|---|---|
 | Group chat, live (SSE + Postgres LISTEN/NOTIFY), friends, groups | Built | |
 | ReAct agent with guarded tools, per-plan memory | Built | |
-| Voting, RSVP, suggest a change, reschedule, hand off, cancel plan | Built | Web screens for RSVP/suggestions/plan details (they work through chat and the API) |
+| Voting, RSVP, suggest a change, reschedule, hand off, cancel plan | Built; RSVP on the web: an "Are you in?" card pinned in the plan's chat, "Your answer · Change" on the plan screen, "Your answer needed" on Home (`RsvpPanel.tsx`); voting from the newest vote card in chat and the plan screen's Places (`VotePanel.tsx`) | Web screens for suggestions/plan notes (they work through chat and the API) |
 | Finding a time (calendar, entered times, preferred times) | Built | |
 | Booking and cancelling: the **Book** and **Cancel booking** buttons plus the chat | Built | |
 | Booking service on its own Postgres schema; venue cancels → SeatAll replans | Built | |

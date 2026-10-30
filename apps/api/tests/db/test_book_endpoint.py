@@ -117,3 +117,17 @@ def test_a_booked_plan_can_be_added_to_any_calendar(client):
     assert ics.status_code == 200 and ics.headers["content-type"].startswith("text/calendar")
     assert "SUMMARY:Second Choice" in ics.text and r["confirmation_code"] in ics.text and "DTSTART:" in ics.text
     assert client.get(f"/api/plans/{plan}/calendar.ics", params={"user_id": str(sid("user", "anu"))}).status_code == 403
+
+
+def test_the_zone_name_is_the_bookings_own_not_todays(client):
+    """The summary names the zone of the booking's own date (CST after the clocks go back), not today's: on Oct 28
+    a table on Nov 7 said "CDT". The two dates straddle a clock change for part of the year, which is when it shows."""
+    from datetime import date, timedelta
+    plan, option = make_plan("book-ep-tz", venue=OTHER, at="18:30")
+    for ahead in (2, 10):              # the demo booking service has tables 14 days ahead
+        day = date.today() + timedelta(days=ahead)
+        zone = datetime.combine(day, datetime.min.time().replace(hour=18, minute=30), ZoneInfo("America/Chicago")).strftime("%Z")
+        r = client.post(f"/api/plans/{plan}/book", params={"user_id": ALBERTO},
+                        json={"option_id": option, "phone": "312-555-0101", "date": day.isoformat()}).json()
+        assert r["reason"] == "needs_confirmation", r
+        assert f"6:30 PM {zone}" in r["confirmation"]["summary"], r["confirmation"]["summary"]

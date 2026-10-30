@@ -62,3 +62,12 @@ def test_a_plan_made_outside_a_group_carries_its_shared_chat_both_people_can_ope
                client.get(f"/api/conversations/{chat}/messages", params={"user_id": ANU}).json()["messages"])
     beste = {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]}
     assert beste[solo]["plan_chat_id"] is None                                        # one person: no shared chat
+
+
+def test_each_plan_says_whether_this_person_still_has_to_answer(client):
+    """The Home chip "Your answer needed": the person's own answer, which changes when they answer."""
+    plan = make("mp-answer", [MINHAE, BESTE], 4, "Answer Cafe")
+    mine = lambda who: {p["id"]: p for p in client.get("/api/me/plans", params={"user_id": who}).json()["plans"]}[plan]
+    assert mine(BESTE)["my_rsvp"] == "pending" and mine(MINHAE)["my_rsvp"] == "accepted"     # the organizer is in
+    assert client.post(f"/api/plans/{plan}/rsvp", params={"user_id": BESTE}, json={"status": "accepted"}).status_code == 200
+    assert mine(BESTE)["my_rsvp"] == "accepted" and mine(BESTE)["accepted"] == 2

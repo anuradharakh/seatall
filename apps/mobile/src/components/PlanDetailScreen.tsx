@@ -3,9 +3,11 @@ import { View, Text, Pressable, ScrollView, StyleSheet, Linking, ActivityIndicat
 
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { cancelPlan, getPlan, setRsvp } from "../services/chatApi";
+import { cancelPlan, getPlan } from "../services/chatApi";
 import { PlanSummary, PlanView, User } from "../types";
 import { BookingBanner } from "./BookPanel";
+import { RsvpPanel, canAnswer } from "./RsvpPanel";
+import { VotePanel } from "./VotePanel";
 import { CalendarIcon, CheckIcon, ChevronLeftIcon, ClockIcon, PinIcon } from "./Icons";
 
 // Plan detail (the "Plan Status" mock): when, where, who, the booking, and what you can do.
@@ -38,7 +40,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<"leave" | "cancel" | null>(null);
+  const [confirming, setConfirming] = useState<"cancel" | null>(null);
 
   const refresh = useCallback(() => {
     getPlan(user.user_id, summary.id).then((p) => { setPlan(p); setError(null); }).catch((e) => setError(e.message));
@@ -68,9 +70,31 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
   const when = fmtWhen(booking?.start_at ?? plan.start_at, plan.timezone);
   const past = !!plan.is_past;
   // a past plan is read-only: its Cancel / I'm in / Leave buttons couldn't work (Beste's Oct 15 plan)
-  const closed = plan.status === "cancelled" || plan.status === "completed" || past;
+  const cancelled = plan.status === "cancelled";
+  const closed = cancelled || plan.status === "completed" || past;
+  // the newest booking, when it was cancelled and the plan carries on (B-01, B-02 in the QA plan)
+  const lastBooking = (plan.bookings ?? [])[(plan.bookings ?? []).length - 1];
+  const dropped = !booking && !closed && lastBooking?.status === "cancelled" ? lastBooking : null;
+  const droppedName = plan.options?.find((o) => o.id === dropped?.option_id)?.name ?? "the restaurant";
   const policy = booking?.cancellation_policy;
   const freeUntil = fmtWhen(policy?.free_cancellation_until, plan.timezone);
+
+  // asked where the button was tapped: under the cancelled-booking note, or at the bottom
+  const cancelBox = (
+    <View style={styles.confirm}>
+      <Text style={styles.body}>
+        Cancel the whole plan{booking ? " and its booking" : ""}? Everyone is told. It moves out of your plans
+        but stays in the history.
+      </Text>
+      <View style={styles.rowGap}>
+        <Pressable disabled={busy} onPress={() => act(() => cancelPlan(user.user_id, plan.id, !!booking, plan.version))}
+          style={styles.danger}>
+          <Text style={styles.primaryText}>Yes, cancel the plan</Text>
+        </Pressable>
+        <Pressable onPress={() => setConfirming(null)} style={styles.soft}><Text style={styles.softText}>Keep it</Text></Pressable>
+      </View>
+    </View>
+  );
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -81,9 +105,20 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
 
       <Text style={styles.kicker}>{past ? "PAST" : STATUS[plan.status] ?? plan.status.toUpperCase()}</Text>
       <Text style={styles.title}>{summary.title || place?.name || summary.venue_name || "Your plan"}</Text>
-      <View style={styles.pill}>
-        <Text style={styles.pillText}>{accepted} of {people.length} {people.length === 1 ? "person" : "people"} confirmed</Text>
-      </View>
+      {cancelled ? (
+        // a cancelled plan reads as cancelled: no live answers or votes (the design's status label, with the facts)
+        <View style={[styles.policy, styles.cancelledCard]}>
+          <Text style={[styles.label, { color: COLORS.primary }]}>CANCELLED</Text>
+          <Text style={styles.body}>
+            {people.find((p) => p.is_organizer)?.name ?? "The organizer"} cancelled this plan
+            {plan.cancelled_at ? ` on ${fmtWhen(plan.cancelled_at, plan.timezone)}` : ""}. Everyone in it was told.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.pill}>
+          <Text style={styles.pillText}>{accepted} of {people.length} {people.length === 1 ? "person" : "people"} confirmed</Text>
+        </View>
+      )}
 
       <View style={styles.card}>
         <View style={styles.row}>
@@ -131,6 +166,39 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         </View>
       )}
 
+      {!!dropped && (
+        <View style={[styles.section, styles.policy]}>
+          <Text style={styles.label}>BOOKING CANCELLED</Text>
+          <Text style={styles.body}>
+            Your table at {droppedName} ({fmtWhen(dropped.start_at, plan.timezone)}) was cancelled
+            {dropped.cancelled_reason === "by_venue" ? " by the restaurant" : ""}. The plan is still on:
+            {isOrganizer ? " book again from the chat, or cancel the whole plan." : ` ${people.find((p) => p.is_organizer)?.name ?? "the organizer"} can book again.`}
+          </Text>
+          {isOrganizer && (confirming === "cancel" ? cancelBox : (
+            <Pressable onPress={() => setConfirming("cancel")} style={[styles.soft, { alignSelf: "flex-start", marginTop: 6 }]}>
+              <Text style={styles.softText}>Cancel this plan</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {!closed && isOrganizer && (
+        <Text style={[styles.sub, styles.section]}>
+          You're organizing this plan. To leave it, hand it to someone else: ask @SeatAll in the chat.
+        </Text>
+      )}
+
+      {canAnswer(plan, user.user_id) && (
+        <View style={styles.section}><RsvpPanel userId={user.user_id} plan={plan} onChanged={refresh} /></View>
+      )}
+
+      {!booking && !cancelled && (plan.options?.length ?? 0) > 0 && (
+        <>
+          <Text style={styles.h2}>Places</Text>
+          <View style={styles.section}><VotePanel userId={user.user_id} votes={plan.votes} plan={plan} onChanged={refresh} /></View>
+        </>
+      )}
+
       <Text style={styles.h2}>Guests</Text>
       {people.map((p, i) => {
         const s = RSVP[p.response_status] ?? RSVP.pending;
@@ -140,10 +208,10 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
               <Text style={styles.guestName}>{p.name ?? "Someone"}{p.user_id === user.user_id ? " (you)" : ""}</Text>
               <Text style={styles.sub}>{p.is_organizer ? "Host" : p.is_guest ? "Guest" : "Invited"}</Text>
             </View>
-            <View style={styles.status}>
+            {!cancelled && <View style={styles.status}>
               {p.response_status === "accepted" ? <CheckIcon color={s.color} size={14} /> : <ClockIcon color={s.color} size={13} />}
               <Text style={[styles.statusText, { color: s.color }]}>{s.label}</Text>
-            </View>
+            </View>}
           </View>
         );
       })}
@@ -154,47 +222,12 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat }: 
         <Pressable onPress={() => onOpenChat(summary)} style={styles.primary}>
           <Text style={styles.primaryText}>Open chat</Text>
         </Pressable>
-        {!closed && !isOrganizer && plan.my_rsvp !== "accepted" && (
-          <Pressable disabled={busy} onPress={() => act(() => setRsvp(user.user_id, plan.id, "accepted"))} style={styles.soft}>
-            <Text style={styles.softText}>I'm in</Text>
-          </Pressable>
-        )}
-        {!closed && !isOrganizer && plan.my_rsvp !== "declined" && confirming !== "leave" && (
-          <Pressable onPress={() => setConfirming("leave")} style={styles.soft}>
-            <Text style={styles.softText}>Can't make it / leave this plan</Text>
-          </Pressable>
-        )}
-        {confirming === "leave" && (
-          <View style={styles.confirm}>
-            <Text style={styles.body}>Leave this plan? The others carry on; you can change your mind later.</Text>
-            <View style={styles.rowGap}>
-              <Pressable disabled={busy} onPress={() => act(() => setRsvp(user.user_id, plan.id, "declined"))} style={styles.danger}>
-                <Text style={styles.primaryText}>Yes, I can't make it</Text>
-              </Pressable>
-              <Pressable onPress={() => setConfirming(null)} style={styles.soft}><Text style={styles.softText}>Keep my seat</Text></Pressable>
-            </View>
-          </View>
-        )}
-        {!closed && isOrganizer && confirming !== "cancel" && (
+        {!closed && isOrganizer && !dropped && confirming !== "cancel" && (
           <Pressable onPress={() => setConfirming("cancel")} style={styles.soft}>
             <Text style={styles.softText}>Cancel this plan</Text>
           </Pressable>
         )}
-        {confirming === "cancel" && (
-          <View style={styles.confirm}>
-            <Text style={styles.body}>
-              Cancel the whole plan{booking ? " and its booking" : ""}? Everyone is told. It moves out of your plans
-              but stays in the history.
-            </Text>
-            <View style={styles.rowGap}>
-              <Pressable disabled={busy} onPress={() => act(() => cancelPlan(user.user_id, plan.id, !!booking, plan.version))}
-                style={styles.danger}>
-                <Text style={styles.primaryText}>Yes, cancel the plan</Text>
-              </Pressable>
-              <Pressable onPress={() => setConfirming(null)} style={styles.soft}><Text style={styles.softText}>Keep it</Text></Pressable>
-            </View>
-          </View>
-        )}
+        {confirming === "cancel" && !dropped && cancelBox}
         {closed && <Text style={styles.sub}>{plan.status === "cancelled" ? "This plan is cancelled." : past ? "This plan has passed." : "This plan is done."}</Text>}
       </View>
     </ScrollView>
@@ -222,6 +255,7 @@ const styles = StyleSheet.create({
   sub: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.muted, marginTop: 2 },
   link: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.primary, marginTop: 6 },
   section: { marginTop: 14, gap: 8 },
+  cancelledCard: { marginTop: 10, borderColor: COLORS.primary },
   policy: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, padding: 14, gap: 4 },
   body: { fontFamily: FONT.regular, fontSize: 14, color: COLORS.inkSoft, lineHeight: 20 },
   h2: { fontFamily: FONT.bold, fontSize: 20, color: COLORS.text, marginTop: 22, marginBottom: 4 },
