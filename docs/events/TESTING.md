@@ -31,10 +31,10 @@ Not needed unless you own that source (don't run them without asking): `make ing
 
 | Say | Look for |
 |---|---|
-| "What free events are on this week?" | Event **cards** under a short reply (one line per event, no pasted links). Each card: a warm colored tile, a date badge, a green **Free** pill, venue, who listed it ("via Choose Chicago"), **Get tickets** (on a free event the button says **Event details**) |
+| "What free events are on this week?" | Event **cards** under a short reply (one line per event, no pasted links). Each card: a warm colored tile, a date badge, a green **Free** pill, venue, who listed it ("via Choose Chicago"), a button that says **Register or details** on a free event, **Get tickets** on a paid one, **Tickets or register** when the price isn't known |
 | "Any live music or comedy this week?" | Music and comedy cards; tile colors differ by kind |
 | "Something cozy and low-key on Saturday" | Results that fit the feel (this uses the mood match); nothing dated before tomorrow |
-| Tap **Get tickets** / **Event details** | Opens the event's own page. Does it match the card? Report a wrong or broken link |
+| Tap the link button (**Register or details** / **Get tickets**) | Opens the event's own page. Does it match the card? Report a wrong or broken link |
 | "Only the free ones" (the quick reply under the cards) | A narrower list |
 
 - [ ] Cards show **availability unknown** when nobody's times are known. That is correct, not a bug

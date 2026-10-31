@@ -9,6 +9,7 @@ import { PlanSummary, PlanView, User } from "../types";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
 import { SuggestionsPanel, canSuggest } from "./SuggestionsPanel";
+import { linkLabel } from "./EventCard";
 import { VenuePhoto } from "./VenuePhoto";
 import { VotePanel } from "./VotePanel";
 import { Avatar, AvatarStack, Badge, Body, Button, Caption, Card, Display, IconButton, Kicker, SectionLabel, toneFor } from "./ui";
@@ -177,7 +178,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
               sub={isEvent ? [place?.venue, place?.price].filter(Boolean).join(" · ") || undefined : place?.area ?? undefined} />
             {isEvent && !!place?.link && (
               <Pressable onPress={() => Linking.openURL(place.link as string)} style={{ marginLeft: 50 }} testID="event-tickets">
-                <Text style={s.link}>{place?.price === "Free" ? "Event details" : "Get tickets or sign up"}</Text>
+                <Text style={s.link}>{linkLabel(place?.price === "Free", place?.price)}</Text>
               </Pressable>
             )}
             {isEvent && place?.confirmed === false && (
