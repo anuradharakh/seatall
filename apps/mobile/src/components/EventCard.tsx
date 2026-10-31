@@ -23,6 +23,10 @@ const LOOKS: Record<string, Look> = {
   social: { from: "#A65A3A", to: "#5A2F20", icon: "users", label: "Get-together" },
   family: { from: "#B58A2A", to: "#6B4F14", icon: "heart", label: "Family" },
 };
+/** The link's button: a free event is signed up for or read about, a paid one is bought, an unknown price could be either. */
+export const linkLabel = (isFree?: boolean | null, price?: string | null) =>
+  isFree ? "Register or details" : price ? "Get tickets" : "Tickets or register";
+
 const OTHER: Look = { from: "#5A4638", to: "#2B2019", icon: "calendar", label: "Event" };
 
 /** "Sun Nov 1, 10:00 AM" → ["SUN", "NOV 1"] for the little date badge; a run of days shows its first day. */
@@ -90,7 +94,7 @@ export function EventCard({ v, votes, mine, leading, voting, busy, onVote }: {
                 loading={busy} onPress={onVote} />
             ) : null}
             {!!v.link && (
-              <Button small variant={voting ? "outline" : "secondary"} title={v.is_free ? "Event details" : "Get tickets"} icon="external-link"
+              <Button small variant={voting ? "outline" : "secondary"} title={linkLabel(v.is_free, v.price)} icon="external-link"
                 onPress={() => Linking.openURL(v.link as string)} testID="event-card-tickets" />
             )}
           </View>
