@@ -138,3 +138,15 @@ def test_a_month_long_exhibit_does_not_push_out_a_one_night_event(events):
     assert "Month-long exhibit" in [e["title"] for e in run(reader)["events"]]                   # still offered
     named = [e["title"] for e in run(reader, keywords="exhibit")["events"]]
     assert named[0] == "Month-long exhibit"                                                      # and first when asked for by name
+
+
+def test_a_run_that_is_already_open_reads_open_now_not_a_past_start_date(events):
+    add, reader = events
+    add("Month-long exhibit", days=-3, end_at=datetime.combine(TODAY + timedelta(days=30), datetime.min.time(), tzinfo=CHI), venue="Museum", dedupe_key="long")
+    (e,) = run(reader)["events"]
+    assert e["ongoing"] is True and e["until"] == "Dec 2"
+    assert e["when"] == "Open now, through Dec 2 (open on several days)"
+    soon = events_search.when_text(datetime(2026, 11, 20, 18, tzinfo=CHI), datetime(2026, 11, 29, 18, tzinfo=CHI), False, "America/Chicago",
+                                   now=datetime(2026, 11, 2, tzinfo=CHI))
+    assert soon == "Fri Nov 20 to Nov 29 (open on several days)"                    # not open yet: the opening day is the news
+    assert events_search.when_text(datetime(2026, 11, 5, 20, tzinfo=CHI), None, False, "America/Chicago") == "Thu Nov 5, 8:00 PM"

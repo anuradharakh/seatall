@@ -77,11 +77,26 @@ def window(start: date | None, end: date | None, today: date) -> tuple[date, dat
     return first, min(last, first + timedelta(days=90))
 
 
-def when_text(start: datetime, end: datetime | None, all_day: bool, tz: str) -> str:
+def is_run(start: datetime, end: datetime | None) -> bool:
+    """An exhibit or other event that is open over several days (not a show with a start time)."""
+    return bool(end) and (end - start) > timedelta(days=1)
+
+
+def until_text(end: datetime | None, tz: str) -> str | None:
+    """"Nov 29": the last day of a run."""
+    if not end:
+        return None
+    local = end.astimezone(ZoneInfo(tz))
+    return f"{local:%b} {local.day}"
+
+
+def when_text(start: datetime, end: datetime | None, all_day: bool, tz: str, now: datetime | None = None) -> str:
     local = start.astimezone(ZoneInfo(tz))
     day = f"{local:%a %b} {local.day}"
-    if end and end.astimezone(ZoneInfo(tz)).date() > local.date():
-        return f"{day} to {end.astimezone(ZoneInfo(tz)):%b} {end.astimezone(ZoneInfo(tz)).day} (open on several days)"
+    if is_run(start, end) or (end and end.astimezone(ZoneInfo(tz)).date() > local.date()):
+        if start <= (now or datetime.now(ZoneInfo(tz))):         # already open: "from Wed Oct 28" reads as a date in the past
+            return f"Open now, through {until_text(end, tz)} (open on several days)"
+        return f"{day} to {until_text(end, tz)} (open on several days)"
     if all_day:
         return f"{day} (time not listed)"
     return f"{day}, {local.hour % 12 or 12}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
@@ -198,6 +213,7 @@ def _present(row: dict) -> dict:
     return {
         "id": str(row["id"]), "title": row["title"], "category": row["category"],
         "when": when_text(row["start_at"], row["end_at"], row["all_day"], row["timezone"] or VENUE_TZ),
+        "ongoing": is_run(row["start_at"], row["end_at"]), "until": until_text(row["end_at"], row["timezone"] or VENUE_TZ) if is_run(row["start_at"], row["end_at"]) else None,
         "venue": row["venue_name"], "neighborhood": row["neighborhood"], "address": row["address"],
         "price": "Free" if row["is_free"] else row["price_text"], "is_free": row["is_free"],
         "summary": row["summary"], "link": row["url"], "listed_by": sources,

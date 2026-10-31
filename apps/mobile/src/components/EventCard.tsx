@@ -45,10 +45,12 @@ export function EventCard({ v, votes, mine, leading, voting, busy, onVote }: {
   const s = useStyles();
   const { colors } = useTheme();
   const look = LOOKS[v.category ?? ""] ?? OTHER;
-  const badge = dateBadge(v.when);
+  // an exhibit that is already open shows "THRU NOV 29", not the day it opened (that reads as a date in the past)
+  const badge = v.ongoing && v.until ? ["THRU", v.until.toUpperCase()] as [string, string] : dateBadge(v.when);
   const score = v.group_match_score;
   const fit = score == null ? colors.faint : score >= 75 ? colors.success : score >= 40 ? colors.warning : colors.faint;
-  const sub = [whenLine(v.when), v.is_free ? null : v.price].filter(Boolean).join(" · ");           // "Free" is already a pill
+  const sub = [v.ongoing ? (v.when?.startsWith("Open now") ? "Open now" : `Open until ${v.until}`) : whenLine(v.when), v.is_free ? null : v.price]
+    .filter(Boolean).join(" · ");                                                                    // "Free" is already a pill
   return (
     <View style={[s.card, (leading || mine) && s.cardLeading]} testID="event-card">
       <LinearGradient colors={[look.from, look.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.top}>
@@ -88,7 +90,7 @@ export function EventCard({ v, votes, mine, leading, voting, busy, onVote }: {
                 loading={busy} onPress={onVote} />
             ) : null}
             {!!v.link && (
-              <Button small variant={voting ? "outline" : "secondary"} title="Get tickets" icon="external-link"
+              <Button small variant={voting ? "outline" : "secondary"} title={v.is_free ? "Event details" : "Get tickets"} icon="external-link"
                 onPress={() => Linking.openURL(v.link as string)} testID="event-card-tickets" />
             )}
           </View>

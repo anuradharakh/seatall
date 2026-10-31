@@ -177,7 +177,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
               sub={isEvent ? [place?.venue, place?.price].filter(Boolean).join(" · ") || undefined : place?.area ?? undefined} />
             {isEvent && !!place?.link && (
               <Pressable onPress={() => Linking.openURL(place.link as string)} style={{ marginLeft: 50 }} testID="event-tickets">
-                <Text style={s.link}>Get tickets or sign up</Text>
+                <Text style={s.link}>{place?.price === "Free" ? "Event details" : "Get tickets or sign up"}</Text>
               </Pressable>
             )}
             {isEvent && place?.confirmed === false && (
