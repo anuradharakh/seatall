@@ -58,7 +58,7 @@ export type Place = {
   option_id?: string;
   // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
   kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
-  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string;
+  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
 
   name: string;
   rating?: number;
@@ -81,7 +81,7 @@ export type OptionVenue = {
   match_reasons?: string[];
   // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
   kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
-  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string;
+  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
 };
 
 export type VoteSummary = {

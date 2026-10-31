@@ -165,7 +165,8 @@ def _event_card(e: dict) -> dict:
     return {"kind": "event", "option_id": e.get("option_id"), "name": e["title"], "address": e.get("venue"),
             "group_match_score": e.get("group_match_score"), "match_reasons": [e["fits"]] if e.get("fits") else [],
             "when": e.get("when"), "venue": e.get("venue"), "price": e.get("price"), "is_free": e.get("is_free"), "link": e.get("link"),
-            "listed_by": e.get("listed_by"), "confirmed": e.get("confirmed", True), "category": e.get("category"), "fits": e.get("fits")}
+            "listed_by": e.get("listed_by"), "confirmed": e.get("confirmed", True), "category": e.get("category"), "fits": e.get("fits"),
+            "ongoing": e.get("ongoing"), "until": e.get("until")}
 
 
 def _messages(thread_key: str) -> list:
