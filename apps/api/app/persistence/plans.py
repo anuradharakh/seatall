@@ -184,6 +184,44 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
     return out
 
 
+def save_event_option(session, plan: Plan, event: dict) -> dict:
+    """Make a stored event (the dict events_search.present gives) a plan option, first in rank, so the group can vote on it.
+    Choosing it again changes nothing. Returns {option_id, name}."""
+    ext = str(event["id"])
+    opt = session.scalar(select(PlanOption).where(PlanOption.plan_id == plan.id, PlanOption.source == "events",
+                                                  PlanOption.external_id == ext))
+    if opt is None:
+        others = list(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank)))
+        for o in others:
+            o.rank += 1                                  # the event the group just chose goes on top
+        opt = PlanOption(plan_id=plan.id, source="events", external_id=ext, rank=1, match_score=Decimal("0"), match_reasons=[])
+        session.add(opt)
+        plan.version += 1                                # the options people are looking at changed
+    opt.name = event["title"]
+    opt.area = event.get("neighborhood") or event.get("venue")
+    opt.snapshot = {"kind": "event", **{k: event.get(k) for k in ("title", "category", "when", "venue", "neighborhood", "address", "price",
+                                                                    "is_free", "summary", "link", "listed_by", "confirmed")}}
+    session.flush()
+    return {"option_id": str(opt.id), "name": opt.name}
+
+
+def record_event_option(thread_id: str, user_id: str, event: dict, plan_id: str | None = None, on_plan=None) -> dict | None:
+    """Tool hook: the run's plan (made if the chat has none) gets this event as an option. None if there is no plan to attach to."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+            if plan is None:
+                return None
+            default_to_chat_group(s, plan, thread_id)
+            out = save_event_option(s, plan, event)
+            if on_plan:
+                on_plan(str(plan.id))
+            return {**out, "plan_id": str(plan.id)}
+    except Exception:
+        log.exception("could not record the event option (thread=%s)", thread_id)
+        return None
+
+
 def recommend_option(plan_id: str, user_id: str, option_id: str) -> dict:
     """Mark a plan option as recommended by this person (they want to share it, whatever the scores say).
 
@@ -315,6 +353,20 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
+def _bookable(options_by_id: dict, ids: list) -> list:
+    """The leading options that can be booked here: an event is not (its card says Get tickets)."""
+    return [i for i in ids if getattr(options_by_id.get(str(i)), "source", None) != "events"]
+
+
+def _event_fields(option: PlanOption) -> dict:
+    """What the plan screen shows for an event option (no photo, no Book): when, where, price and the ticket link."""
+    if option.source != "events":
+        return {"kind": "place"}
+    snap = option.snapshot or {}
+    return {"kind": "event", "link": snap.get("link"), "when": snap.get("when"), "venue": snap.get("venue"),
+            "price": snap.get("price"), "confirmed": snap.get("confirmed", True)}
+
+
 def _place_id(option: PlanOption) -> str | None:
     """The Google place id behind an option (photos are looked up by it), or None for a place found elsewhere."""
     return option.external_id if option.source == "google_places" else None
@@ -334,7 +386,8 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)
     ))
     participants = participants_list
-    options = session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
+    options = list(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank)))
+    options_by_id = {str(o.id): o for o in options}
     bookings = session.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at))
     view = {
         "id": str(plan.id),
@@ -352,7 +405,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "votes": votes.summary(session, plan),
         "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
         "my_rsvp": next((p.response_status for p in participants_list if p.user_id == viewer), None) if viewer else None,
-        "book_option_ids": votes.summary(session, plan)["leading_option_ids"] if viewer == plan.organizer_id else [],
+        "book_option_ids": _bookable(options_by_id, votes.summary(session, plan)["leading_option_ids"]) if viewer == plan.organizer_id else [],
         "participants": [{
             "user_id": str(p.user_id) if p.user_id else None,
             "name": people[p.user_id].display_name if p.user_id in people else guest_names.get(p.guest_id),
@@ -365,6 +418,7 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
             "price_tier": o.price_tier, "match_score": float(o.match_score), "match_reasons": o.match_reasons,
             "venue_cancelled_at": (o.snapshot or {}).get("venue_cancelled_at"),
             "place_id": _place_id(o),         # for the venue photo (UX refresh B3)
+            **_event_fields(o),
         } for o in options],
         "bookings": [{
             "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),

@@ -18,6 +18,8 @@ CONFIDENCE_SCORE = {"official": 1.0, "corroborated": 0.7, "unconfirmed": 0.3}
 WEIGHTS = {"relevance": 0.35, "soon": 0.20, "distance": 0.20, "confidence": 0.15, "free": 0.10}
 MOOD_WEIGHTS = {"relevance": 0.70, "soon": 0.10, "distance": 0.08, "confidence": 0.07, "free": 0.05}     # a mood is the point of the question
 MAX_PER_VENUE = 2
+LONG_RUN = timedelta(days=7)
+LONG_RUN_PENALTY = 0.15       # an exhibit that has run for weeks is "on" every day: it must not crowd out one-night events
 CANDIDATES = 200
 
 
@@ -102,6 +104,8 @@ def score(row: dict, q: Query, lo: datetime, mood_range: tuple[float, float] | N
     weights = MOOD_WEIGHTS if q.mood_vector is not None else WEIGHTS
     total = (weights["relevance"] * relevance + weights["soon"] * soon + weights["distance"] * distance
              + weights["confidence"] * CONFIDENCE_SCORE[row["confidence"]] + weights["free"] * free)
+    if row.get("end_at") and (row["end_at"] - row["start_at"]) > LONG_RUN and not q.keywords:
+        total -= LONG_RUN_PENALTY
     return total, km
 
 

@@ -1739,12 +1739,54 @@ def search_events(
     return {"status": "ok", **found}
 
 
+@tool
+def choose_event(event_id: str, config: RunnableConfig = None) -> dict:
+    """The group (or the person) wants to go to one of the events search_events returned: save it on the plan as an
+    option, so people can vote and say they're in. Pass the event's `id` from the search result, exactly.
+
+    If the plan has no time yet and the speaker is its organizer, the plan's time becomes the event's start (the event
+    sets the time; a day-long event with no listed time sets none). If the plan already has a different time, nothing is
+    moved: say so, and the organizer decides with set_plan_time. Events are not booked here: the people get tickets or
+    sign up on the event's link (`tickets`), so never offer to book one.
+    """
+    from datetime import datetime, timezone
+    from app.services import events_search
+    user_id, chat_id = current_ids(config)
+    found = events_search.get_event(event_id)
+    if found is None:
+        return {"done": False, "message": "That event isn't in the list any more (or the id is wrong): search again and pass an id from the results."}
+    event = events_search.present(found)
+    saved = plan_store.record_event_option(chat_id, user_id, event, current_plan_ref(config), lambda pid: bind_plan(config, pid))
+    if saved is None:
+        return {"done": False, "message": "There is no plan to put the event on yet."}
+    plan_id = saved["plan_id"]
+    out = {"done": True, "option_id": saved["option_id"], "event": event["title"], "when": event["when"], "venue": event["venue"],
+           "tickets": event["link"], "confirmed": event["confirmed"]}
+    start = found["start_at"]
+    organizer = _not_organizer(plan_id, user_id) is None
+    if found["all_day"] or start <= datetime.now(timezone.utc):
+        out["time_note"] = "The event lists no start time, so no time was set: ask the organizer what time suits them."
+    elif _start(plan_id) is None and organizer:
+        try:
+            out["time_set"] = _guarded(lambda: plan_edits.set_first_time(plan_id, user_id, start.isoformat()))
+        except Exception:
+            out["time_note"] = "The plan's time could not be set from the event: ask the organizer."
+    elif _start(plan_id) is None:
+        out["time_note"] = f"The event starts {event['when']}: only the organizer sets the plan's time, so suggest it to them."
+    else:
+        out["time_note"] = f"The event starts {event['when']}; the plan already has a time, which was not changed."
+    out["next_step"] = ("Tell them it is saved with vote buttons and where to get tickets; ask who else is coming if the plan has no "
+                        "people yet. Never offer to book it.")
+    return out
+
+
 ALL_TOOLS = [
     resolve_participants,
     check_availability,
     offer_availability,
     search_places,
     search_events,
+    choose_event,
     rank_venues,
     scout_venues,
     check_weather,

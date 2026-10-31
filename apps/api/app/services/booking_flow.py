@@ -71,6 +71,10 @@ def _plan_and_option(session, thread_id: str, option_id: str, plan_id: str | Non
     # Tables exist only at places to eat or drink (venue_scout.takes_tables, the scout's own rule): the demo booking
     # service accepts any place, so a bowling alley that became an option got dinner seatings and could be booked.
     from app.services.venue_scout import takes_tables
+    if option.source == "events":
+        link = (option.snapshot or {}).get("link")
+        return plan, None, _fail("event_not_bookable", f"{option.name} is an event: there is nothing to book here. They get tickets or sign up "
+                                                      f"on the event's own page{f' ({link})' if link else ''}.")
     if not takes_tables(option.snapshot or {}):
         return plan, None, _fail("not_a_restaurant", f"{option.name} isn't a restaurant or bar, so there is no table to "
                                                      "check or book; they book on the venue's own site.")

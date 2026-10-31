@@ -29,6 +29,8 @@ CONFIDENCE_RANK = {"unconfirmed": 0, "corroborated": 1, "official": 2}
 CONFIDENCE_SCORE = {"official": 1.0, "corroborated": 0.7, "unconfirmed": 0.3}
 SOURCE_LABELS = {"seatgeek": "SeatGeek", "choose_chicago": "Choose Chicago", "grok": "a post on X", "luma": "Luma", "muse": "a friend's saved post"}
 MAX_PER_VENUE = 2
+LONG_RUN = timedelta(days=7)
+LONG_RUN_PENALTY = 0.15
 CANDIDATES = 200
 
 
@@ -96,8 +98,13 @@ def _score(row: dict, lo: datetime, mood: bool, keywords: bool, similar: tuple[f
     days = max(0.0, (max(row["start_at"], lo) - lo).total_seconds() / 86400)
     soon = 1.0 / (1.0 + days / 7.0)
     weights = (0.70, 0.10, 0.12, 0.08) if mood else (0.40, 0.25, 0.20, 0.15)      # relevance, soon, confidence, free
-    return (weights[0] * relevance + weights[1] * soon + weights[2] * CONFIDENCE_SCORE[row["confidence"]]
-            + weights[3] * (1.0 if row["is_free"] else 0.0))
+    total = (weights[0] * relevance + weights[1] * soon + weights[2] * CONFIDENCE_SCORE[row["confidence"]]
+             + weights[3] * (1.0 if row["is_free"] else 0.0))
+    # An exhibit that has run for weeks is "on" every day, so it always looks soonest: it must not push out the one-night
+    # things people usually mean by "this weekend" (they still show when little else matches, and when asked for by name).
+    if row["end_at"] and (row["end_at"] - row["start_at"]) > LONG_RUN and not keywords:
+        total -= LONG_RUN_PENALTY
+    return total
 
 
 def search(*, start: date | None = None, end: date | None = None, free_only: bool = False, categories: list[str] | None = None,
@@ -164,6 +171,25 @@ def _candidates(engine, lo: datetime, hi: datetime, free_only: bool, categories:
     except Exception as exc:
         log.warning("events table unreadable (%s)", type(exc).__name__)
         raise EventsUnavailable("The events list isn't reachable right now.") from None
+
+
+def get_event(event_id: str, engine=None) -> dict | None:
+    """One stored event by its id (as `search` gave it), or None. Same read-only role."""
+    sql = ("SELECT e.id, e.title, e.category, e.start_at, e.end_at, e.all_day, e.timezone, e.venue_name, e.neighborhood, e.address, "
+           "e.price_text, e.is_free, e.url, e.summary, e.confidence, e.sources, e.series_key "
+           "FROM events.seatall_events e WHERE e.id = CAST(:id AS uuid) AND e.status = 'active'")
+    try:
+        with (engine or _engine()).connect() as conn:
+            row = conn.execute(text(sql), {"id": event_id}).mappings().first()
+    except Exception as exc:                                    # includes a malformed id
+        log.warning("event %s unreadable (%s)", str(event_id)[:40], type(exc).__name__)
+        return None
+    return dict(row) if row else None
+
+
+def present(row: dict) -> dict:
+    """The agent-facing shape of a stored event (also what a plan option keeps)."""
+    return _present(row)
 
 
 def _present(row: dict) -> dict:
