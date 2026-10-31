@@ -21,7 +21,9 @@ log = logging.getLogger(__name__)
 
 SORRY = "Sorry, I couldn't finish that. Please try again."
 CARD_FIELDS = ("option_id", "place_id", "name", "address", "rating", "price_level", "group_match_score",
-               "match_reasons", "maps_url")
+               "match_reasons", "maps_url",
+               # an event card (kind "event"): when, where, price, the ticket link, who listed it, and the availability fit
+               "kind", "when", "venue", "price", "is_free", "link", "listed_by", "confirmed", "category", "fits")
 
 
 @contextmanager

@@ -199,10 +199,35 @@ def save_event_option(session, plan: Plan, event: dict) -> dict:
         plan.version += 1                                # the options people are looking at changed
     opt.name = event["title"]
     opt.area = event.get("neighborhood") or event.get("venue")
+    previous = opt.snapshot or {}
     opt.snapshot = {"kind": "event", **{k: event.get(k) for k in ("title", "category", "when", "venue", "neighborhood", "address", "price",
-                                                                    "is_free", "summary", "link", "listed_by", "confirmed")}}
+                                                                    "is_free", "summary", "link", "listed_by", "confirmed")},
+                    "fits": event.get("fits", previous.get("fits"))}       # choosing it later keeps the fit the search found
+    if event.get("group_match_score") is not None:
+        opt.match_score = Decimal(str(min(100, max(0, event["group_match_score"]))))
+        opt.match_reasons = [event["fits"]] if event.get("fits") else []
     session.flush()
     return {"option_id": str(opt.id), "name": opt.name}
+
+
+def record_event_options(thread_id: str, user_id: str, events: list[dict], plan_id: str | None = None, on_plan=None) -> dict[str, str]:
+    """Tool hook: the search's events become options (so the cards get vote buttons), first result on top. Returns
+    {event id: option_id}; empty when there is no plan to attach to."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+            if plan is None:
+                return {}
+            default_to_chat_group(s, plan, thread_id)
+            ids = {}
+            for event in reversed(events):                      # the last saved ends on top, so go backwards
+                ids[str(event["id"])] = save_event_option(s, plan, event)["option_id"]
+            if on_plan:
+                on_plan(str(plan.id))
+            return ids
+    except Exception:
+        log.exception("could not record the event options (thread=%s)", thread_id)
+        return {}
 
 
 def record_event_option(thread_id: str, user_id: str, event: dict, plan_id: str | None = None, on_plan=None) -> dict | None:

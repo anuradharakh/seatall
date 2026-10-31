@@ -233,3 +233,61 @@ def counts(people: list[dict], tz_name: str, now: datetime | None = None, days: 
             times.append({**_window(start, end, tz), "free": sum(map(fits, known)), "of": len(known),
                           "fits_usual_times": sum(map(fits, usual)), "of_usual": len(usual)})
     return {"times": times, "people": len(people), "unknown": unknown}
+
+
+EVENT_LENGTH = timedelta(hours=2)        # an event with no end is assumed to take this long
+RUN_DAYS = 14                            # a run of days (an exhibit) is checked on each of the next two weeks' days
+
+
+def fit(people: list[dict], tz_name: str, start: datetime, end: datetime | None, now: datetime | None = None,
+        all_day: bool = False) -> dict:
+    """How well the group's time fits one event, as counts only (never who): `free` of `of` have a calendar or entered
+    times that show them free for the whole event; `fits_usual_times` of `of_usual` only have usual times (a preference,
+    not "free"); `unknown` have neither. A run of several days (an exhibit) asks whether people are free at a usual
+    start time on any day of the run in the next two weeks, and keeps the best day. `score` is 0-100 over the people
+    we know something about (usual times count half), or None when we know nothing."""
+    tz = ZoneInfo(tz_name)
+    now = now or datetime.now(timezone.utc)
+    end = end or start + EVENT_LENGTH
+    if all_day and end - start <= timedelta(days=1):         # "time not listed": any usual start time that day will do
+        return _best_day_of_run(people, tz_name, start, start + timedelta(days=1), now)
+    if end - start > timedelta(days=1):
+        return _best_day_of_run(people, tz_name, start, end, now)
+    if end <= now:
+        return {"free": 0, "of": 0, "fits_usual_times": 0, "of_usual": 0, "unknown": len(people), "score": None}
+    bounds = [(min(start, now), max(end, now))]
+    known, usual, unknown = [], [], 0
+    for p in people:
+        if p.get("busy") is not None:
+            known.append(_subtract(bounds, p["busy"]))
+        elif p.get("slots"):
+            known.append(_clip(p["slots"], bounds))
+        elif p.get("preferred"):
+            usual.append(_from_preferred(p["preferred"], [(start.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0),
+                                                           start.astimezone(tz).replace(hour=23, minute=59))], tz))
+        else:
+            unknown += 1
+    covers = lambda free: any(s <= start and end <= e for s, e in free)
+    return _scored(sum(map(covers, known)), len(known), sum(map(covers, usual)), len(usual), unknown)
+
+
+def _scored(free: int, of: int, usual_fit: int, of_usual: int, unknown: int) -> dict:
+    known = of + of_usual
+    score = round(100 * (free + 0.5 * usual_fit) / known) if known else None
+    return {"free": free, "of": of, "fits_usual_times": usual_fit, "of_usual": of_usual, "unknown": unknown, "score": score}
+
+
+def _best_day_of_run(people: list[dict], tz_name: str, start: datetime, end: datetime, now: datetime) -> dict:
+    first, last = max(start, now), min(end, now + timedelta(days=RUN_DAYS))
+    if last <= first:
+        return {"free": 0, "of": 0, "fits_usual_times": 0, "of_usual": 0, "unknown": len(people), "score": None}
+    days = max(1, min(RUN_DAYS, (last.date() - first.date()).days + 1))
+    best = None
+    for slot in counts(people, tz_name, now, days=days)["times"]:
+        if not (first <= datetime.fromisoformat(slot["start"]) <= last):
+            continue
+        known = slot["of"] + slot["of_usual"]
+        result = _scored(slot["free"], slot["of"], slot["fits_usual_times"], slot["of_usual"], len(people) - known)
+        if best is None or (result["score"] or -1) > (best["score"] or -1):
+            best = result
+    return best or {"free": 0, "of": 0, "fits_usual_times": 0, "of_usual": 0, "unknown": len(people), "score": None}

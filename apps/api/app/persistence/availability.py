@@ -114,6 +114,23 @@ def _people(s, plan, member_ids: list[str], busy_for, time_min: str, time_max: s
     return people
 
 
+def event_fits(thread_id: str, member_ids: list[str], tz_name: str, events: list[dict], now: datetime | None = None,
+               busy_for=None, plan_id: str | None = None) -> list[dict]:
+    """How well the group's time fits each event (counts only; see plan_availability.fit). `events` carry `start_at` and
+    `end_at` (datetimes). The people are the chat's plan's (declined ones left out), else `member_ids`."""
+    if not events:
+        return []
+    busy_for = busy_for or calendar_busy
+    now = now or datetime.now(timezone.utc)
+    horizon = max((e["end_at"] or e["start_at"]) for e in events)
+    time_min = now.isoformat()
+    time_max = min(horizon, now + timedelta(days=plan_availability.MAX_DAYS_AHEAD)).isoformat()
+    with session_scope() as s:
+        plan = current_plan(s, thread_id, plan_id) if thread_id else None
+        people = _people(s, plan, member_ids, busy_for, time_min, time_max)
+    return [plan_availability.fit(people, tz_name, e["start_at"], e["end_at"], now, bool(e.get("all_day"))) for e in events]
+
+
 def free_times(plan_id: str, user_id: str, days: int = 14, now: datetime | None = None, busy_for=None) -> dict:
     """How many of the plan's people are free at each usual start time over the next `days` (the time picker's
     "4/5 free"). Counts only, never who; only someone in the plan can ask."""
