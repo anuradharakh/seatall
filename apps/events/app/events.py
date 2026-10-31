@@ -8,6 +8,7 @@ Text from the web is untrusted, so it is unescaped, stripped of markup, collapse
 import html
 import re
 import unicodedata
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -45,10 +46,18 @@ def clean_text(value, limit: int) -> str | None:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+_TRACKING = ("utm_", "fbclid", "gclid", "mc_", "igshid")
+
+
 def https_url(value) -> str | None:
-    """The URL if it is a plain https link, else None (http, javascript:, data: and the like are dropped)."""
-    text = html.unescape(str(value).strip()) if value else ""          # feeds send "&amp;" inside links
-    return text if text.lower().startswith("https://") and " " not in text and len(text) <= 2000 else None
+    """The URL if it is a plain https link, else None (http, javascript:, data: and the like are dropped). Feeds send "&amp;"
+    inside links and tracking parameters (utm_*, fbclid...): both are removed, so a link is short and the same every time."""
+    text = html.unescape(str(value).strip()) if value else ""
+    if not (text.lower().startswith("https://") and " " not in text and len(text) <= 2000):
+        return None
+    parts = urlsplit(text)
+    keep = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.lower().startswith(_TRACKING)]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(keep), parts.fragment))
 
 
 def map_category(*labels) -> str:

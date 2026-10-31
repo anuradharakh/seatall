@@ -97,7 +97,10 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
             pick = plan_status.group_pick(summary)
             options = list(s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(MAX_OPTIONS)))
             option_lines = "\n".join(
-                f"  {o.rank}. {o.name} — option_id {o.id} — {int(o.match_score)}% match — {tally.get(str(o.id), 0)} vote(s)"
+                f"  {o.rank}. {o.name} — option_id {o.id} — "
+                + (f"event ({(o.snapshot or {}).get('when')}, tickets: {(o.snapshot or {}).get('link')}; not bookable here)" if o.source == "events"
+                   else f"{int(o.match_score)}% match")
+                + f" — {tally.get(str(o.id), 0)} vote(s)"
                 + (f" — recommended by {' and '.join(o.snapshot['recommended_by'])}" if (o.snapshot or {}).get("recommended_by") else "")
                 for o in options) or "  (none yet: search and rank venues first)"
 

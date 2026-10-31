@@ -127,3 +127,14 @@ def test_the_tool_returns_a_status_and_never_raises_on_bad_dates_or_an_unreachab
     monkeypatch.setattr(events_search, "search", down)
     out = tool.func(date_from="2026-11-06")
     assert out["status"] == "events_unavailable" and out["events"] == []
+
+
+def test_a_month_long_exhibit_does_not_push_out_a_one_night_event(events):
+    add, reader = events
+    add("Month-long exhibit", days=-3, end_at=datetime.combine(TODAY + timedelta(days=30), datetime.min.time(), tzinfo=CHI),
+        is_free=True, venue="Museum", dedupe_key="long")
+    add("Free one-night show", days=2, is_free=True, venue="Club", dedupe_key="night")
+    assert [e["title"] for e in run(reader)["events"]][0] == "Free one-night show"
+    assert "Month-long exhibit" in [e["title"] for e in run(reader)["events"]]                   # still offered
+    named = [e["title"] for e in run(reader, keywords="exhibit")["events"]]
+    assert named[0] == "Month-long exhibit"                                                      # and first when asked for by name

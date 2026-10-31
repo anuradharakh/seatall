@@ -5,7 +5,7 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
+import { MIN_PICKS, MOOD_PICTURES, Mood, moodEventRequest, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
 import { choiceLabel } from "../prefs";
 import { deleteMood, getMyMoods, getMyPreferences, saveMood, saveMyPreferences } from "../services/chatApi";
 import { Body, Button, Caption, Chip, Display, EmptyState, Header, Kicker, Sheet, Skeleton, useToast } from "./ui";
@@ -143,6 +143,7 @@ export function MoodResultScreen({ userId, pictures, context, saved, onBack, onF
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const request = moodRequest({ pictures: keys, vibes, context: ctx });
+  const eventRequest = moodEventRequest({ pictures: keys, vibes, context: ctx });
 
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what); setError(null);
@@ -189,6 +190,7 @@ export function MoodResultScreen({ userId, pictures, context, saved, onBack, onF
         </View>
         {!!error && <Text style={s.err}>{error}</Text>}
         <Button title="Find places with this mood" icon="search" onPress={() => onFindPlaces(request)} testID="mood-find" />
+        <Button title="Find events with this mood" icon="calendar" variant="secondary" onPress={() => onFindPlaces(eventRequest)} testID="mood-find-events" />
         {!saved && <Button title="Save to my moods" icon="bookmark" variant="secondary" loading={busy === "save"} onPress={save} testID="mood-save" />}
         {vibes.length > 0 && (
           <Button title="Add these vibes to my profile" icon="user-check" variant="outline" loading={busy === "profile"} onPress={addToProfile} testID="mood-to-profile" />

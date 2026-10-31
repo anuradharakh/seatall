@@ -179,11 +179,11 @@ class AvailabilitySlot(Base):
 
 
 class PlanOption(Base):
-    """Candidate venues (Google Places) and events (Luma)."""
+    """Candidate venues (Google Places) and events (Luma; the stored events list, source 'events')."""
 
     __tablename__ = "plan_options"
     __table_args__ = (
-        enum_check("source", ["google_places", "luma"]),
+        enum_check("source", ["google_places", "luma", "events"]),
         enum_check("rejected_reason", REJECTION_REASONS),
         CheckConstraint("price_tier IS NULL OR price_tier BETWEEN 1 AND 4", name="price_tier_range"),
         CheckConstraint("rank >= 1", name="rank_positive"),

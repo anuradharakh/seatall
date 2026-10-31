@@ -84,6 +84,8 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const booking = (plan.bookings ?? []).find((b) => b.status === "held" || b.status === "confirmed");
   const placeId = booking?.option_id ?? plan.selected_option_id ?? plan.options?.[0]?.id;
   const place = plan.options?.find((o) => o.id === placeId);
+  const isEvent = place?.kind === "event";
+  const onlyEvents = (plan.options ?? []).length > 0 && (plan.options ?? []).every((o) => o.kind === "event");
   const when = fmtWhen(booking?.start_at ?? plan.start_at, plan.timezone);
   const past = !!plan.is_past;
   // a past plan is read-only: its Cancel / I'm in / Leave buttons couldn't work (Beste's Oct 15 plan)
@@ -171,10 +173,19 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
           <Fact icon="calendar" label="Time" text={when ?? "Not set yet"} />
           <View style={s.divider} />
           <View>
-            <Fact icon="map-pin" label="Place" text={place?.name ?? "Not chosen yet"} sub={place?.area ?? undefined} />
+            <Fact icon={isEvent ? "calendar" : "map-pin"} label={isEvent ? "Event" : "Place"} text={place?.name ?? "Not chosen yet"}
+              sub={isEvent ? [place?.venue, place?.price].filter(Boolean).join(" · ") || undefined : place?.area ?? undefined} />
+            {isEvent && !!place?.link && (
+              <Pressable onPress={() => Linking.openURL(place.link as string)} style={{ marginLeft: 50 }} testID="event-tickets">
+                <Text style={s.link}>Get tickets or sign up</Text>
+              </Pressable>
+            )}
+            {isEvent && place?.confirmed === false && (
+              <Caption style={{ marginLeft: 50 }}>Seen only in a post: check the link before you go.</Caption>
+            )}
             {!!place && (
               <Pressable onPress={() => Linking.openURL(
-                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.name} ${place.area ?? "Chicago"}`)}`)}
+                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${isEvent ? place.venue ?? place.name : place.name} ${isEvent ? "Chicago" : place.area ?? "Chicago"}`)}`)}
                 style={{ marginLeft: 50 }}>
                 <Text style={s.link}>Open in Maps</Text>
               </Pressable>
@@ -243,7 +254,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
 
       {!booking && !cancelled && (plan.options?.length ?? 0) > 0 && (
         <View style={s.section}>
-          <SectionLabel>Places</SectionLabel>
+          <SectionLabel>{onlyEvents ? "Events" : "Places"}</SectionLabel>
           <VotePanel userId={user.user_id} votes={plan.votes} plan={plan} onChanged={refresh} />
         </View>
       )}

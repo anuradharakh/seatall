@@ -66,4 +66,10 @@ def test_event_repairs_inconsistent_extras_instead_of_failing():
 
 
 def test_a_link_with_html_entities_is_unescaped():
-    assert https_url("https://www.lpzoo.org/event/fall-fest/?utm_source=a&amp;utm_medium=b") == "https://www.lpzoo.org/event/fall-fest/?utm_source=a&utm_medium=b"
+    assert https_url("https://www.lpzoo.org/event/fall-fest/?id=7&amp;day=sun") == "https://www.lpzoo.org/event/fall-fest/?id=7&day=sun"
+
+
+def test_tracking_parameters_are_removed_from_links_and_real_ones_kept():
+    assert https_url("https://www.lpzoo.org/event/fall-fest/?utm_source=choose+chicago&utm_medium=x&id=7") == "https://www.lpzoo.org/event/fall-fest/?id=7"
+    assert https_url("https://example.com/e?fbclid=abc") == "https://example.com/e"
+    assert https_url("https://example.com/a/b?x=1#top") == "https://example.com/a/b?x=1#top"

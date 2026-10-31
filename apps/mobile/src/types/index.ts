@@ -134,7 +134,11 @@ export type PlanView = {
     user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;
     response_status: "pending" | "accepted" | "declined";
   }[];
-  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null; place_id?: string | null }[];
+  options?: {
+    id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null; place_id?: string | null;
+    // an event from the events list (not a place): when, where, price and the ticket link; never booked here
+    kind?: "place" | "event"; link?: string | null; when?: string | null; venue?: string | null; price?: string | null; confirmed?: boolean;
+  }[];
   bookings?: {
     id: string; option_id: string; status: string; start_at: string; party_size: number;
     confirmation_number: string | null; cancelled_reason?: string | null;
