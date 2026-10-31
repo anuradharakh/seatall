@@ -155,7 +155,17 @@ def _places_from_tool(name: str, result: dict) -> list | None:
         return result.get("venues") or None
     if name == "search_places":
         return result.get("venues")
+    if name == "search_events":
+        return [_event_card(e) for e in result.get("events") or []] or None
     return None
+
+
+def _event_card(e: dict) -> dict:
+    """An event as a card, in the venue cards' shape (vote buttons, match) plus what an event shows."""
+    return {"kind": "event", "option_id": e.get("option_id"), "name": e["title"], "address": e.get("venue"),
+            "group_match_score": e.get("group_match_score"), "match_reasons": [e["fits"]] if e.get("fits") else [],
+            "when": e.get("when"), "venue": e.get("venue"), "price": e.get("price"), "is_free": e.get("is_free"), "link": e.get("link"),
+            "listed_by": e.get("listed_by"), "confirmed": e.get("confirmed", True), "category": e.get("category"), "fits": e.get("fits")}
 
 
 def _messages(thread_key: str) -> list:

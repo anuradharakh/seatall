@@ -19,6 +19,7 @@ import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { setAreaNearMe, stepPlanBudget } from "../services/chatApi";
 import { AgentAvatar, Badge, Button, Caption, Chip, IconButton } from "./ui";
+import { EventCard } from "./EventCard";
 import { VenuePhoto } from "./VenuePhoto";
 
 type Props = {
@@ -36,6 +37,8 @@ type Props = {
 type TraceStep = { id: number; text: string };
 
 const SUGGESTIONS = ["Why this pick?", "Cheaper option", "Closer to me"];
+// After event cards the venue buttons (cheaper, closer) make no sense: these send their words as they are.
+const EVENT_SUGGESTIONS = ["Only the free ones", "Something more laid-back", "What about next weekend?"];
 
 // Each chat is its own conversation on the backend. A fresh id per chat means old
 // chats never bleed into new ones — SeatAll still knows your saved profile, but it
@@ -273,15 +276,17 @@ export default function ChatScreen({
                 showsHorizontalScrollIndicator={false}
               >
                 {places.slice(0, 5).map((p, i) => (
-                  <VenueCard key={p.place_id} place={p} index={i} />
+                  p.kind === "event"
+                    ? <EventCard key={p.option_id || `${p.name}-${i}`} v={p} />
+                    : <VenueCard key={p.place_id} place={p} index={i} />
                 ))}
               </ScrollView>
             )}
 
             {places.length > 0 && !loading && (
               <View style={styles.suggestions}>
-                {SUGGESTIONS.map((s) => (
-                  <Chip key={s} label={s} tone="white" onPress={() => onSuggestion(s)} />
+                {(places[0]?.kind === "event" ? EVENT_SUGGESTIONS : SUGGESTIONS).map((s) => (
+                  <Chip key={s} label={s} tone="white" onPress={() => (places[0]?.kind === "event" ? sendMessage(s) : onSuggestion(s))} />
                 ))}
               </View>
             )}

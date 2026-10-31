@@ -163,3 +163,52 @@ def test_counts_skip_times_already_gone_and_cover_each_day_asked_for():
     assert today == [l for l in today if not l.startswith(("Mon Oct 12 · 10:00", "Mon Oct 12 · 12:00"))]   # 10am and noon are past
     assert {t["label"][:10] for t in r["times"]} == {"Mon Oct 12", "Tue Oct 13"}
     assert all(t["free"] == 1 and t["of"] == 1 for t in r["times"])                                   # an empty calendar is free
+
+
+# --- how well the group's time fits one event (counts only) --------------------------------------------------------------
+
+def people_for_event():
+    return [
+        {"name": "Cal", "busy": [(at(13, 18), at(13, 20))], "slots": None, "preferred": None},          # busy 6-8pm Tuesday
+        {"name": "Free", "busy": [], "slots": None, "preferred": None},                                    # calendar, nothing booked
+        {"name": "Slo", "busy": None, "slots": [(at(13, 17), at(13, 23))], "preferred": None},            # entered 5-11pm
+        {"name": "Usu", "busy": None, "slots": None, "preferred": ["weekday_evening"]},                    # usually free weekday evenings
+        {"name": "Nobody", "busy": None, "slots": None, "preferred": None},                                # nothing known
+    ]
+
+
+def test_an_event_is_scored_by_who_is_free_for_all_of_it():
+    r = pa.fit(people_for_event(), TZ, at(13, 19), at(13, 21), NOW)          # 7-9pm: Cal is busy until 8
+    assert (r["free"], r["of"], r["fits_usual_times"], r["of_usual"], r["unknown"]) == (2, 3, 1, 1, 1)
+    assert r["score"] == round(100 * (2 + 0.5 * 1) / 4)                      # usual times count half; the unknown are not in the score
+    r = pa.fit(people_for_event(), TZ, at(13, 20), at(13, 22), NOW)          # 8-10pm: all three are free
+    assert r["free"] == 3 and r["score"] == round(100 * (3 + 0.5) / 4)
+
+
+def test_an_event_with_no_end_takes_two_hours_and_one_nobody_knows_has_no_score():
+    assert pa.fit(people_for_event(), TZ, at(13, 18), None, NOW)["free"] == 2                 # Cal's 6-8 busy slot covers it
+    nothing = pa.fit([{"name": "N", "busy": None, "slots": None, "preferred": None}], TZ, at(13, 19), None, NOW)
+    assert nothing["score"] is None and nothing["unknown"] == 1
+
+
+def test_an_event_that_is_over_scores_nothing():
+    assert pa.fit(people_for_event(), TZ, at(11, 19), at(11, 21), NOW)["score"] is None
+
+
+def test_a_run_of_days_keeps_the_best_day():
+    cal = {"name": "Cal", "busy": [(at(d, 9), at(d, 22)) for d in range(13, 17)], "slots": None, "preferred": None}   # busy Tue-Fri
+    free = {"name": "Free", "busy": [], "slots": None, "preferred": None}
+    r = pa.fit([cal, free], TZ, at(13, 10), at(30, 17), NOW)                                    # an exhibit through Oct 30
+    assert r["free"] == 2 and r["score"] == 100                                                  # both are free on a later day
+    short = pa.fit([cal, free], TZ, at(13, 10), at(15, 17), NOW)                                 # but the run ends Thursday
+    assert short["free"] == 1 and short["score"] == 50
+
+
+def test_an_event_with_no_listed_time_is_scored_on_the_best_usual_start_that_day():
+    free = {"name": "Free", "busy": [], "slots": None, "preferred": None}
+    cal = {"name": "Cal", "busy": [(at(13, 9), at(13, 22))], "slots": None, "preferred": None}      # busy all day Tuesday
+    day = at(13, 0)                                                                                    # midnight: how an all-day event is stored
+    assert pa.fit([free, cal], TZ, day, None, NOW, all_day=True)["score"] == 50                       # one of two can go some time that day
+    assert pa.fit([free, cal], TZ, day, None, NOW)["score"] == 100                                     # without the flag only 00:00-02:00 was checked
+    only_free = pa.fit([free], TZ, day, None, NOW, all_day=True)
+    assert only_free["free"] == 1 and only_free["score"] == 100

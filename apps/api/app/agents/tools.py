@@ -1731,12 +1731,50 @@ def search_events(
         return {"status": "bad_dates", "count": 0, "events": [], "message": "Dates must be YYYY-MM-DD."}
     try:
         found = events_search.search(start=first, end=last, free_only=bool(free_only), categories=list(category or []),
-                                     keywords=keywords or "", area=area or "", mood=mood or "")
+                                     keywords=keywords or "", area=area or "", mood=mood or "", limit=12)
     except events_search.EventsUnavailable as exc:
         return {"status": "events_unavailable", "count": 0, "events": [], "message": f"{exc} No events were made up."}
     if not found["events"]:
         return {"status": "no_events", **found, "message": "Nothing matched. Suggest widening the dates or dropping a filter."}
-    return {"status": "ok", **found}
+    events = _with_group_fit(config, found["events"])[:6]
+    user_id, chat_id = current_ids(config)
+    saved = plan_store.record_event_options(chat_id, user_id, events[:5], current_plan_ref(config), lambda pid: bind_plan(config, pid))
+    events = [{**e, **({"option_id": saved[e["id"]]} if e["id"] in saved else {})} for e in events]
+    note = ("`group_match_score` is how well the group's availability fits (counts only: `fits`); events are listed best fit first. "
+            "Say how many are free, never who. No score means nobody's calendar or times are known.")
+    return {"status": "ok", **{**found, "events": events, "count": len(events)}, "match_note": note}
+
+
+def _with_group_fit(config, events: list[dict]) -> list[dict]:
+    """Add the group's availability fit to each event (the plan's people, else the group in this chat, else the speaker) and
+    order best fit first; an event nobody can be checked for keeps its search order, after the scored ones. Counts only."""
+    from datetime import datetime
+    from app.services.resolution import active_member_ids, group_for_chat
+    user_id, chat_id = current_ids(config)
+    _, venue_tz = current_timezones(config)
+    group = group_for_chat(chat_id)
+    # the plan's own people when there is a plan (who is in it, declined ones left out); before that, the group in this chat
+    # and the speaker, or just the speaker in a private chat
+    members = [] if _plan_id_or_none(config, chat_id) else list(dict.fromkeys([user_id, *(active_member_ids(group) if group else [])]))
+    try:
+        fits = availability_store.event_fits(
+            chat_id, members, venue_tz,
+            [{"start_at": datetime.fromisoformat(e["start_at"]), "end_at": datetime.fromisoformat(e["end_at"]) if e["end_at"] else None,
+              "all_day": e.get("all_day")} for e in events], plan_id=current_plan_ref(config))
+    except Exception:
+        log.exception("could not check the group's availability for the events")
+        return events
+    out = []
+    for e, fit in zip(events, fits):
+        if fit["score"] is None:
+            out.append({**e, "fits": "availability unknown"})
+            continue
+        text = f"{fit['free']} of {fit['of']} free" if fit["of"] else ""
+        if fit["of_usual"]:
+            text = (text + ", " if text else "") + f"{fit['fits_usual_times']} of {fit['of_usual']} fit their usual times"
+        out.append({**e, "group_match_score": fit["score"], "fits": text})
+    scored = sorted((e for e in out if "group_match_score" in e), key=lambda e: -e["group_match_score"])
+    return scored + [e for e in out if "group_match_score" not in e]
 
 
 @tool

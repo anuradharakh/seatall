@@ -55,6 +55,11 @@ export type Reservation = {
 
 export type Place = {
   place_id: string;
+  option_id?: string;
+  // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
+  kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
+  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string;
+
   name: string;
   rating?: number;
   price_level?: string;
@@ -74,6 +79,9 @@ export type OptionVenue = {
   price_level?: string;
   group_match_score?: number;
   match_reasons?: string[];
+  // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
+  kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
+  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string;
 };
 
 export type VoteSummary = {

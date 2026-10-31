@@ -12,6 +12,7 @@ import { priceLabel } from "../constants/price";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
 import { VenuePhoto } from "./VenuePhoto";
+import { EventCard } from "./EventCard";
 import { VotePanel } from "./VotePanel";
 import { AgentAvatar, Avatar, AvatarStack, Badge, Button, Caption, IconButton, toneFor } from "./ui";
 
@@ -367,6 +368,12 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         const mineVote = !!v.option_id && plan?.my_vote === v.option_id;
         const canBook = !!v.option_id && !!plan?.book_option_ids.includes(v.option_id);
         const meta = [v.rating != null ? `★ ${v.rating}` : null, priceLabel(v.price_level, "—")].filter(Boolean).join(" · ");
+        if (v.kind === "event") {
+          return (
+            <EventCard key={v.option_id || v.name + i} v={v} votes={v.option_id ? votes(v.option_id) : 0} mine={mineVote} leading={leading}
+              voting={!!planId && !!v.option_id && !closed} busy={busy === v.option_id} onVote={() => vote(v.option_id!)} />
+          );
+        }
         return (
           <View key={v.option_id || v.place_id || i} style={[s.card, (leading || mineVote) && s.cardLeading]}>
             {/* the place's photo behind its name; without one, the dark tile */}
