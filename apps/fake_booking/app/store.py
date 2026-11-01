@@ -48,20 +48,28 @@ CANCELLATION_POLICY_PRICE_LEVELS = {
 CANCELLATION_FEE_CENTS = 2000
 FREE_CANCELLATION_HOURS = 24
 
-# The demo's repeating service times: (local start, seating type, guests). The daytime
+# The demo's repeating service times: (local start, seating type, guests, meal). Every venue
+# has dinner; brunch and lunch only where the venue serves them (see `seatings`). The daytime
 # seatings sit within SeatAll's 15-minute match of the times it asks for: "brunch" 11:00,
 # "lunch" 12:30, and the time picker's 10:00, 12:00 and 13:00.
 SLOT_TEMPLATES = [
-    (time(10, 0), "standard", 12),
-    (time(11, 0), "standard", 16),
-    (time(12, 0), "standard", 16),
-    (time(12, 30), "standard", 12),
-    (time(13, 0), "standard", 16),
-    (time(17, 0), "standard", 12),
-    (time(18, 30), "standard", 16),
-    (time(20, 0), "counter", 20),
-    (time(21, 30), "bar", 12),
+    (time(10, 0), "standard", 12, "brunch"),
+    (time(11, 0), "standard", 16, "brunch"),
+    (time(12, 0), "standard", 16, "lunch"),
+    (time(12, 30), "standard", 12, "lunch"),
+    (time(13, 0), "standard", 16, "lunch"),
+    (time(13, 30), "standard", 12, "lunch"),
+    (time(14, 0), "standard", 16, "lunch"),
+    (time(14, 30), "standard", 12, "lunch"),
+    (time(15, 0), "standard", 16, "lunch"),
+    (time(17, 0), "standard", 12, "dinner"),
+    (time(18, 30), "standard", 16, "dinner"),
+    (time(20, 0), "counter", 20, "dinner"),
+    (time(21, 30), "bar", 12, "dinner"),
 ]
+# When Google doesn't say whether a place serves brunch or lunch: the share of venues (in
+# percent) that get it, picked from the place ID so a venue always gets the same answer.
+FALLBACK_SHARE = {"brunch": 35, "lunch": 50}
 
 VENUE_SQL = """
     SELECT venue_id, google_place_id, name, address, timezone, min_party_size, max_party_size,
@@ -107,6 +115,22 @@ def cancellation_policy_fields(price_level: str | None) -> dict:
 
 def _fingerprint(*parts) -> str:
     return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()
+
+
+def seatings(place_id: str, serves_brunch: bool | None = None, serves_lunch: bool | None = None) -> list:
+    """A new venue's service times as (local start, seating type, guests): dinner always, brunch
+    and lunch when Google says the place serves them. When Google doesn't say (None), a fixed
+    share of venues gets them, chosen from the place ID."""
+    said = {"brunch": serves_brunch, "lunch": serves_lunch}
+
+    def serves(meal: str) -> bool:
+        if meal == "dinner":
+            return True
+        if said[meal] is not None:
+            return said[meal]
+        return int(_fingerprint("serves", place_id, meal)[:8], 16) % 100 < FALLBACK_SHARE[meal]
+
+    return [(t, s, c) for t, s, c, meal in SLOT_TEMPLATES if serves(meal)]
 
 
 class BookingStore:
@@ -155,11 +179,14 @@ class BookingStore:
         self, *, place_id: str, name: str, address: str,
         venue_timezone: str = "America/Chicago",
         price_level: str | int | None = None,
+        serves_brunch: bool | None = None,
+        serves_lunch: bool | None = None,
     ) -> dict:
         """Create demo inventory once per Place ID and keep it stocked.
 
-        A repeat registration never resets holds or reservations: it only adds the
-        days missing from the window (today up to `seed_days` ahead) and backfills a
+        The service times are picked when the venue is created (`seatings`) and never
+        change. A repeat registration never resets holds or reservations: it only adds
+        the days missing from the window (today up to `seed_days` ahead) and backfills a
         price level that was unknown. A known price level never changes.
         """
         price_level = normalize_price_level(price_level)
@@ -167,14 +194,21 @@ class BookingStore:
         policy = cancellation_policy_fields(price_level)
         now = self._now()
         with self._tx() as conn:
-            conn.execute(text("""
+            created = conn.execute(text("""
                 INSERT INTO booking.venues (venue_id, google_place_id, name, address, timezone, price_level,
                                             cancellation_fee_cents, free_cancellation_hours)
                 VALUES (:venue_id, :place_id, :name, :address, :tz, :price_level, :fee, :hours)
                 ON CONFLICT DO NOTHING
+                RETURNING venue_id
             """), {"venue_id": venue_id, "place_id": place_id, "name": name, "address": address,
                    "tz": venue_timezone, "price_level": price_level,
-                   "fee": policy["cancellation_fee_cents"], "hours": policy["free_cancellation_hours"]})
+                   "fee": policy["cancellation_fee_cents"], "hours": policy["free_cancellation_hours"]}).first()
+            if created:
+                conn.execute(text("""
+                    INSERT INTO booking.slot_templates (venue_id, local_start, seating_type, capacity)
+                    VALUES (:venue_id, :local_start, :seating_type, :capacity)
+                """), [{"venue_id": venue_id, "local_start": t, "seating_type": s, "capacity": c}
+                       for t, s, c in seatings(place_id, serves_brunch, serves_lunch)])
             if price_level is not None:
                 conn.execute(text("""
                     UPDATE booking.venues
@@ -189,12 +223,6 @@ class BookingStore:
 
     def _top_up_slots(self, conn, venue: dict, now: datetime) -> None:
         """Add any missing slots from today (venue-local) up to `seed_days` ahead."""
-        conn.execute(text("""
-            INSERT INTO booking.slot_templates (venue_id, local_start, seating_type, capacity)
-            VALUES (:venue_id, :local_start, :seating_type, :capacity)
-            ON CONFLICT DO NOTHING
-        """), [{"venue_id": venue["venue_id"], "local_start": t, "seating_type": s, "capacity": c}
-               for t, s, c in SLOT_TEMPLATES])
         templates = conn.execute(text(
             "SELECT local_start, seating_type, capacity FROM booking.slot_templates "
             "WHERE venue_id = :v ORDER BY local_start"), {"v": venue["venue_id"]}).all()

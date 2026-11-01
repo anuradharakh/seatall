@@ -75,6 +75,8 @@ venue_id = venue["venue_id"]
 | `address` | Yes | Restaurant address from that result |
 | `timezone` | No | IANA timezone; defaults to `America/Chicago` |
 | `price_level` | No | Google `priceLevel`, as an enum name such as `PRICE_LEVEL_EXPENSIVE` or as `0`–`4`; sets the cancellation policy |
+| `serves_brunch` | No | Google `servesBrunch` (`true`, `false` or `null`); whether the venue gets brunch slots |
+| `serves_lunch` | No | Google `servesLunch` (`true`, `false` or `null`); whether the venue gets lunch slots |
 
 You can send the entire normalized place object, including ranking metadata.
 Other fields such as `rating`, `maps_url`, `reservable`, and `group_match_score`
@@ -93,7 +95,8 @@ holds or reservations; it only adds the days missing from the window (today up
 to `FAKE_BOOKING_SEED_DAYS` ahead), so a venue never runs out of dates. The one exception: if the venue was
 first registered without a `price_level`, a later registration that includes
 one fills it in, along with the cancellation policy. A known price level never
-changes.
+changes. The service times (below) are picked at first registration and never
+change: a later `serves_brunch` or `serves_lunch` is ignored.
 
 ### Cancellation policy
 
@@ -122,10 +125,16 @@ free.
 Each newly registered venue has these demo settings:
 
 - Parties of 1 through 8; demo booking enabled regardless of `reservable`
-- Brunch and lunch slots at 10:00, 11:00, 12:00, 12:30, and 13:00 (standard seating;
-  12, 16, 16, 12, and 16 guests), chosen to match the times SeatAll asks for
 - Dinner slots at 17:00, 18:30, 20:00, and 21:30 (standard, standard, counter, and bar;
-  12, 16, 20, and 12 guests)
+  12, 16, 20, and 12 guests) at every venue
+- Brunch slots at 10:00 and 11:00 (12 and 16 guests) if `serves_brunch` is `true`
+- Lunch slots every 30 minutes from 12:00 through 15:00 (7 seatings, alternating 16 and
+  12 guests) if `serves_lunch` is `true`
+- When `serves_brunch` or `serves_lunch` is missing or `null`, a fixed share of
+  venues gets that meal (35% brunch, 50% lunch, `FALLBACK_SHARE` in `app/store.py`),
+  picked from the Place ID so a venue always gets the same answer
+- Daytime slots are standard seating, chosen to match the times SeatAll asks for
+  ("brunch" 11:00, "lunch" 12:30, and its time picker's 10:00, 12:00, and 13:00)
 - 90-minute duration, every day of the week, in the venue's timezone
 - 14 calendar days starting today in the venue's timezone (topped up whenever the venue is registered again)
 

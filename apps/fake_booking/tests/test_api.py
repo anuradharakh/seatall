@@ -23,6 +23,8 @@ GOOGLE_PLACE = {
     "open_now": True,
     "vegetarian": True,
     "dine_in": True,
+    "serves_brunch": True,
+    "serves_lunch": True,
     "reservable": None,
     "maps_url": "https://maps.google.com/?q=test",
     "lat": 41.9,
@@ -84,7 +86,16 @@ def test_register_normalized_google_result():
     assert venue["booking_mode"] == "demo"
     assert client.get(f"/v1/venues/{venue['venue_id']}").json() == venue
     assert client.get("/v1/venues").json() == [venue]
-    assert client.get("/v1/debug/state").json()["slots"] == 126
+    assert client.get("/v1/debug/state").json()["slots"] == 182
+
+
+def test_a_place_google_says_serves_neither_brunch_nor_lunch_gets_dinner_only():
+    place = {**GOOGLE_PLACE, "place_id": "dinner_only_place", "serves_brunch": False, "serves_lunch": False}
+    venue = client.post("/v1/demo/venues", json=place).json()
+    slots = client.get("/v1/availability", params={
+        "venue_id": venue["venue_id"], "date": "2026-08-06", "party_size": 2}).json()["slots"]
+    assert [s["starts_at"][11:16] for s in slots] == ["22:00", "23:30", "01:00", "02:30"]  # 17:00-21:30 Chicago, in UTC
+    assert client.get("/v1/debug/state").json()["slots"] == 56
 
 
 def test_hold_confirm_list_and_cancel_restores_capacity():
@@ -128,7 +139,7 @@ def test_hold_confirm_list_and_cancel_restores_capacity():
     assert first_slot()["remaining_capacity"] == before - 4
     state = client.get("/v1/debug/state").json()
     assert state["venues"] == 1
-    assert state["slots"] == 126
+    assert state["slots"] == 182
 
     listed = client.get(
         "/v1/reservations", params={"user_id": "user_001"}
@@ -238,7 +249,7 @@ def test_registration_uses_place_id_and_preserves_original_metadata():
     assert other["venue_id"] != first["venue_id"]
     state = client.get("/v1/debug/state").json()
     assert state["venues"] == 2
-    assert state["slots"] == 252
+    assert state["slots"] == 364
 
 
 @pytest.mark.parametrize("changes", [

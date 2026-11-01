@@ -20,6 +20,10 @@ class GooglePlaceRegistration(BaseModel):
     timezone: str = "America/Chicago"
     # Google Places priceLevel: an enum name such as PRICE_LEVEL_EXPENSIVE, or 0-4.
     price_level: str | int | None = None
+    # Google Places servesBrunch / servesLunch; None when Google doesn't say. Used only when
+    # the venue is first registered, to pick its service times.
+    serves_brunch: bool | None = None
+    serves_lunch: bool | None = None
 
     @field_validator("timezone")
     @classmethod

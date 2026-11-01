@@ -85,8 +85,8 @@ def classify(times: list[str] | None, want: str | None, max_party: int | None = 
 def summary(check: Check, want: str | None) -> str:
     """A short note for the agent (never on the vote cards): "tables open 17:00, 18:30, 20:00". The times are listed
     (a range only when there are many), so the agent can offer the ones that exist: 19:00 is not "17:00–21:30"
-    when seatings are every 90 minutes. Up to 9 are listed: the demo's brunch, lunch and dinner seatings."""
-    span = ", ".join(check.times) if len(check.times) <= 9 else f"{check.times[0]}–{check.times[-1]}"
+    when seatings are every 90 minutes. Up to 13 are listed: the demo's brunch, lunch and dinner seatings."""
+    span = ", ".join(check.times) if len(check.times) <= 13 else f"{check.times[0]}–{check.times[-1]}"
     if check.status == "open":
         return f"a dining table near {want}" + (f" (open {span})" if span else "") if want else f"dining tables open {span}"
     if check.status == "other_times":

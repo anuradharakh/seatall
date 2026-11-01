@@ -163,6 +163,8 @@ def register_google_place(request: GooglePlaceRegistration):
         address=request.address,
         venue_timezone=request.timezone,
         price_level=request.price_level,
+        serves_brunch=request.serves_brunch,
+        serves_lunch=request.serves_lunch,
     )
 
 

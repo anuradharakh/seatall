@@ -26,6 +26,8 @@ class PlacesService:
                 "places.servesVegetarianFood",
                 "places.dineIn",
                 "places.outdoorSeating",   # S24e: an outdoor table is exposed to the weather
+                "places.servesBrunch",     # the demo booking service gives brunch and lunch
+                "places.servesLunch",      # seatings only where they're served
             ]),
         }
 
@@ -59,6 +61,8 @@ class PlacesService:
                 "vegetarian": p.get("servesVegetarianFood"),
                 "dine_in": p.get("dineIn"),
                 "outdoor_seating": p.get("outdoorSeating"),
+                "serves_brunch": p.get("servesBrunch"),
+                "serves_lunch": p.get("servesLunch"),
                 "maps_url": p.get("googleMapsUri"),
                 "lat": p.get("location", {}).get("latitude"),
                 "lng": p.get("location", {}).get("longitude"),
