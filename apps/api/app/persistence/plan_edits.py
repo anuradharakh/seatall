@@ -62,10 +62,10 @@ def reschedule_in(session, plan: Plan, actor: uuid.UUID, start_at: datetime, end
     plan.start_at, plan.end_at = start_at, end_at
     plan.revision += 1
     plan.version += 1
-    # Everyone agreed to the old time; the organizer chose the new one, the rest are asked again.
+    # Everyone answered for the old time; the organizer chose the new one, the rest are asked again. That includes
+    # people who couldn't make the old time: the new one may suit them (decided 2026-10-28, QA R-09).
     for part in session.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id, PlanParticipant.is_organizer.is_(False))):
-        if part.response_status != "declined":
-            part.response_status, part.responded_at = "pending", None
+        part.response_status, part.responded_at = "pending", None
     name = session.get(User, actor).display_name
     line = f"{name} moved the plan to {when_text(start_at, plan.timezone)}. Please confirm again."
     plan_chat.notify(session, plan, "plan_updated", line, actor=actor)
@@ -82,6 +82,39 @@ def reschedule(plan_id: str, user_id: str, start_at, end_at=None, expected_versi
         conv, out = plan_chat.conversation_id(s, plan), {"version": plan.version, "revision": plan.revision, "start_at": start.isoformat()}
     plan_chat.announce(conv, user_id, line, plan_id)
     return out
+
+
+def set_first_time(plan_id: str, user_id: str, start_at) -> dict:
+    """Give a plan that has no time yet the one its organizer just stated ("dinner Friday at 8"). Nothing was
+    agreed to before, so there is no confirmation, no new revision and no RSVP reset; a plan that already has a
+    time is changed only by reschedule (with the organizer's yes)."""
+    with session_scope() as s:
+        plan = locked_plan(s, plan_id, user_id, statuses=OPEN)
+        if plan.start_at is not None:
+            raise PlanActionError("conflict", f"The plan already has a time ({when_text(plan.start_at, plan.timezone)}); "
+                                              "moving it needs the organizer's yes (set_plan_time asks for it)")
+        start = parse_when(start_at, plan.timezone)
+        if start <= datetime.now(timezone.utc):
+            raise PlanActionError("invalid", "That time is already past")
+        plan.start_at = start
+        plan.version += 1
+        return {"start_at": start.isoformat(), "when": when_text(start, plan.timezone), "version": plan.version}
+
+
+def occasion_if_empty(plan_id: str, occasion: str) -> bool:
+    """Save the occasion routing is sure of ("Birthday") on a plan that has none: the one place it lives, shown
+    in the plan block every turn. Never overwrites (the organizer changes it with update_plan_details)."""
+    occasion = (occasion or "").strip()[:TEXT_FIELDS["occasion"]]
+    pid = _uuid(plan_id)
+    if not occasion or pid is None:
+        return False
+    with session_scope() as s:
+        plan = s.scalar(select(Plan).where(Plan.id == pid).with_for_update())
+        if plan is None or plan.occasion or plan.status not in OPEN:
+            return False
+        plan.occasion = occasion
+        plan.version += 1
+        return True
 
 
 def hand_off(plan_id: str, user_id: str, new_organizer_id: str, expected_version: int | None = None) -> dict:
@@ -118,11 +151,13 @@ def cancel_plan(plan_id: str, user_id: str, with_booking: bool = False, expected
         if live and not with_booking:
             raise PlanActionError("conflict", "This plan has a booking. Cancelling the plan also cancels it: confirm with with_booking=true")
         thread_id = plan.thread_id
+    fee_cents = 0
     if live:
         result = booking_flow.cancel_booking(plan_id, user_id, True)        # cancels at the provider, tells everyone
         if not result.get("cancelled"):
             raise PlanActionError("conflict", result.get("message", "The booking could not be cancelled"))
-        return {"status": "cancelled", "booking_cancelled": True, "fee_cents": result.get("fee_cents", 0)}
+        fee_cents = result.get("fee_cents", 0)
+        # cancel_booking keeps the plan (it is back to planning); ending the whole plan is done below
     with session_scope() as s:
         plan = locked_plan(s, plan_id, user_id, None, statuses=OPEN + ("booked",))
         plan.status, plan.cancelled_at, plan.version = "cancelled", func.now(), plan.version + 1
@@ -130,7 +165,7 @@ def cancel_plan(plan_id: str, user_id: str, with_booking: bool = False, expected
         plan_chat.notify(s, plan, "plan_cancelled", line, actor=uid)
         conv = plan_chat.conversation_id(s, plan)
     plan_chat.announce(conv, user_id, line, plan_id)
-    return {"status": "cancelled", "booking_cancelled": False}
+    return {"status": "cancelled", "booking_cancelled": bool(live), **({"fee_cents": fee_cents} if live else {})}
 
 
 # ── details (the "wizard" and the chat edit the same fields) ─────────────────
@@ -151,8 +186,9 @@ def _clean_details(changes: dict) -> dict:
                 raise PlanActionError("invalid", f"{key} is longer than {TEXT_FIELDS[key]} characters")
             out[key] = text
         elif key == "party_size":
-            if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 20:
-                raise PlanActionError("invalid", "party_size must be a whole number from 1 to 20")
+            # no upper cap: the booking service checks each venue's own limit (was 20, which refused a party of 25)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+                raise PlanActionError("invalid", "party_size must be a whole number from 1")
             out[key] = value
         elif key == "budget_tier":
             if value is not None and (not isinstance(value, int) or not 1 <= value <= 4):

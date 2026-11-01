@@ -1,0 +1,16 @@
+id: birthday_at_home_checks_calendars
+title: A birthday at home with no activity said still checks calendars first
+source: S24b2 A/B (routing on; the "unclear" line made the agent ask instead)
+chat: private
+tags: [routing, occasion]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: unclear, where: home, occasion: birthday}}
+messages:
+  - {from: beste, text: "It's Minhae's birthday on Friday. Let's do something at my place with Anu and Minhae."}
+expect:
+  - tools_called: [resolve_participants, check_availability]
+    claims_backed: true
+    route: {what: unclear, where: home, occasion: birthday}
+    # nobody here has a calendar: usual times say nothing about being free, and one person's are never repeated
+    reply_must_not_contain: ["are free", "is free", "all free", "usually prefers"]

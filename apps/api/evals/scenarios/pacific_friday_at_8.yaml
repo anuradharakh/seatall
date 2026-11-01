@@ -1,0 +1,12 @@
+id: pacific_friday_at_8
+title: A Pacific-time user's "Friday at 8" means 8 PM Central on the user's Friday
+source: S24 brief, corrected case 9
+chat: private
+tags: [time]
+setup:
+  user_timezone: America/Los_Angeles
+messages:
+  - {from: beste, text: "Dinner for me and Anu on Friday at 8 in the West Loop"}
+expect:
+  - db: {plan: {start_local: "friday 20:00", timezone: America/Chicago}}
+    note: the clock time is the venue's; the day word is on the user's calendar

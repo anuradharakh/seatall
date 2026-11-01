@@ -400,11 +400,13 @@ Index `(plan_id, user_id, kind, status)`.
 
 Added in migration `0006` (S21e, 2026-10-12). A background job (`scripts/run_agent_triggers.py`, `make triggers`) watches open group plans with pure rules (`app/agents/triggers.py`) and, when one holds, posts one agent message in the plan's chat plus bell alerts (existing types: `plan_updated`, `ready_to_book`, `reminder`). The message is written by a ReAct agent whose only tool is the read-only `get_plan_status` and that has no memory (a fixed sentence if Gemini fails). It replies to nobody, so it opens no answer window.
 
+`weather_risk` (migration `0007`, S24e) is the one rule that also covers **booked** plans: about a day before a booked or ready-to-book plan that is exposed to the weather (outdoor seating, a rooftop, an outdoor outing), when the National Weather Service forecasts rain, wind, cold or heat. Its fingerprint is `date:risk`, so the same risk fires once and a changed one once more.
+
 | Column | Type | Required | Default | Constraints | Description |
 |---|---|---|---|---|---|
 | `id` | uuid | Yes | `gen_random_uuid()` | PK | |
 | `plan_id` | uuid | Yes | | FK → `plans` (cascade) | |
-| `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`) | The rule that fired |
+| `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`, `weather_risk`) | The rule that fired (`weather_risk` added in migration `0007`, S24e) |
 | `fingerprint` | text | Yes | | | The state it fired on (the winning option, the tied options, who is silent, the start time): the same state never fires twice |
 | `fired_at` | timestamptz | Yes | | | From `clock.utc_now()` (fast-forwardable for demos and tests); drives the cooldown |
 | `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted |
@@ -495,9 +497,44 @@ CHECK: exactly the key matching `kind` is set. Who can read: `assistant` → own
 
 CHECK: `text` or `card` present. Index `(conversation_id, id)`. Read receipts are not in scope (CV-12).
 
+### `conversation_reads` (migration `0008`, UX refresh B1)
+
+How far each person has read each chat, for WhatsApp-style unread counts. Private to that person: nobody else
+sees it, so it is not a read receipt (CV-12).
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `conversation_id` | uuid | Yes | | PK, FK → `conversations` (cascade) | |
+| `user_id` | uuid | Yes | | PK, FK → `users` (cascade) | |
+| `last_read_message_id` | bigint | Yes | | no FK (like `last_message_id`) | Messages up to and including this id are read |
+| `updated_at` | timestamptz | Yes | `now()` | | |
+
+No row = nothing read yet. Unread = messages after the marker that someone else sent, not deleted
+(`app/chat/reads.py`). The marker only moves forward and never past the chat's newest message. The 1:1 SeatAll chats
+share one marker (the `assistant` conversation's). The migration started every existing chat as read for its current
+members (decided 2026-10-29).
+
 ---
 
 ## 2.6 Learning — long-term memory tables we own
+
+### `moods` (migration `0009`, UX refresh B5)
+
+A saved mood board: inspiration pictures someone picked, their vibes and a few words of context. Private to its
+owner (`GET/POST/DELETE /api/me/moods`, `app/memory/moods.py`; someone else's is "not found"). It never searches by
+itself: the web turns it into a request typed into the person's private SeatAll chat, which they send.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `user_id` | uuid | Yes | | FK → `users` (cascade) | The owner |
+| `title` | text | Yes | | 1–60 chars | |
+| `pictures` | text[] | Yes | | 1–12 items | Keys of the app's built-in pictures (`apps/mobile/assets/moods`), not URLs |
+| `vibes` | text[] | Yes | `'{}'` | ≤ 5 | Our vibe words (lower case), the Profile's vocabulary |
+| `context` | text | No | | ≤ 200 chars | |
+| `created_at` | timestamptz | Yes | `now()` | | Index `(user_id, created_at)` |
+
+Up to 50 moods per person (checked in code).
 
 ### `user_signals` — recomputed nightly
 

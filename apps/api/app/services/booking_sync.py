@@ -83,6 +83,9 @@ def reconcile_plan(plan_id: str | None, force: bool = False) -> dict | None:
         why = f" ({reason})" if reason else ""
         # The plan goes back to planning with its options and votes kept, so the group can pick again.
         plan.status, plan.selected_option_id, plan.version = "planning", None, plan.version + 1
+        if by_venue:      # labelled on the place (QA B-02): its votes stay, but nobody mistakes it for a live pick
+            option = s.get(PlanOption, booking.option_id)
+            option.snapshot = {**(option.snapshot or {}), "venue_cancelled_at": booking.cancelled_at.isoformat()}
         line = (f"{venue} cancelled the reservation for {when}{why}. Nobody was charged. "
                 "Ask @SeatAll to find another table or another place.") if by_venue else (
                 f"The reservation at {venue} for {when} was cancelled outside SeatAll. "

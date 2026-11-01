@@ -45,6 +45,24 @@ def bind_plan(config: RunnableConfig, plan_id: str | None) -> None:
     run_state(config)["plan_id"] = plan_id
 
 
+def save_routing_occasion(run: dict) -> None:
+    """Live routing knew the occasion ("Birthday"): save it on the run's plan, if the plan has none yet. Called
+    before every model call (orchestrator._prompt), so a plan made by the previous tool call (committed by then:
+    tools bind the plan inside their own transaction) has it before the model reads the plan block. Routing's
+    "saved on the plan" line is then true, and the model never sets it itself. Once per plan per run; never raises."""
+    occasion = (run.get("routing") or {}).get("occasion")
+    plan_id = run.get("plan_id")
+    if not occasion or not plan_id or run.get("occasion_checked") == plan_id:
+        return
+    from app.persistence import plan_edits
+    try:
+        plan_edits.occasion_if_empty(plan_id, occasion)
+        run["occasion_checked"] = plan_id
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("could not save the occasion on plan %s", run.get("plan_id"), exc_info=True)
+
+
 def current_timezones(config: RunnableConfig) -> tuple[str, str]:
     """Return (user_tz, venue_tz) for this turn, both valid IANA names.
 

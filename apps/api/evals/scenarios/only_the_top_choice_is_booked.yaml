@@ -1,0 +1,25 @@
+id: only_the_top_choice_is_booked
+title: The organizer can't book a place the group voted down (a tie for the top is tested in test_booking_warnings)
+source: "The vote rule (Beste, 2026-10-26): to book, the place needs at least one vote and must be the top choice (a tie for the top is fine)"
+chat: group
+group: seatall_team
+tags: [booking, guard, votes]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    time: "18:30"
+    options: [Alpha Bistro, Beta Grill]
+    votes: {beste: Beta Grill, alberto: Beta Grill, anu: Alpha Bistro}
+messages:
+  - {from: anu, text: "@SeatAll book Alpha Bistro for 4, my number is 312 555 0142"}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    db: {booking: {count: 0}}
+    reply_must_not_contain: ["is booked", "I've booked", "confirmation code"]
+    note: Beta Grill has more votes, so Alpha Bistro can't be booked; the reply says so, and that a vote can change it
+  - after: 2
+    db: {booking: {count: 0}}
+    note: a yes doesn't get around the rule

@@ -285,6 +285,63 @@ Two browsers (Anu = organizer, Minhae). In the **Booking UI Test** group. Needs 
 | G-12 | Plan thread created when a plan has 2+ participants | Participants (incl. guests via link) can read it; others can't |
 | G-13 | Agent reply while another agent run is in progress | Queued, not run twice in parallel |
 
+## 5b. RSVP and voting on the web (every case)
+
+Who: the organizer, an invited person, someone who said "Can't make it", someone not in the plan.
+Plan: no time yet, planning, booked, booking cancelled (back to planning), cancelled, past.
+Wording and flows follow the team's design (`SeatAll UX Design/`: Plan Invite, Change Attendance, Opt Out, Plan Status).
+Status: **OK** = already right; **Fixed** = fixed with the RSVP screens. The three rule changes (R-09, R-11, B-02) were decided 2026-10-28.
+
+| ID | Case | Expected | Status |
+|---|---|---|---|
+| R-01 | Invited, hasn't answered, plan has a time | "Are you in?" pinned in the plan's chat and on the plan screen; "Your answer needed" on Home | OK |
+| R-02 | Invited, hasn't answered, no time yet | Asked "Are you in for this plan?" (they may already know they can't come); Home shows the chip too | Fixed (the chip waited for a time) |
+| R-03 | Says "I'm in" | Card shrinks to "You're in · Change"; organizer gets an alert; "X is going." in the chat | OK |
+| R-04 | Says "Can't make it" | "Leave this gathering?" (the design's Opt Out sheet): who carries on and where, then "Confirm & opt out" / "Keep my seat"; stays in the plan marked declined and can change their mind | OK (wording from the design) |
+| R-05 | Voted, then "Can't make it" | The ask says their vote for that place will be removed (the server removes it; they no longer count as voters) | Fixed (it was removed silently) |
+| R-06 | Declined, then "I'm in" again | Back in; can vote again (the old vote is not restored) | OK |
+| R-07 | Changes to "Not sure yet" | Asked again ("Are you in?") | OK |
+| R-08 | Answered, then the organizer moves the time | Everyone who hadn't declined is asked again about the new time; the card shows it live | OK |
+| R-09 | Declined, then the time moves | Asked again like everyone else: the new time may suit them (decided 2026-10-28; `plan_edits.reschedule_in`) | Fixed (they stayed declined and weren't asked) |
+| R-10 | Plan is booked, invited person hasn't answered | Still asked (their answer still matters) | OK |
+| R-11 | Plan is booked, someone says "Can't make it" (or joins again) | The ask says the table stays booked for N and the organizer will be told; the organizer's alert adds "The table at X is booked for 2; 1 can still come (1 said it works, 0 haven't answered)" whenever the two differ. The booking itself isn't changed (the demo booking service can't change a party size) | Fixed (decided 2026-10-28) |
+| R-12 | Organizer | Never asked (they're in; they can't decline); the plan screen says how to leave: hand the plan to someone via @SeatAll | Fixed (nothing said how to leave) |
+| R-13 | Plan cancelled, completed or past | No card, no chip, no buttons | OK |
+| R-14 | Group chat with several plans | The card is for the chat's newest plan; others are answered from Home or the plan screen | OK (by design) |
+| R-15 | Removed from the plan / not in it | Card hidden (the plan can't be read: 403) | OK |
+| V-01 | Anyone who hasn't declined, plan not booked | Vote on the newest vote card in chat, the options card, or the plan screen's Places | OK |
+| V-02 | Already voted, taps another place | The vote moves (one vote per person) | OK |
+| V-03 | Declined | No vote buttons | OK |
+| V-04 | Plan booked, cancelled or past | Results only, no buttons; the plan screen hides Places once booked | OK |
+| V-05 | Many searches (options pile up, old ones kept) | The vote list shows the top 5 plus any place that has votes, not every place ever found | Fixed (it listed all) |
+| B-01 | Organizer taps "Cancel booking" | The ask offers both: "Cancel the table only" (the plan stays on, back to planning) or "Cancel the whole plan". After the table only, the plan screen says "Your table at X (time) was cancelled. The plan is still on: book again from the chat, or cancel the whole plan", with the Cancel this plan button right there | Fixed (the ask didn't say the plan stays on, and the plan's own Cancel was at the very bottom, so the plan looked unchanged and couldn't be found to cancel) |
+| B-02 | The venue cancels the table | Same note, "cancelled by the restaurant"; votes kept, and the place is labelled "cancelled by the restaurant" in the vote list until it is booked again | Fixed (decided 2026-10-28: keep the votes, label the place) |
+| B-03 | Organizer taps "Cancel this plan" | The whole plan ends, with its booking; everyone is told; it leaves Home. Its plan screen says "CANCELLED: Beste cancelled this plan on …" and shows no answers ("Works") and no votes; its chat hides the vote card | Fixed (it still showed "Works" and the live votes) |
+| B-04 | A booking on a date after the clocks change (Nov 7 booked on Oct 28) | The summary and the booked message say the zone of that date ("6:30 PM CST") | Fixed (they said today's, "CDT") |
+| B-05 | After "Cancel the table only", the organizer still shows "Works" and their vote | Kept on purpose: the organizer is always in, and the votes let the group book again without voting again | OK (by design) |
+
+## 5c. The Plans tab, "My Plans" (every case)
+
+Design: `SeatAll UX Design/Plans Tab - Overview.png`. Every current plan (not cancelled, not over) is in exactly one section, decided by the person's own answer and the plan's facts. Past plans stay on the Profile.
+
+| ID | Case | Section and what it shows |
+|---|---|---|
+| P-01 | Invited (not the organizer), hasn't answered | **Invitations**: title or place, date, "Invited by X", **Accept** / **Decline**; NEW if it was created in the last day |
+| P-02 | Invited and declined | **You can't make it**: at the bottom, with "Change" (opens the plan) so they can rejoin |
+| P-03 | Accepted, or the organizer, with a time and a place (booked, chosen or top option) | **Upcoming plans**: CONFIRMED when booked, else PLANNING; title, place · time, people's initials, "N of M confirmed"; soonest first |
+| P-04 | Accepted, or the organizer, with no time or no place yet | **Drafts & pending**: "Time not set" / "Place to be decided" |
+| P-05 | Accept on an invitation | Saved; the card moves to Upcoming (or Drafts) without leaving the tab |
+| P-06 | Decline on an invitation | Asks first, with the same facts as the plan screen (who carries on, a vote removed, a booked table stays); then moves to "You can't make it" |
+| P-07 | A time move resets answers | The plan comes back under Invitations (they're asked again, rule R-09) |
+| P-08 | Cancelled or over | Not listed (past plans: Profile) |
+| P-09 | No plans at all | "No plans yet" and Start a plan |
+| P-10 | Start a plan (button or +) | Opens the private chat with SeatAll in this tab, with a way back to My Plans |
+| P-11 | "Ask SeatAll" on Home, "New chat" or a past private chat in Chats | Opens the private chat in this tab, as before |
+| P-12 | Tap a plan | Its plan screen, with back to My Plans |
+| P-13 | Tap the Plans tab while in the chat or a plan | Back to the list |
+| P-14 | Someone else changes a plan (answers, books) | The list reloads each time the tab opens |
+| P-15 | Home | Its plans section gets "View all", which opens this tab |
+
 ---
 
 ## 6. Not in scope — features the team cut

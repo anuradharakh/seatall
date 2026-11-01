@@ -71,7 +71,7 @@ def test_everyone_answering_posts_one_agent_message_and_alerts_the_organizer():
         alerts = list(s.scalars(select(Notification).where(Notification.plan_id == uuid.UUID(plan))))
         assert [(str(a.user_id), a.type) for a in alerts if a.type == "plan_updated"] == [(ALBERTO, "plan_updated")]
         (row,) = s.scalars(select(AgentTrigger).where(AgentTrigger.plan_id == uuid.UUID(plan)))
-        assert (row.kind, row.fingerprint, row.message_id) == ("all_responded", "invited=2", done["message_id"])
+        assert (row.kind, row.fingerprint, row.message_id) == ("all_responded", "participants=2", done["message_id"])
 
     (d,) = decisions.decisions(plan_id=plan, point="trigger")
     assert d["route"] == "post" and d["model"] == "fake-model" and d["output"]["kind"] == "all_responded"

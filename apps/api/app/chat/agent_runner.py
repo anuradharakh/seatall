@@ -21,7 +21,9 @@ log = logging.getLogger(__name__)
 
 SORRY = "Sorry, I couldn't finish that. Please try again."
 CARD_FIELDS = ("option_id", "place_id", "name", "address", "rating", "price_level", "group_match_score",
-               "match_reasons", "maps_url")
+               "match_reasons", "maps_url",
+               # an event card (kind "event"): when, where, price, the ticket link, who listed it, and the availability fit
+               "kind", "when", "venue", "price", "is_free", "link", "listed_by", "confirmed", "category", "fits", "ongoing", "until")
 
 
 @contextmanager
@@ -138,7 +140,16 @@ def answers_agent_question(conversation_id: str, user_id: str, message_id: int |
     if len(text) > MAX_ANSWER_CHARS:
         return False
     asked = question_to(conversation_id, user_id, message_id)
-    return asked is not None and asks_something(asked)
+    # or a proposal is waiting for their yes: "I'll move it to Sunday, everyone confirms again" asks for a yes without a
+    # question mark, and the organizer's plain "yes" was skipped as chatter (test_001, batch 4b run)
+    return asked is not None and (asks_something(asked) or _waiting_for_yes(conversation_id, user_id))
+
+
+def _waiting_for_yes(conversation_id: str, user_id: str) -> bool:
+    from app.persistence import confirmations
+    with session_scope() as s:
+        plan_ids = [str(p.id) for p in plan_store.chat_plans(s, conversation_id)]
+    return confirmations.waiting_for(user_id, plan_ids)
 
 
 BACKGROUND_MESSAGES = 15       # how much un-mentioned chat the agent is shown, at most

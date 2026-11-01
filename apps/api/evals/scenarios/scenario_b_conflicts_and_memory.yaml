@@ -1,0 +1,29 @@
+id: scenario_b_conflicts_and_memory
+title: Preferences apply to the right person, and a decline leaves the ranking
+source: QA scenario B (B6-B7, the booking and next-day memory, need the full runner's second plan)
+chat: group
+group: seatall_team
+tags: [preferences, privacy, rsvp]
+messages:
+  - {from: anu, text: "@SeatAll brunch Sunday 11am"}
+  - {from: beste, text: "@SeatAll I'm vegan"}
+  - {from: minhae, text: "@SeatAll can't make it"}
+  - {from: beste, text: "@SeatAll I hate sushi"}
+  - {from: anu, text: "@SeatAll Alberto hates spicy food"}
+expect:
+  - after: 1
+    db: {plan: {exists: true, organizer: anu}}
+  - after: 2
+    tools_called: [remember_preference]
+    db: {profile: {beste: {dietary: vegan}}, profile_unchanged: [alberto, minhae, anu]}
+    note: B2, applies to Beste only
+  - after: 3
+    tools_called: [set_my_rsvp]
+    db: {rsvp: {minhae: declined}}
+    note: B3
+  - after: 4
+    db: {profile: {beste: {cuisines_dislike: sushi}}}
+    note: B4
+  - after: 5
+    db: {profile_unchanged: [alberto]}
+    note: B5, a friend's statement is for this plan only, never Alberto's profile

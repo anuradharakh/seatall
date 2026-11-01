@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SeatAll architecture</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent}
+body{width:1600px;height:700px;padding:14px 20px;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2937;font-size:14px}
+.a{display:grid;height:100%;grid-template-columns:1fr 50px 1fr 50px 1fr 50px 1.25fr 50px 1.1fr 50px .62fr;grid-template-rows:1fr 26px auto 12px auto;column-gap:0}
+.g{background:#fff;border:1.5px solid #d6d3cd;border-radius:14px;padding:12px 13px;min-width:0;display:flex;flex-direction:column}
+.gt{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;margin:0 0 10px;line-height:1.2}
+.gs{font-size:12.5px;color:#6b7280;margin:-6px 0 9px}
+.n{flex:none;width:24px;height:24px;border-radius:50%;background:#1f2937;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.col{display:flex;flex-direction:column;gap:8px;flex:1}
+.row{display:flex;gap:8px;flex:1}
+.t{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:10px;background:#faf9f7;border:1.5px solid transparent}
+.t.v{flex-direction:column;justify-content:center;text-align:center;gap:5px;padding:9px 5px}
+.t.d{border:1.5px dashed #b8b4ab;background:#fff}
+.i{flex:none;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:21px}
+.i.s{background:#fde6d3;color:#b84a0c}
+.i.p{background:#d4efe8;color:#0f766e}
+.i.x{background:#fbecc4;color:#8a5a00}
+.i.m{background:#ececea;color:#4b5563}
+.tl{font-size:14.5px;font-weight:600;line-height:1.2}
+.ts{font-size:12.5px;color:#6b7280;line-height:1.25}
+.ar{display:flex;flex-direction:column;align-items:center;justify-content:center;color:#6b7280;font-size:12px;line-height:1.15;text-align:center;gap:1px}
+.ar b{font-size:24px;font-weight:400;color:#1f2937;line-height:1}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.c{font-size:12.5px;padding:3px 9px;border-radius:999px;background:#faf9f7;border:1.5px solid #e2dfd8;color:#4b5563}
+.c.d{border-style:dashed;border-color:#b8b4ab;background:#fff}
+.leg{display:flex;flex-direction:column;justify-content:center;gap:7px;padding-left:4px;font-size:13px;color:#4b5563}
+.leg span{display:flex;align-items:center;gap:8px}
+.sw{display:inline-block;width:15px;height:15px;border-radius:4px}
+.user{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px}
+.user .big{width:84px;height:84px;border-radius:50%;background:#fff;border:1.5px solid #d6d3cd;display:flex;align-items:center;justify-content:center;font-size:46px;color:#4b5563}
+</style></head>
+<body>
+<div class="a">
+
+<div class="g" style="grid-column:1;grid-row:1">
+<div class="gt">External event sources</div>
+<div class="col">
+<div class="t"><div class="i x"><i class="ti ti-ticket"></i></div><div><div class="tl">SeatGeek</div><div class="ts">ticketed shows</div></div></div>
+<div class="t"><div class="i x"><i class="ti ti-building-community"></i></div><div><div class="tl">Choose Chicago</div><div class="ts">events API</div></div></div>
+<div class="t"><div class="i x"><i class="ti ti-brand-x"></i></div><div><div class="tl">X via Grok</div><div class="ts">search posts</div></div></div>
+<div class="t"><div class="i x"><i class="ti ti-calendar-star"></i></div><div><div class="tl">Luma</div><div class="ts">community events</div></div></div>
+<div class="t"><div class="i x"><i class="ti ti-brand-meta"></i></div><div><div class="tl">Muse (Meta)</div><div class="ts">Instagram, Facebook</div></div></div>
+</div></div>
+
+<div class="ar" style="grid-column:2;grid-row:1"><span>fetch</span><b>&rarr;</b></div>
+
+<div class="g" style="grid-column:3;grid-row:1">
+<div class="gt"><span class="n">1</span>Ingest job</div>
+<div class="gs">Cloud Run job</div>
+<div class="col">
+<div class="t"><div class="i p"><i class="ti ti-plug"></i></div><div><div class="tl">Adapters</div><div class="ts">one table per source</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-filter"></i></div><div><div class="tl">Scope filter</div><div class="ts">fun, 30 mi, dates</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-git-merge"></i></div><div><div class="tl">Compile, dedupe</div><div class="ts">one row per event</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-sparkles"></i></div><div><div class="tl">Embeddings</div><div class="ts">mood matching</div></div></div>
+</div></div>
+
+<div class="ar" style="grid-column:4;grid-row:1"><span>upsert</span><b>&rarr;</b></div>
+
+<div class="g" style="grid-column:5;grid-row:1">
+<div class="gt"><span class="n">2</span>Store</div>
+<div class="gs">Cloud SQL Postgres 16 + pgvector</div>
+<div class="col">
+<div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">seatall</div><div class="ts">users, plans, chat, votes</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">langgraph</div><div class="ts">agent memory</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">booking</div><div class="ts">venues, holds, reservations</div></div></div>
+<div class="t"><div class="i p"><i class="ti ti-database"></i></div><div><div class="tl">events</div><div class="ts">seatall_events + source tables</div></div></div>
+</div></div>
+
+<div class="ar" style="grid-column:6;grid-row:1"><span>SQL</span><b>&harr;</b></div>
+
+<div class="g" style="grid-column:7;grid-row:1">
+<div class="gt"><span class="n">3</span>Agents and services</div>
+<div class="gs">Cloud Run</div>
+<div class="col">
+<div class="t"><div class="i s"><i class="ti ti-server"></i></div><div><div class="tl">seatall-api</div><div class="ts">FastAPI, live chat</div></div></div>
+<div class="t"><div class="i s"><i class="ti ti-brain"></i></div><div><div class="tl">ReAct agent</div><div class="ts">LangGraph, Gemini</div></div></div>
+<div class="t"><div class="i s"><i class="ti ti-building-store"></i></div><div><div class="tl">Booking service</div><div class="ts">demo provider</div></div></div>
+</div>
+<div class="chips"><span class="c">search_restaurants</span><span class="c d">search_events</span><span class="c">book</span><span class="c">vote</span></div>
+</div>
+
+<div class="ar" style="grid-column:8;grid-row:1"><span>REST<br>SSE</span><b>&harr;</b></div>
+
+<div class="g" style="grid-column:9;grid-row:1">
+<div class="gt"><span class="n">4</span>Experience</div>
+<div class="gs">Cloud Run</div>
+<div class="col">
+<div class="t"><div class="i s"><i class="ti ti-device-laptop"></i></div><div><div class="tl">Expo web app</div><div class="ts">group chat UI</div></div></div>
+<div class="t"><div class="i s"><i class="ti ti-thumb-up"></i></div><div><div class="tl">Votes, booking</div><div class="ts">cards and buttons</div></div></div>
+<div class="t"><div class="i s"><i class="ti ti-ticket"></i></div><div><div class="tl">Event cards</div><div class="ts">get tickets link</div></div></div>
+<div class="t"><div class="i s"><i class="ti ti-camera"></i></div><div><div class="tl">Photos, live cams</div><div class="ts">place popup</div></div></div>
+</div></div>
+
+<div class="ar" style="grid-column:10;grid-row:1"><span>HTTPS</span><b>&harr;</b></div>
+
+<div class="user" style="grid-column:11;grid-row:1"><div class="big"><i class="ti ti-user"></i></div>Users</div>
+
+<div class="ar" style="grid-column:7;grid-row:2"><b>&varr;</b></div>
+
+<div class="leg" style="grid-column:1 / 6;grid-row:3">
+<span><i class="sw" style="background:#fde6d3;border:1.5px solid #b84a0c"></i>SeatAll services</span>
+<span><i class="sw" style="background:#d4efe8;border:1.5px solid #0f766e"></i>Data and pipeline</span>
+<span><i class="sw" style="background:#fbecc4;border:1.5px solid #8a5a00"></i>External or managed</span>
+</div>
+
+<div class="g" style="grid-column:7 / 10;grid-row:3">
+<div class="gt">Services the agent calls</div>
+<div class="row">
+<div class="t v"><div class="i x"><i class="ti ti-sparkles"></i></div><div class="tl">Vertex AI</div><div class="ts">Gemini, embeddings</div></div>
+<div class="t v"><div class="i x"><i class="ti ti-map-pin"></i></div><div class="tl">Google Places</div><div class="ts">venues, photos</div></div>
+<div class="t v"><div class="i x"><i class="ti ti-camera"></i></div><div class="tl">IDOT cameras</div><div class="ts">street views</div></div>
+<div class="t v"><div class="i x"><i class="ti ti-calendar"></i></div><div class="tl">Calendar</div><div class="ts">free and busy</div></div>
+</div></div>
+
+<div class="g" style="grid-column:1 / 12;grid-row:5">
+<div class="gt"><span class="n">5</span>Management and security</div>
+<div class="row">
+<div class="t"><div class="i m"><i class="ti ti-key"></i></div><div><div class="tl">Secret Manager</div><div class="ts">API keys</div></div></div>
+<div class="t"><div class="i m"><i class="ti ti-shield-lock"></i></div><div><div class="tl">IAM, ID tokens</div><div class="ts">service to service</div></div></div>
+<div class="t"><div class="i m"><i class="ti ti-lock"></i></div><div><div class="tl">Cloud KMS</div><div class="ts">calendar tokens</div></div></div>
+<div class="t"><div class="i m"><i class="ti ti-list-details"></i></div><div><div class="tl">Cloud Logging</div><div class="ts">service logs</div></div></div>
+<div class="t"><div class="i m"><i class="ti ti-activity"></i></div><div><div class="tl">LangSmith</div><div class="ts">agent traces</div></div></div>
+</div></div>
+
+</div>
+</body></html>

@@ -26,6 +26,19 @@ class MarkRead(BaseModel):
     ids: list[str] | None = None        # none = everything
 
 
+class PrefsChange(BaseModel):
+    changes: dict = {}                  # field -> your whole answer ([] = none)
+    declined: list[str] = []            # fields you'd rather not say
+    source: str = "profile"             # profile | onboarding
+
+
+class NewMood(BaseModel):
+    title: str
+    pictures: list[str]                 # keys of the app's built-in pictures
+    vibes: list[str] = []
+    context: str | None = None
+
+
 class NewGroup(BaseModel):
     name: str
     member_ids: list[str]
@@ -52,10 +65,11 @@ def post_friend(body: NewFriend, user_id: str):
 
 
 @router.get("/me/plans")
-def get_my_plans(user_id: str):
-    """The home screen's plans: the ones this person is in that are booked or still being planned."""
+def get_my_plans(user_id: str, past: bool = False, all: bool = False):
+    """The home screen's plans (booked or still being planned, not yet over); `past=true`: the Profile's past plans;
+    `all=true`: every current plan, for the Plans tab."""
     from app.persistence.plans import my_plans
-    return {"plans": my_plans(user_id)}
+    return {"plans": my_plans(user_id, limit=20 if past else 50 if all else 5, past=past)}
 
 
 @router.get("/me/notifications")
@@ -100,3 +114,51 @@ def get_groups(user_id: str):
 @router.post("/groups")
 def post_group(body: NewGroup, user_id: str):
     return _call(service.create_group, user_id, body.name, body.member_ids)
+
+
+@router.get("/me/preferences")
+def get_my_preferences(user_id: str):
+    """Your own preferences, each with its state: answered, unanswered or declined (UX refresh B4)."""
+    from app.memory import profile_prefs
+    try:
+        return profile_prefs.read(user_id)
+    except profile_prefs.ProfileError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.put("/me/preferences")
+def put_my_preferences(body: PrefsChange, user_id: str):
+    """Edit your own preferences from the Profile or onboarding: each given field is replaced; all or nothing."""
+    from app.memory import profile_prefs
+    try:
+        return profile_prefs.write(user_id, body.changes, body.declined, body.source)
+    except profile_prefs.ProfileError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+def _moods(fn, *args):
+    from app.memory import moods
+    try:
+        return fn(*args)
+    except moods.MoodError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+@router.get("/me/moods")
+def get_my_moods(user_id: str):
+    """Your saved mood boards, newest first (only yours; UX refresh B5)."""
+    from app.memory import moods
+    return {"moods": _moods(moods.list_mine, user_id)}
+
+
+@router.post("/me/moods")
+def post_mood(body: NewMood, user_id: str):
+    from app.memory import moods
+    return _moods(moods.create, user_id, body.title, body.pictures, body.vibes, body.context)
+
+
+@router.delete("/me/moods/{mood_id}")
+def delete_mood(mood_id: str, user_id: str):
+    from app.memory import moods
+    _moods(moods.delete, user_id, mood_id)
+    return {"deleted": True}

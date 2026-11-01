@@ -53,8 +53,9 @@ def test_the_saved_step_survives_someone_joining(client):
     chat = "chat_budget_step_2"
     plan_id = _plan(chat)
     step(client, plan_id)                                             # $$$ -> $$
-    joined = resolve_participants.func(people_text="add Anu", person_names=["Anu"], confirm_invite=True,
-                                       config={"configurable": {"user_id": BESTE, "thread_id": chat}})
+    joined = resolve_participants.func(people_text="add Anu", person_names=["Anu"],
+                                       config={"configurable": {"user_id": BESTE, "thread_id": chat,
+                                                                "run": {"user_message": "add Anu"}}})
     assert joined["budget"] == {**joined["budget"], "tier": 2, "source": "plan"}   # not back to $$$
 
 
@@ -91,5 +92,5 @@ def test_search_can_be_narrowed_to_an_area(seeded, monkeypatch):
     from app.agents import tools
     seen = []
     monkeypatch.setattr(tools._places, "search_restaurants", lambda query, city, max_results: seen.append(query) or [])
-    tools.search_restaurants.func(vibe="lively", area="River North", config={"configurable": {"user_id": BESTE}})
+    tools.search_places.func(vibe="lively", area="River North", config={"configurable": {"user_id": BESTE}})
     assert seen == ["lively restaurants in River North"]

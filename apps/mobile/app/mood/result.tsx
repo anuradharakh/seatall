@@ -1,0 +1,27 @@
+// "Your mood": a new mood (?pictures=a,b&context=) or a saved one (?id=) (UX refresh B5).
+import { useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, View } from "react-native";
+
+import { MoodResultScreen } from "../../src/components/MoodScreens";
+import { COLORS } from "../../src/constants/colors";
+import { Mood } from "../../src/moods";
+import { useNav } from "../../src/navigation";
+import { getMyMoods } from "../../src/services/chatApi";
+import { useSession } from "../../src/session";
+
+export default function MoodResult() {
+  const { id, pictures, context } = useLocalSearchParams<{ id?: string; pictures?: string; context?: string }>();
+  const { user } = useSession();
+  const nav = useNav();
+  const [saved, setSaved] = useState<Mood | null | undefined>(id ? undefined : null);
+  useEffect(() => {
+    if (id && user) getMyMoods(user.user_id).then((ms) => setSaved(ms.find((m) => m.id === id) ?? null)).catch(() => setSaved(null));
+  }, [id, user?.user_id]);
+  if (!user) return null;
+  if (saved === undefined) return <View style={{ padding: 24 }}><ActivityIndicator color={COLORS.primary} /></View>;
+  return (
+    <MoodResultScreen userId={user.user_id} pictures={id ? [] : (pictures ?? "").split(",").filter(Boolean)} context={context ?? ""}
+      saved={saved} onBack={() => nav.back("/moods")} onFindPlaces={(text) => nav.goToPlan(text)} onSaved={nav.toMoods} />
+  );
+}

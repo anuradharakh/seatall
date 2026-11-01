@@ -72,6 +72,7 @@ Postgres tables (truth) ──────────────┬───�
 | Statement | Example | Saved to | When |
 |---|---|---|---|
 | Permanent, about yourself | "I hate sushi", "I'm vegetarian" | `user_preferences` (`field_meta.source = chat`); a new dislike is removed from likes | Immediately |
+| Your own edit on the Profile or in onboarding | Dietary chips, "None", "Prefer not to say" | `user_preferences`, the whole field replaced (not merged as in chat); `[]` = none, "Prefer not to say" clears it into `declined_fields`, answering takes it out; `field_meta.source = profile \| onboarding`. `GET/PUT /api/me/preferences` (`app/memory/profile_prefs.py`, UX refresh B4); liking and avoiding the same cuisine is refused | Immediately |
 | Unclear, about yourself | "I'm trying to eat less meat" | `memory_suggestions` → the person taps **Save to profile?** | Immediately (suggestion) |
 | One-off, about yourself | "Not sushi tonight" | `plan_participants.plan_prefs` | Immediately (plan only) |
 | About someone else | "Jen hates sushi" | `plan_prefs` with `plan_prefs_source = stated_by_friend` | Immediately (plan only, never Jen's profile) |

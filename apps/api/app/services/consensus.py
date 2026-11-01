@@ -22,6 +22,10 @@ PRICE_TIER = {
     "PRICE_LEVEL_VERY_EXPENSIVE": 4,
 }
 
+# Places that are mostly meat: hard for a vegetarian or vegan even when the menu has a side salad (Places types and
+# the words in a name). Everything else is fine: a mixed menu with vegan options is what most groups want.
+MEAT_FIRST = ("steak_house", "steakhouse", "steak house", "barbecue", "bbq", "churrascaria", "brazilian_steakhouse")
+
 SCORE_FLOOR = 45
 SCORE_CEIL = 98
 
@@ -101,6 +105,9 @@ def _score_place(place: dict, wanted: dict) -> tuple[int, list]:
     if avoid_hit:
         base *= 0.35
         reasons.append(f"Includes {avoid_hit} (someone avoids it)")
+    elif veg_needed and any(m in haystack for m in MEAT_FIRST):
+        base *= 0.35                                      # ranked down, never removed: the group still decides
+        reasons.append("Mostly meat: few vegetarian choices")
 
     score = round(SCORE_FLOOR + base * (SCORE_CEIL - SCORE_FLOOR))
     score = max(SCORE_FLOOR, min(SCORE_CEIL, score))

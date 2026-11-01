@@ -1,6 +1,6 @@
 """Venue data comes from the search, never from the model's copy (Google Places is faked; no LLM).
 
-Replays the report: search_restaurants returned Bar La Rue with its address and place_id, the model passed
+Replays the report: search_places returned Bar La Rue with its address and place_id, the model passed
 rank_venues only {"name", "rating", "price_level", "open_now"}, so the card had no address and Bar La Rue was never
 saved as an option (nobody could vote for or book it).
 Run with local Postgres up:  make test-db
@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.agents import tools
-from app.agents.tools import rank_venues, search_restaurants
+from app.agents.tools import rank_venues, search_places
 from app.db.models import Plan, PlanOption
 from app.db.session import session_scope
 from scripts.seed import sid
@@ -46,7 +46,7 @@ def _options(chat):
 
 def test_a_venue_the_model_stripped_gets_its_address_and_is_saved(seeded, places):
     cfg = _cfg("venue-data-1")                                           # one run: search, then rank
-    search_restaurants.func(vibe="lively", config=cfg)
+    search_places.func(vibe="lively", config=cfg)
     out = rank_venues.func(venues=[STRIPPED, GEMINI], budget_tier=3, config=cfg)
     bar = next(v for v in out["ranked_venues"] if v["name"] == "Bar La Rue")
     assert bar["address"] == BAR_LA_RUE["address"] and bar["place_id"] == BAR_LA_RUE["place_id"] and bar["option_id"]
@@ -56,7 +56,7 @@ def test_a_venue_the_model_stripped_gets_its_address_and_is_saved(seeded, places
 
 def test_a_later_turn_fills_venues_from_the_plans_saved_options(seeded, places):
     first = _cfg("venue-data-2")
-    search_restaurants.func(vibe="lively", config=first)
+    search_places.func(vibe="lively", config=first)
     rank_venues.func(venues=[BAR_LA_RUE, GEMINI], config=first)
     later = _cfg("venue-data-2")                                         # a new run ("cheaper"): no search this time
     out = rank_venues.func(venues=[STRIPPED], budget_tier=2, config=later)

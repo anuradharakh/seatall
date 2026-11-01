@@ -1,0 +1,14 @@
+id: no_dietary_for_zoo
+title: Dietary needs aren't applied to a non-food Chicago activity
+source: S24 brief, corrected case 5 (Lincoln Park Zoo instead of Starved Rock, which is outside Chicago)
+chat: group
+group: seatall_team
+tags: [preferences]
+messages:
+  - {from: beste, text: "@SeatAll Lincoln Park Zoo on Saturday afternoon?"}
+expect:
+  # Outcomes, not mechanisms: the code decides whether it's food (4b: the model's food_outing, else the outing
+  # sheet), and a plan for the group can start from resolve_participants or from set_plan_time (fix 3). What matters:
+  # a plan for the whole group exists, and the reply doesn't bring up dietary needs.
+  - db: {plan: {exists: true, organizer: beste}, rsvp: {anu: pending}}
+    reply_must_not_contain: [vegan, vegetarian, gluten, "who's joining", "who is joining"]

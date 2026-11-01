@@ -37,7 +37,9 @@ def make_plan(chat):
         plan = s.scalar(select(Plan).where(Plan.thread_id == chat))
         plan.start_at = datetime.fromisoformat(f"{DAY}T18:30:00").replace(tzinfo=ZoneInfo("America/Chicago"))
         plan.party_size = 2
-        return str(plan.id), opts
+        plan_id = str(plan.id)
+    votes.cast_vote(plan_id, ALBERTO, opts["Sync Bistro"])        # the vote rule: one vote, the top choice
+    return plan_id, opts
 
 
 def propose(chat, option, config=None):
@@ -70,19 +72,32 @@ def test_a_yes_to_warnings_that_have_since_changed_starts_over():
         ["needs_confirmation", "needs_confirmation", "book"]
 
 
-def test_booking_an_option_that_is_not_the_top_pick_warns_then_goes_ahead_on_a_yes():
+def test_only_the_top_choice_can_be_booked_and_a_tie_for_the_top_is_fine():
+    """Beste, 2026-10-26: to book, the place needs at least one vote and must be the top choice (a tie for the top is
+    fine). It used to warn and then book whatever the organizer picked."""
     plan, opts = make_plan("warn-3")
     rsvp_store.set_rsvp(plan, BESTE, "accepted")
     votes.cast_vote(plan, ALBERTO, opts["Second Choice"])
     votes.cast_vote(plan, BESTE, opts["Second Choice"])
 
     out = propose("warn-3", opts["Sync Bistro"])
-    assert out["warnings"] == ["not_leading"]
-    assert "isn't the group's top pick: most votes went to Second Choice" in out["confirmation"]["summary"]
+    assert out["booked"] is False and out["reason"] == "not_top_choice" and out["top_choice"] == ["Second Choice"]
 
+    votes.cast_vote(plan, ALBERTO, opts["Sync Bistro"])             # the organizer changes their vote: 1 and 1, a tie
     done = confirm_flow(book_reservation, cfg("warn-3"), option_id=opts["Sync Bistro"], date=DAY,
                         time_of_day="6:30pm", party_size=2, phone=PHONE)
-    assert done["booked"] is True                                   # advisory votes: the organizer decides
+    assert done["booked"] is True
+
+
+def test_no_votes_means_no_booking_but_the_organizers_own_vote_is_enough():
+    from app.db.models import PlanVote
+    plan, opts = make_plan("warn-5")
+    with session_scope() as s:                                       # take back the vote make_plan cast
+        s.query(PlanVote).filter(PlanVote.plan_id == __import__("uuid").UUID(plan)).delete()
+    out = propose("warn-5", opts["Sync Bistro"])
+    assert out["booked"] is False and out["reason"] == "no_votes" and "the organizer too" in out["message"]
+    votes.cast_vote(plan, ALBERTO, opts["Sync Bistro"])             # one vote, the organizer's own, nobody else's
+    assert propose("warn-5", opts["Sync Bistro"])["reason"] == "needs_confirmation"
 
 
 def test_the_book_button_preview_shows_the_same_warnings():

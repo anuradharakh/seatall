@@ -55,6 +55,11 @@ export type Reservation = {
 
 export type Place = {
   place_id: string;
+  option_id?: string;
+  // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
+  kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
+  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
+
   name: string;
   rating?: number;
   price_level?: string;
@@ -74,6 +79,9 @@ export type OptionVenue = {
   price_level?: string;
   group_match_score?: number;
   match_reasons?: string[];
+  // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
+  kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
+  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
 };
 
 export type VoteSummary = {
@@ -114,7 +122,10 @@ export type Suggestion = { id: string; field: string; value: string; quote: stri
 
 export type PlanView = {
   id: string;
+  title?: string | null;
+  group_id?: string | null;
   status: string;
+  is_past?: boolean;
   organizer_id: string;
   votes: VoteSummary;
   my_vote: string | null;
@@ -124,12 +135,18 @@ export type PlanView = {
   version?: number;
   party_size?: number | null;
   selected_option_id?: string | null;
+  add_to_calendar?: { google_url: string } | null;
+  cancelled_at?: string | null;
   my_rsvp?: "pending" | "accepted" | "declined" | null;
   participants?: {
     user_id: string | null; name: string | null; is_guest: boolean; is_organizer: boolean;
     response_status: "pending" | "accepted" | "declined";
   }[];
-  options?: { id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null }[];
+  options?: {
+    id: string; name: string; area?: string | null; rank?: number; price_tier?: number | null; venue_cancelled_at?: string | null; place_id?: string | null;
+    // an event from the events list (not a place): when, where, price and the ticket link; never booked here
+    kind?: "place" | "event"; link?: string | null; when?: string | null; venue?: string | null; price?: string | null; confirmed?: boolean;
+  }[];
   bookings?: {
     id: string; option_id: string; status: string; start_at: string; party_size: number;
     confirmation_number: string | null; cancelled_reason?: string | null;
@@ -139,9 +156,16 @@ export type PlanView = {
 
 export type PlanSummary = {
   id: string; title: string | null; status: string; venue_name: string | null; booked: boolean;
+  venue_place_id?: string | null;      // for the venue photo (B3)
   confirmation_number: string | null; start_at: string | null; timezone: string;
-  accepted: number; people: number; group_id: string | null; group_name: string | null;
+  accepted: number; people: number;
+  my_rsvp?: "pending" | "accepted" | "declined" | null;   // this person's answer (null: not in the plan)
+  // the Plans tab (QA §5c)
+  is_organizer?: boolean; organizer_name?: string | null; people_names?: string[];
+  party_size?: number | null; i_voted?: boolean; created_at?: string | null;
+  group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
+  is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
 };
 
 export type AppNotification = {
@@ -161,6 +185,7 @@ export type ConversationItem = {
   last_text: string | null;
   last_sender: string | null;
   last_at: string | null;
+  unread?: number;                   // messages from others since you last read it (B1)
 };
 
 export type PrivateChat = { plan_id: string; thread_id: string; title: string; messages: ConvMessage[] };

@@ -10,9 +10,9 @@ import logging
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
-from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, User
+from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, PlanVote, User
 from app.db.session import session_scope
 from app.chat.service import ensure_plan_conversation
 from app.persistence.messages import _uuid
@@ -22,6 +22,14 @@ log = logging.getLogger(__name__)
 
 OPEN = ("draft", "planning", "ready_to_book")      # still being planned
 CURRENT = OPEN + ("booked",)                       # what a chat can still act on
+PAST_AFTER_HOURS = 4                               # a plan is past this long after it started (a dinner runs ~3 h)
+
+
+def is_past(plan: Plan) -> bool:
+    """The plan's time has gone by (and the outing is over): it moves from Home to the Profile's past plans and is
+    read-only in the app. Worked out from the time, so a booked plan nobody marked done still counts."""
+    from datetime import datetime, timedelta, timezone
+    return plan.start_at is not None and plan.start_at <= datetime.now(timezone.utc) - timedelta(hours=PAST_AFTER_HOURS)
 
 
 def current_plan(session, thread_id: str, plan_id: str | None = None) -> Plan | None:
@@ -77,6 +85,12 @@ def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = No
     if not organizer or session.get(User, organizer) is None:
         return None
     plan = current_plan(session, thread_id, plan_id)
+    if (plan is None or plan.status not in OPEN) and plan_id is None:
+        # Two tools of one model turn run in parallel ("we're all in Chicago" + "Saturday evening": resolve_participants
+        # and set_plan_time), and each made a plan: the time went on one and the run carried on with the other
+        # (test_001, batch 6b run). One creator per chat at a time, then look again (held until this transaction ends).
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"seatall:new-plan:{thread_id}"})
+        plan = current_plan(session, thread_id)
     if plan is None or plan.status not in OPEN:
         plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
         session.add(plan)
@@ -149,7 +163,10 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
         opt.match_reasons = list(venue.get("match_reasons") or [])
         keep = {"recommended_by": opt.snapshot["recommended_by"]} if (opt.snapshot or {}).get("recommended_by") else {}
         opt.snapshot = {**{k: v for k, v in venue.items()
-                           if k not in ("group_match_score", "match_reasons", "option_id", "recommended_by")}, **keep}
+                           if k not in ("group_match_score", "match_reasons", "option_id", "recommended_by")}, **keep,
+                        # the area it was found for (the search's, else the plan's then): a later change of area
+                        # makes these places stale, and the plan block's next step says to search again
+                        "found_for_area": venue.get("found_for_area") or plan.area_preference}
         session.add(opt)
         session.flush()
         out.append({**venue, "option_id": str(opt.id)})
@@ -165,6 +182,69 @@ def save_options(session, plan: Plan, ranked: list[dict]) -> list[dict]:
             o.rank = i
     plan.version += 1                                   # the options people are looking at changed
     return out
+
+
+def save_event_option(session, plan: Plan, event: dict) -> dict:
+    """Make a stored event (the dict events_search.present gives) a plan option, first in rank, so the group can vote on it.
+    Choosing it again changes nothing. Returns {option_id, name}."""
+    ext = str(event["id"])
+    opt = session.scalar(select(PlanOption).where(PlanOption.plan_id == plan.id, PlanOption.source == "events",
+                                                  PlanOption.external_id == ext))
+    if opt is None:
+        others = list(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank)))
+        for o in others:
+            o.rank += 1                                  # the event the group just chose goes on top
+        opt = PlanOption(plan_id=plan.id, source="events", external_id=ext, rank=1, match_score=Decimal("0"), match_reasons=[])
+        session.add(opt)
+        plan.version += 1                                # the options people are looking at changed
+    opt.name = event["title"]
+    opt.area = event.get("neighborhood") or event.get("venue")
+    previous = opt.snapshot or {}
+    opt.snapshot = {"kind": "event", **{k: event.get(k) for k in ("title", "category", "when", "venue", "neighborhood", "address", "price",
+                                                                    "is_free", "summary", "link", "listed_by", "confirmed", "ongoing", "until")},
+                    "fits": event.get("fits", previous.get("fits"))}       # choosing it later keeps the fit the search found
+    if event.get("group_match_score") is not None:
+        opt.match_score = Decimal(str(min(100, max(0, event["group_match_score"]))))
+        opt.match_reasons = [event["fits"]] if event.get("fits") else []
+    session.flush()
+    return {"option_id": str(opt.id), "name": opt.name}
+
+
+def record_event_options(thread_id: str, user_id: str, events: list[dict], plan_id: str | None = None, on_plan=None) -> dict[str, str]:
+    """Tool hook: the search's events become options (so the cards get vote buttons), first result on top. Returns
+    {event id: option_id}; empty when there is no plan to attach to."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+            if plan is None:
+                return {}
+            default_to_chat_group(s, plan, thread_id)
+            ids = {}
+            for event in reversed(events):                      # the last saved ends on top, so go backwards
+                ids[str(event["id"])] = save_event_option(s, plan, event)["option_id"]
+            if on_plan:
+                on_plan(str(plan.id))
+            return ids
+    except Exception:
+        log.exception("could not record the event options (thread=%s)", thread_id)
+        return {}
+
+
+def record_event_option(thread_id: str, user_id: str, event: dict, plan_id: str | None = None, on_plan=None) -> dict | None:
+    """Tool hook: the run's plan (made if the chat has none) gets this event as an option. None if there is no plan to attach to."""
+    try:
+        with session_scope() as s:
+            plan = ensure_plan(s, thread_id, user_id, None, plan_id)
+            if plan is None:
+                return None
+            default_to_chat_group(s, plan, thread_id)
+            out = save_event_option(s, plan, event)
+            if on_plan:
+                on_plan(str(plan.id))
+            return {**out, "plan_id": str(plan.id)}
+    except Exception:
+        log.exception("could not record the event option (thread=%s)", thread_id)
+        return None
 
 
 def recommend_option(plan_id: str, user_id: str, option_id: str) -> dict:
@@ -298,11 +378,31 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
+def _bookable(options_by_id: dict, ids: list) -> list:
+    """The leading options that can be booked here: an event is not (its card says Get tickets)."""
+    return [i for i in ids if getattr(options_by_id.get(str(i)), "source", None) != "events"]
+
+
+def _event_fields(option: PlanOption) -> dict:
+    """What the plan screen shows for an event option (no photo, no Book): when, where, price and the ticket link."""
+    if option.source != "events":
+        return {"kind": "place"}
+    snap = option.snapshot or {}
+    return {"kind": "event", "link": snap.get("link"), "when": snap.get("when"), "venue": snap.get("venue"),
+            "price": snap.get("price"), "confirmed": snap.get("confirmed", True)}
+
+
+def _place_id(option: PlanOption) -> str | None:
+    """The Google place id behind an option (photos are looked up by it), or None for a place found elsewhere."""
+    return option.external_id if option.source == "google_places" else None
+
+
 def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
     """The plan as the API returns it: participants, ranked options, votes, bookings.
 
     `book_option_ids` (the leading options) is only filled for the organizer."""
     from app.persistence import votes
+    from app.services import calendar_links
     people = {u.id: u for u in session.scalars(select(User).where(User.id.in_(
         select(PlanParticipant.user_id).where(PlanParticipant.plan_id == plan.id))))}
     guest_names = {g.id: g.display_name for g in session.scalars(select(Guest).where(Guest.id.in_(
@@ -311,22 +411,26 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)
     ))
     participants = participants_list
-    options = session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank))
+    options = list(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank)))
+    options_by_id = {str(o.id): o for o in options}
     bookings = session.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at))
-    return {
+    view = {
         "id": str(plan.id),
         "status": plan.status,
+        "title": plan.title,
         "thread_id": plan.thread_id,
         "organizer_id": str(plan.organizer_id),
         "group_id": str(plan.group_id) if plan.group_id else None,
         "party_size": plan.party_size,
         "version": plan.version, "revision": plan.revision, "timezone": plan.timezone,
         "start_at": _iso(plan.start_at), "end_at": _iso(plan.end_at),
+        "is_past": is_past(plan),
+        "cancelled_at": _iso(plan.cancelled_at),
         "selected_option_id": str(plan.selected_option_id) if plan.selected_option_id else None,
         "votes": votes.summary(session, plan),
         "my_vote": votes.my_vote(session, plan.id, viewer) if viewer else None,
         "my_rsvp": next((p.response_status for p in participants_list if p.user_id == viewer), None) if viewer else None,
-        "book_option_ids": votes.summary(session, plan)["leading_option_ids"] if viewer == plan.organizer_id else [],
+        "book_option_ids": _bookable(options_by_id, votes.summary(session, plan)["leading_option_ids"]) if viewer == plan.organizer_id else [],
         "participants": [{
             "user_id": str(p.user_id) if p.user_id else None,
             "name": people[p.user_id].display_name if p.user_id in people else guest_names.get(p.guest_id),
@@ -337,6 +441,9 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
         "options": [{
             "id": str(o.id), "name": o.name, "area": o.area, "rank": o.rank,
             "price_tier": o.price_tier, "match_score": float(o.match_score), "match_reasons": o.match_reasons,
+            "venue_cancelled_at": (o.snapshot or {}).get("venue_cancelled_at"),
+            "place_id": _place_id(o),         # for the venue photo (UX refresh B3)
+            **_event_fields(o),
         } for o in options],
         "bookings": [{
             "id": str(b.id), "option_id": str(b.option_id), "status": b.status, "start_at": _iso(b.start_at),
@@ -346,6 +453,10 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
             "cancellation_fee_cents": b.cancellation_fee_cents,
         } for b in bookings],
     }
+    # a booked plan's pre-filled Google Calendar link (the .ics file: GET /api/plans/{id}/calendar.ics)
+    ev = calendar_links.event(view)
+    view["add_to_calendar"] = {"google_url": calendar_links.google_url(ev)} if ev else None
+    return view
 
 
 def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
@@ -365,22 +476,33 @@ def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
         return "ok", plan_view(s, plan, uid)
 
 
-def my_plans(user_id: str, limit: int = 5) -> list[dict]:
+def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
     """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
+    With `past`: the ones whose time has gone by (booked, still planning or marked done), most recent first; a past
+    booked plan used to stay on Home with a Cancel button that couldn't work.
 
     Each carries what the home screen shows: the venue (booked, else chosen, else the top option), when, how many
     have said yes, and the group it lives in or its own shared plan chat (so the app can open that chat)."""
     uid = _uuid(user_id)
     if uid is None:
         return []
+    from datetime import datetime, timedelta, timezone
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=PAST_AFTER_HOURS)
+    mine = select(Plan).join(PlanParticipant, PlanParticipant.plan_id == Plan.id).where(PlanParticipant.user_id == uid)
+    if past:
+        query = (mine.where(Plan.status.in_(CURRENT + ("completed",)), Plan.start_at <= cutoff)
+                 .order_by(Plan.start_at.desc()))
+    else:
+        query = (mine.where(Plan.status.in_(CURRENT), (Plan.start_at.is_(None)) | (Plan.start_at > cutoff))
+                 .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()))
     with session_scope() as s:
-        plans = list(s.scalars(
-            select(Plan).join(PlanParticipant, PlanParticipant.plan_id == Plan.id)
-            .where(PlanParticipant.user_id == uid, Plan.status.in_(CURRENT))
-            .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()).limit(limit)))
+        plans = list(s.scalars(query.limit(limit)))
         out = []
         for plan in plans:
-            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)))
+            parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)
+                                   .order_by(PlanParticipant.created_at)))
+            names = {u.id: u.display_name for u in s.scalars(select(User).where(User.id.in_([p.user_id for p in parts if p.user_id])))}
+            me = next((p for p in parts if p.user_id == uid), None)
             booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed"))
             option_id = booking.option_id if booking else plan.selected_option_id
             option = s.get(PlanOption, option_id) if option_id else s.scalar(
@@ -390,10 +512,20 @@ def my_plans(user_id: str, limit: int = 5) -> list[dict]:
             out.append({
                 "id": str(plan.id), "title": plan.title, "status": plan.status,
                 "venue_name": option.name if option else None, "booked": booking is not None,
+                "venue_place_id": _place_id(option) if option else None,
                 "confirmation_number": booking.confirmation_number if booking else None,
                 "start_at": _iso(plan.start_at), "timezone": plan.timezone,
                 "accepted": sum(p.response_status == "accepted" for p in parts), "people": len(parts),
+                "my_rsvp": me.response_status if me else None,
+                # for the Plans tab (QA §5c): who invited you, who's in it, whether you've voted
+                "is_organizer": plan.organizer_id == uid,
+                "organizer_name": names.get(plan.organizer_id),
+                "people_names": [names[p.user_id] for p in parts if p.user_id in names],
+                "party_size": plan.party_size,
+                "i_voted": bool(me and s.scalar(select(PlanVote.option_id).where(PlanVote.plan_id == plan.id, PlanVote.participant_id == me.id))),
+                "created_at": _iso(plan.created_at),
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
                 "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
+                "is_past": is_past(plan),
             })
         return out

@@ -10,8 +10,8 @@ reads those rows to decide whether a model is worth it. Nothing here can change 
     SEATALL_REPLY_CLASSIFIER = off (default) | regex | jev
     JEV_API (key), SEATALL_JEV_MODEL = jev-1.13.0 (for jev)
 
-`is_affirmative` (booking confirmations) is deliberately NOT part of this: it is a safety guard and stays
-deterministic.
+Booking confirmations are not part of this: the rules (`confirmations.is_affirmative`) decide first, and only a
+reply they refuse can reach Jev, behind hard rules, in `app/chat/yes_gate.py`.
 """
 
 import logging
@@ -66,6 +66,14 @@ class JevClassifier:
         from typesafe_sdk import Noul
         out = self._client.system_one(state=state, questions={"q": Noul(instructions=instructions)})
         return out.answers["q"].noul, out.model
+
+    def choices(self, state: dict, questions: dict[str, tuple[str, dict[str, str]]]) -> tuple[dict[str, dict[str, float]], str]:
+        """Several multiple-choice questions about the same `state` in ONE Jev call: {name: (instructions, criteria)}
+        in, ({name: probability per label}, the model) out."""
+        from typesafe_sdk import Choice
+        out = self._client.system_one(state=state, questions={
+            name: Choice(instructions=instructions, criteria=criteria) for name, (instructions, criteria) in questions.items()})
+        return {name: dict(out.answers[name].probabilities) for name in questions}, out.model
 
     def classify(self, question: str, reply: str) -> Verdict:
         p, model = self.noul({"seatall_said": question, "person_replied": reply}, JEV_QUESTION)   # p: it is a reply

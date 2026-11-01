@@ -1,22 +1,24 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from "react-native";
+import Feather from "@react-native-vector-icons/feather";
+import { useFocusEffect } from "expo-router";
+import React, { useCallback, useState } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
-import { COLORS } from "../constants/colors";
-import { FONT } from "../constants/typography";
+import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { getConversations } from "../services/chatApi";
 import { ConversationItem, User } from "../types";
-import { ChatIcon, FriendsIcon, SparkleIcon } from "./Icons";
+import { AgentAvatar, Badge, Body, Button, Caption, Card, EmptyState, Header, Skeleton } from "./ui";
 
 // The Messages hub (the "Messages & Groups Hub" mock): every chat in one list, newest first.
 // Group chats, plans' shared chats and past 1:1 chats with SeatAll. Read-only: tapping opens the chat.
-// The list reloads whenever the tab opens. It is a plain ScrollView with every row rendered, like Home: a FlatList
+// The list reloads whenever it opens or you come back to it; unread chats show a count (B1). It is a plain ScrollView with every row rendered, like Home: a FlatList
 // renders ~10 rows and adds more only when the list itself scrolls, but on the web the page scrolls instead, so
-// the last chats never appeared and the end of the list sat behind the tab bar.
+// the last chats never appeared.
 
 type Props = {
   user: User;
   onOpen: (c: ConversationItem) => void;
   onNewChat: () => void;
+  onBack?: () => void;
 };
 
 const KIND: Record<ConversationItem["kind"], string> = { group: "Group", plan: "Plan", private: "SeatAll" };
@@ -34,84 +36,95 @@ function ago(iso: string | null): string {
   return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-export default function MessagesScreen({ user, onOpen, onNewChat }: Props) {
+export default function MessagesScreen({ user, onOpen, onNewChat, onBack }: Props) {
+  const s = useStyles();
+  const { colors } = useTheme();
   const [items, setItems] = useState<ConversationItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
+    setError(null);
     return getConversations(user.user_id).then((c) => { setItems(c); setError(null); }).catch((e) => setError(e.message));
   }, [user.user_id]);
-  useEffect(() => { load(); }, [load]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Messages</Text>
-        <Pressable onPress={onNewChat} style={styles.newChat} accessibilityRole="button">
-          <SparkleIcon color={COLORS.card} size={13} />
-          <Text style={styles.newChatText}>New chat with SeatAll</Text>
+    <View style={s.screen}>
+      <Header title="Messages" subtitle="Your groups, plans and private SeatAll chats" onBack={onBack} />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
+        <Pressable onPress={onNewChat} style={[s.row, s.concierge]} accessibilityRole="button" accessibilityLabel="New chat with SeatAll">
+          <AgentAvatar size={44} />
+          <View style={s.flex}>
+            <Text style={s.name}>New chat with SeatAll</Text>
+            <Caption numberOfLines={1}>Private · tell it who, when and the mood</Caption>
+          </View>
+          <Feather name="chevron-right" size={18} color={colors.brandPrimary} />
         </Pressable>
-      </View>
-      {!items && !error && <ActivityIndicator color={COLORS.primary} style={{ marginTop: 30 }} />}
-      {!!error && <Text style={styles.err}>{error}</Text>}
-      {!!items && (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-          {items.length === 0 && <Text style={styles.empty}>No conversations yet. Start a chat with SeatAll.</Text>}
-          {items.map((item) => (
-            <Pressable key={`${item.kind}-${item.conversation_id ?? item.plan_id}`} onPress={() => onOpen(item)}
-              style={styles.row} accessibilityRole="button">
-              <View style={[styles.icon, item.kind === "private" && styles.iconSeatall]}>
-                {item.kind === "group" ? <FriendsIcon color={COLORS.primary} size={18} />
-                  : item.kind === "plan" ? <ChatIcon color={COLORS.primary} size={18} />
-                  : <SparkleIcon color={COLORS.card} size={16} />}
+
+        {!items && !error && [1, 2, 3].map((i) => <Skeleton key={i} height={76} />)}
+        {!!error && (
+          <Card style={{ alignItems: "center", gap: spacing.sm }}>
+            <Body muted style={{ textAlign: "center" }}>{error}</Body>
+            <Button title="Try again" variant="secondary" small onPress={load} />
+          </Card>
+        )}
+        {items?.length === 0 && (
+          <EmptyState icon="message-circle" title="No conversations yet" body="Start a chat with SeatAll, or open a group and type @SeatAll." />
+        )}
+
+        {items?.map((item) => (
+          <Pressable key={`${item.kind}-${item.conversation_id ?? item.plan_id}`} onPress={() => onOpen(item)}
+            style={({ pressed }) => [s.row, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+            {item.kind === "private" ? <AgentAvatar size={44} /> : (
+              <View style={s.icon}>
+                <Feather name={item.kind === "group" ? "users" : "calendar"} size={18} color={colors.brandPrimary} />
               </View>
-              <View style={styles.flex}>
-                <View style={styles.top}>
-                  <Text style={styles.name} numberOfLines={1}>{item.title}</Text>
-                  <View style={styles.chip}><Text style={styles.chipText}>{KIND[item.kind]}</Text></View>
-                  <Text style={styles.time}>{ago(item.last_at)}</Text>
+            )}
+            <View style={s.flex}>
+              <View style={s.top}>
+                <Text style={[s.name, !!item.unread && s.bold]} numberOfLines={1}>{item.title}</Text>
+                <Badge label={KIND[item.kind]} tone="sand" />
+                <Text style={[s.time, !!item.unread && { color: colors.brandPrimary }]}>{ago(item.last_at)}</Text>
+              </View>
+              <View style={s.top}>
+              <Text style={[s.preview, s.flex, !!item.unread && { color: colors.onSurface }]} numberOfLines={2}>
+                {item.last_text
+                  ? <>{!!item.last_sender && <Text style={s.sender}>{item.last_sender}: </Text>}{plain(item.last_text)}</>
+                  : <Text style={{ color: colors.faint }}>No messages yet</Text>}
+              </Text>
+              {!!item.unread && (
+                <View style={s.count} accessibilityLabel={`${item.unread} unread`}>
+                  <Text style={s.countText}>{item.unread > 99 ? "99+" : item.unread}</Text>
                 </View>
-                <Text style={styles.preview} numberOfLines={2}>
-                  {item.last_text
-                    ? <>{!!item.last_sender && <Text style={styles.sender}>{item.last_sender}: </Text>}{plain(item.last_text)}</>
-                    : <Text style={styles.faint}>No messages yet</Text>}
-                </Text>
-                {item.plan_status === "booked" && <Text style={styles.booked}>Booked ✓</Text>}
+              )}
               </View>
-            </Pressable>
-          ))}
-          <Text style={styles.footer}>Private chats with SeatAll are only visible to you.</Text>
-        </ScrollView>
-      )}
+              {item.plan_status === "booked" && <View style={{ marginTop: 6 }}><Badge label="Booked ✓" tone="green" /></View>}
+            </View>
+          </Pressable>
+        ))}
+        {!!items?.length && <Caption style={s.footer}>Private chats with SeatAll are only visible to you.</Caption>}
+      </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.bg },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20,
-    paddingTop: 18, paddingBottom: 8, maxWidth: 760, width: "100%", alignSelf: "center" },
-  title: { fontFamily: FONT.bold, fontSize: 28, color: COLORS.text },
-  newChat: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primary, borderRadius: 999,
-    paddingVertical: 9, paddingHorizontal: 14 },
-  newChatText: { fontFamily: FONT.semibold, fontSize: 13, color: COLORS.card },
-  scroll: { flex: 1 },                    // fill the space above the tab bar and scroll inside it
-  list: { padding: 16, paddingBottom: 96, gap: 10, maxWidth: 760, width: "100%", alignSelf: "center" },   // 96: clear of the tab bar, like Home
-  row: { flexDirection: "row", gap: 12, backgroundColor: COLORS.card, borderRadius: 16, padding: 14,
-    borderWidth: 1, borderColor: COLORS.hairSoft },
-  icon: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.peach, alignItems: "center", justifyContent: "center" },
-  iconSeatall: { backgroundColor: COLORS.primary },
+const useStyles = makeStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.surface },
+  list: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.sm, maxWidth: 760, width: "100%", alignSelf: "center" },
+  row: {
+    flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary,
+    borderRadius: radius.lg, borderWidth: 1, borderColor: colors.hairSoft, padding: spacing.md,
+  },
+  concierge: { backgroundColor: colors.surfaceTertiary, borderColor: colors.peachDeep, marginBottom: spacing.sm },
+  icon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
   flex: { flex: 1, minWidth: 0 },
-  top: { flexDirection: "row", alignItems: "center", gap: 8 },
-  name: { fontFamily: FONT.bold, fontSize: 16, color: COLORS.text, flexShrink: 1 },
-  chip: { backgroundColor: COLORS.sand, borderRadius: 999, paddingVertical: 2, paddingHorizontal: 8 },
-  chipText: { fontFamily: FONT.semibold, fontSize: 11, color: COLORS.inkSoft },
-  time: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.primary, marginLeft: "auto" },
-  preview: { fontFamily: FONT.regular, fontSize: 14, color: COLORS.inkSoft, marginTop: 4, lineHeight: 19 },
-  sender: { fontFamily: FONT.semibold, color: COLORS.primary },
-  faint: { color: COLORS.faint },
-  booked: { fontFamily: FONT.semibold, fontSize: 12, color: COLORS.good, marginTop: 4 },
-  empty: { fontFamily: FONT.regular, fontSize: 14, color: COLORS.muted, textAlign: "center", marginTop: 30 },
-  footer: { fontFamily: FONT.regular, fontSize: 12, color: COLORS.faint, textAlign: "center", paddingVertical: 10 },
-  err: { fontFamily: FONT.regular, fontSize: 13, color: COLORS.primaryDark, padding: 20 },
-});
+  top: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  name: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface, flexShrink: 1 },
+  time: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted, marginLeft: "auto" },
+  preview: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkSoft, marginTop: 4, lineHeight: 19 },
+  sender: { fontFamily: fonts.semibold, color: colors.brandPrimary },
+  bold: { fontFamily: fonts.bold },
+  count: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", marginTop: 4 },
+  countText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.onBrandPrimary },
+  footer: { textAlign: "center", paddingVertical: spacing.sm, color: colors.faint },
+}));

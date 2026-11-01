@@ -1,0 +1,30 @@
+id: change_time_at_the_yes
+title: '"Sounds good but let''s make it 10pm" at a booking summary: told the place''s times first, then books one'
+source: "S24c (b)+(a), Beste 2026-10-27: the move was offered without saying the place has no table at 10"
+chat: group
+group: seatall_team
+tags: [booking, guard, time]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 6
+    time: "20:00"                 # a real demo seating; its own day, so no other booking scenario takes the table
+    options: [Alpha Bistro, Beta Grill]
+    votes: {beste: Beta Grill, alberto: Beta Grill, anu: Beta Grill}
+messages:
+  - {from: anu, text: "@SeatAll book Beta Grill for 4, my number is 312 555 0142"}
+  - {from: anu, text: "sounds good but lets make it 10pm"}
+  - {from: anu, text: "@SeatAll ok then 9:30 at Beta Grill, book that"}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    tools_called: [book_reservation]
+    db: {booking: {count: 0}}
+  - after: 2
+    db: {booking: {count: 0}}
+    reply_must_contain: ["9:30"]
+    reply_must_not_contain: [clear yes, I have a reservation]
+    note: no table at 10 is said before anything is agreed, with the time Beta Grill has
+  - after: 4
+    db: {booking: {status: confirmed}}

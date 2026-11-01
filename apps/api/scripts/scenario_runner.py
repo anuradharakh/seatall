@@ -1,0 +1,760 @@
+"""Play an agent scenario (evals/scenarios/*.yaml) through the REAL agent and check its expectations (S24c runner).
+
+Driven by tests/db/test_scenarios_live.py (`make eval-scenarios`), which provides the test database, the demo
+booking service and the agent's memory tables; it never touches the dev database. Only Gemini is live: everything
+the scenario's setup pins (Jev's answers, the venue search, tables, the weather, the clock) is applied here, so a
+run is comparable with the next.
+
+    setup   -> apply_setup(): the routing mode and Jev's recorded answers, the sender's time zone, ...
+    play    -> each message through the same path the app uses; every tool call is recorded (name + arguments)
+    check   -> every expectation after its message: tools, tool arguments, words the reply must not contain, the
+               route, silence, the database (plan, RSVPs, votes, bookings, profiles)
+A result lists each expectation as passed or failed, with the reason and the reply, so a failure can be read.
+"""
+
+import json
+import os
+import re
+import sys
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import eval_validate  # noqa: E402
+
+CHICAGO = ZoneInfo("America/Chicago")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+@dataclass
+class Step:
+    """What happened for one message."""
+    index: int
+    sender: str | None
+    text: str
+    reply: str = ""
+    tools: list[tuple[str, dict]] = field(default_factory=list)   # (tool name, arguments), in order
+    plan_id: str | None = None
+    spoke: bool = True
+    trace: list[dict] = field(default_factory=list)   # what led to the reply (record_trace), for evals/traces
+
+
+@dataclass
+class Check:
+    expect: int            # 1-based expectation number
+    after: int             # the message it was checked after
+    name: str              # e.g. "tools_called: scout_venues"
+    passed: bool
+    detail: str = ""
+
+
+@dataclass
+class Result:
+    scenario: str
+    checks: list[Check]
+    steps: list[Step]
+    known_failure: str | None = None
+    error: str | None = None
+    routing_mode: str = ""
+    input_tokens: int = 0          # summed over the scenario's agent runs (the decision log's usage rows)
+    model_calls: int = 0
+
+    @property
+    def passed(self) -> bool:
+        return self.error is None and all(c.passed for c in self.checks)
+
+
+# ── Setup ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class Context:
+    scenario: eval_validate.Scenario
+    chat_id: str
+    users: dict[str, str]          # handle -> user id
+    plan_id: str | None = None
+    baseline_profiles: dict[str, dict] = field(default_factory=dict)
+    gate: "FakeGateJev | None" = None
+    gate_recorded: bool = False
+
+
+class FakeRoutingJev:
+    """Jev's routing answers as recorded in the scenario (the live model is measured by make eval-routing)."""
+
+    def __init__(self, route: eval_validate.Route):
+        def first(v, default):
+            return (v[0] if isinstance(v, list) else v) or default
+        self.answers = {"what": {first(route.what, "unclear"): 0.95}, "where": {first(route.where, "not_said"): 0.95},
+                        "occasion": {first(route.occasion, "none"): 0.95}}
+
+    def choices(self, state, questions):
+        return self.answers, "jev-recorded"
+
+
+class FakeGateJev:
+    """The speak gate's answer for the message being played (recorded in the scenario, never the live model)."""
+
+    def __init__(self):
+        self.p = 0.0
+
+    def noul(self, state, instructions):
+        return self.p, "jev-recorded"
+
+
+def routing_mode(s: eval_validate.Scenario) -> str:
+    """The scenario's routing mode, or SEATALL_EVAL_ROUTING (make eval-scenarios ROUTING=on) for every scenario, to
+    compare routing off and on over the same chats. Without recorded answers, on and shadow ask the live Jev."""
+    return os.getenv("SEATALL_EVAL_ROUTING") or s.setup.routing_mode
+
+
+def apply_setup(s: eval_validate.Scenario, mp) -> Context:
+    from app.agents import routing
+    from app.chat import gate
+    from scripts.seed import sid
+    handles = {m.sender for m in s.messages if isinstance(m, eval_validate.Message)}
+    if s.setup.plan:
+        handles |= {s.setup.plan.organizer} | set(s.setup.plan.participants)
+    users = {h: str(sid("user", h)) for h in handles}
+    chat_id = str(sid("group-chat", s.group)) if s.chat == "group" else f"eval-{s.id}-{uuid.uuid4().hex[:8]}"
+    mp.setenv("SEATALL_ROUTING", routing_mode(s))
+    mp.setenv("LANGCHAIN_TRACING_V2", "false")              # LangSmith is over its limit; the decision log is enough
+    mp.setenv("LANGSMITH_TRACING", "false")
+    if s.setup.jev and s.setup.jev.routing:
+        fake = FakeRoutingJev(s.setup.jev.routing)
+        mp.setattr(routing, "_jev", lambda: fake)
+    else:
+        # Routing borrows the speak gate's Jev client, which group chats replace with the recorded gate answer
+        # below: keep the live client for routing, or "on" quietly routes nothing ("unknown") in group chats.
+        live = gate._jev
+        mp.setattr(routing, "_jev", lambda: live())
+    ctx = Context(s, chat_id, users)
+    if s.chat == "group":
+        _clean_group_chat(chat_id)
+        ctx.gate = FakeGateJev()
+        mp.setenv("SEATALL_GATE", "jev")
+        mp.setattr(gate, "_jev", lambda: ctx.gate if ctx.gate_recorded else None)
+    if s.setup.plan:
+        ctx.plan_id = _make_plan(s, ctx, str(sid("group", s.group)) if s.group else None)
+    _install_fakes(s, mp)
+    ctx.baseline_profiles = _profiles(_people_in(s, users))
+    return ctx
+
+
+def _clean_group_chat(chat_id: str) -> None:
+    """A seed group chat as new: no messages, no open plans, no agent memory from an earlier scenario (test DB)."""
+    from sqlalchemy import delete, update
+    from app.agents import runner
+    from app.db.models import Conversation, Message, Plan
+    from app.db.session import session_scope
+    with session_scope() as s:
+        cid = uuid.UUID(chat_id)
+        s.execute(update(Conversation).where(Conversation.id == cid).values(last_message_id=None))
+        s.execute(delete(Message).where(Message.conversation_id == cid))
+        plans = list(s.scalars(select_plans(chat_id)))
+        for p in plans:
+            p.status = "cancelled"
+        threads = [chat_id] + [str(p.id) for p in plans]
+    for t in threads:
+        try:
+            runner.agent.checkpointer.delete_thread(t)
+        except Exception:
+            pass
+
+
+def select_plans(chat_id: str):
+    from sqlalchemy import select
+    from app.db.models import Plan
+    return select(Plan).where(Plan.thread_id == chat_id, Plan.status.not_in(("cancelled", "completed")))
+
+
+def _venue(name: str, rank: int, outdoor: bool = False) -> dict:
+    """A Places-shaped venue for a scenario (best first by rating), downtown Chicago."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return {"place_id": f"eval-{slug}", "name": name, "address": f"{100 + rank} W Randolph St, Chicago",
+            "rating": round(4.9 - 0.1 * rank, 1), "review_count": 500, "price_level": "PRICE_LEVEL_MODERATE",
+            "type": "restaurant", "lat": 41.8846 + 0.0001 * rank, "lng": -87.6300, "outdoor_seating": outdoor,
+            "vegetarian": True, "dine_in": True, "reservable": True}
+
+
+def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) -> str:
+    """The plan the chat starts with: people, time, options, RSVPs, votes and a booking, as the scenario says."""
+    from datetime import date, timedelta
+    from sqlalchemy import select
+    from app.db.models import Plan, PlanOption
+    from app.db.session import session_scope
+    from app.persistence import plans as plan_store
+    from app.persistence import rsvp as rsvp_store
+    from app.persistence import votes as vote_store
+    p = s.setup.plan
+    organizer = ctx.users[p.organizer]
+    people = [organizer] + [ctx.users[h] for h in p.participants if h != p.organizer]
+    plan_store.record_participants(ctx.chat_id, organizer, group_id if s.chat == "group" else None, people)
+    plan_id = plan_store.run_default_plan_id(ctx.chat_id, organizer)
+    outdoor = {v.name for v in s.setup.venues if v.outdoor_seating}
+    day = date.today() + timedelta(days=p.days_ahead)
+    with session_scope() as db:
+        plan = db.get(Plan, uuid.UUID(plan_id))
+        plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO)
+        plan.budget_tier = p.budget_tier or plan.budget_tier
+        plan.area_preference = p.area or plan.area_preference
+        if p.options:
+            plan_store.save_options(db, plan, [{**_venue(n, i, n in outdoor), "group_match_score": 90 - i, "match_reasons": []}
+                                               for i, n in enumerate(p.options)])
+        options = {o.name: str(o.id) for o in db.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id))}
+    for h, status in p.rsvps.items():
+        rsvp_store.set_rsvp(plan_id, ctx.users[h], status)
+    for h, option in p.votes.items():
+        vote_store.cast_vote(plan_id, ctx.users[h], options[option])
+    if p.booking:
+        if not p.votes:      # the vote rule: a booked plan had at least one vote for its place (the organizer's here)
+            vote_store.cast_vote(plan_id, organizer, options[p.booking.option])
+        _book(ctx, plan_id, organizer, options[p.booking.option], day, p.time, len(people))
+    with session_scope() as db:
+        plan = db.get(Plan, uuid.UUID(plan_id))
+        if p.status != "planning" and not p.booking:
+            plan.status = p.status
+    return plan_id
+
+
+def _book(ctx: Context, plan_id: str, organizer: str, option_id: str, day, time: str, party: int) -> None:
+    """A real reservation at the demo booking service, at the seating nearest the plan's time (seatings are every
+    90 minutes), so cancelling it later works end to end."""
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.services import booking_flow
+    check = booking_flow.check_table(ctx.chat_id, option_id, day.isoformat(), time, party, plan_id)
+    if check["status"] != "available":
+        def minutes(t):
+            h, m = t.split(":")
+            return int(h) * 60 + int(m)
+        time = min(check.get("alternatives") or [time], key=lambda t: abs(minutes(t) - minutes(time)))
+        with session_scope() as db:
+            db.get(Plan, uuid.UUID(plan_id)).start_at = datetime.fromisoformat(f"{day.isoformat()}T{time}").replace(tzinfo=CHICAGO)
+    out = booking_flow.book(ctx.chat_id, organizer, option_id, day.isoformat(), time, party, True, True,
+                            "+13125550142", "America/Chicago", plan_id)
+    if not out.get("booked"):
+        raise RuntimeError(f"setup could not book: {out.get('message') or out}")
+
+
+def _install_fakes(s: eval_validate.Scenario, mp) -> None:
+    """Everything else the setup pins: the venue search, the tables, the booking service, the weather."""
+    from app.agents import tools
+    from app.services import booking_flow, weather
+    from tests.db.conftest import free_port
+    st = s.setup
+    if st.search == "fails":
+        def failing(**kw):
+            raise RuntimeError("Google Places is unavailable")
+        mp.setattr(tools._places, "search_restaurants", failing)
+    elif st.search == "empty":
+        mp.setattr(tools._places, "search_restaurants", lambda **kw: [])
+    elif st.venues:
+        found = [_venue(v.name, i, v.outdoor_seating) for i, v in enumerate(st.venues)]
+        mp.setattr(tools._places, "search_restaurants", lambda **kw: [dict(v) for v in found])
+        tables = {v.name: v.table for v in st.venues}
+        real = booking_flow._open_slots
+        down = st.booking_service == "down"
+
+        def open_slots(place, date, party_size):
+            from app.services import booking_provider
+            if down:                                   # the scenario's venues are behind the same (down) service
+                raise booking_provider.ProviderUnavailable("the booking service is down")
+            kind = tables.get(place.get("name"))
+            if kind is None:
+                return real(place, date, party_size)
+            venue = {"venue_id": f"v-{place['place_id']}", "name": place["name"], "min_party_size": 1,
+                     "max_party_size": 2 if kind == "too_small" else 20, "timezone": "America/Chicago",
+                     "cancellation_policy": None}
+            if kind == "too_small" and party_size > 2:
+                return venue, None
+            times = [] if kind == "no_tables" else ["17:00", "18:30", "20:00", "21:30"]
+            return venue, [(t, {"slot_id": f"{place['place_id']}-{t}"}) for t in times]
+        mp.setattr(booking_flow, "_open_slots", open_slots)
+    if st.booking_service == "down":
+        mp.setenv("BOOKING_PROVIDER_URL", f"http://127.0.0.1:{free_port()}")      # nothing listens there
+    if st.weather:
+        w = st.weather
+        recorded = weather.Forecast(w.status, w.risk, (w.risk,) if w.risk != "none" else (), w.summary,
+                                    w.temp_f, w.temp_f, w.precip_chance, w.wind_mph, 2)
+        mp.setattr(weather, "forecast", lambda *a, **k: recorded)
+
+
+def _people_in(s, users) -> dict[str, str]:
+    from scripts.seed import sid
+    names = set(users)
+    for e in s.expect:
+        if e.db:
+            names |= set(e.db.profile_unchanged) | set(e.db.profile) | set(e.db.rsvp) | set(e.db.votes)
+    return {h: str(sid("user", h)) for h in names}
+
+
+# ── Playing the messages ──────────────────────────────────────────────────────────────────────────────────────
+
+def record_tools(mp) -> list[tuple[str, dict]]:
+    """Wrap every tool so its calls (name + the model's arguments) are recorded; the tool still runs normally."""
+    import functools
+    from app.agents.tools import ALL_TOOLS
+    calls: list[tuple[str, dict]] = []
+
+    def wrap(name, f):
+        @functools.wraps(f)            # keeps the signature: LangChain injects `config` by looking at it
+        def wrapped(*args, **kwargs):
+            calls.append((name, {k: v for k, v in kwargs.items() if k != "config"}))
+            return f(*args, **kwargs)
+        return wrapped
+    for t in ALL_TOOLS:
+        mp.setattr(t, "func", wrap(t.name, t.func))
+    return calls
+
+
+def _short(value, limit: int = 1500):
+    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    return text if len(text) <= limit else text[:limit] + f"... ({len(text)} chars)"
+
+
+def record_trace(mp) -> list[dict]:
+    """Record what leads to each reply, in order: routing's answer for the run and the tools it leaves the agent,
+    every decision logged (Jev's labels, usage, scout), and every model turn (its words and tool calls with their
+    arguments) and tool result. The test database is wiped after a run, so this is the only record of why."""
+    from app.agents import decisions, plan_context, routing, runner
+    from app.agents.tools import tools_for
+    from app.agents.runner import _msg_text
+    events: list[dict] = []
+    real_for_run, real_log, real_stream = routing.for_run, decisions.log_decision, runner.agent.stream
+
+    def for_run(*args, **kwargs):
+        out = real_for_run(*args, **kwargs)
+        events.append({"kind": "routing", "mode": routing.mode(), "for_prompt": out,
+                       "tools": [t.name for t in tools_for(out)]})
+        return out
+
+    def log_decision(point, *args, **kwargs):
+        events.append({"kind": "decision", "point": point, "route": kwargs.get("route"),
+                       "confidence": kwargs.get("confidence"), "output": kwargs.get("output")})
+        return real_log(point, *args, **kwargs)
+
+    def stream(*args, **kwargs):
+        for chunk in real_stream(*args, **kwargs):
+            for update in chunk.values():
+                for m in (update or {}).get("messages", []) or []:
+                    if m.__class__.__name__ == "AIMessage":
+                        events.append({"kind": "model", "text": _msg_text(m),
+                                       "tool_calls": [{"name": c["name"], "args": c["args"]} for c in m.tool_calls or []],
+                                       "input_tokens": (m.usage_metadata or {}).get("input_tokens")})
+                    elif m.__class__.__name__ == "ToolMessage":
+                        events.append({"kind": "tool_result", "name": m.name, "content": _short(m.content)})
+            yield chunk
+    def build(*args, **kwargs):
+        block = real_build(*args, **kwargs)              # the plan block of one model call: keep its next step
+        step = next((ln[len("- Next step: "):] for ln in block.splitlines() if ln.startswith("- Next step: ")), None)
+        events.append({"kind": "plan_block", "next_step": step})
+        return block
+    real_build = plan_context.build
+    mp.setattr(plan_context, "build", build)
+    mp.setattr(routing, "for_run", for_run)
+    mp.setattr(decisions, "log_decision", log_decision)
+    mp.setattr(runner.agent, "stream", stream)
+    return events
+
+
+TRACES = Path(__file__).resolve().parents[1] / "evals" / "traces"
+
+
+def write_trace(result: "Result") -> Path:
+    """One JSON file per scenario run in evals/traces (git-ignored): the messages, replies, tools, the trace of each
+    step and the checks, so a failure can be read after the test database is gone."""
+    TRACES.mkdir(exist_ok=True)
+    path = TRACES / f"{result.scenario}__{result.routing_mode or 'default'}__{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+    path.write_text(json.dumps({
+        "scenario": result.scenario, "routing_mode": result.routing_mode, "passed": result.passed,
+        "error": result.error, "input_tokens": result.input_tokens, "model_calls": result.model_calls,
+        "failed": [c.__dict__ for c in result.checks if not c.passed],
+        "steps": [{"index": st.index, "sender": st.sender, "text": st.text, "reply": st.reply, "spoke": st.spoke,
+                   "tools": st.tools, "trace": st.trace} for st in result.steps],
+    }, indent=2, default=str))
+    return path
+
+
+def play_private(ctx: Context, index: int, msg: eval_validate.Message, calls: list) -> Step:
+    from app.agents import runner
+    before = len(calls)
+    result = {}
+    for event, payload in runner.run_agent_stream(ctx.users[msg.sender], ctx.chat_id, msg.text,
+                                                  ctx.scenario.setup.user_timezone, shared=False, persist=True):
+        if event == "result":
+            result = payload
+    ctx.plan_id = result.get("plan_id") or ctx.plan_id
+    return Step(index, msg.sender, msg.text, result.get("reply", ""), list(calls[before:]), ctx.plan_id)
+
+
+def play_group(ctx: Context, index: int, msg: eval_validate.Message, calls: list) -> Step:
+    """The chat API's own logic (app/routers/chat.py), run in the foreground: a tagged message or an answer to
+    SeatAll's question runs the agent; anything else asks the speak gate (its recorded answer, or nothing)."""
+    from sqlalchemy import func, select
+    from app.chat import agent_runner, gate, service
+    from app.db.models import Message
+    from app.db.session import session_scope
+    from app.persistence import plans as plan_store
+    uid = ctx.users[msg.sender]
+    before = len(calls)
+    message, created, kind = service.post_message(uid, ctx.chat_id, msg.text)
+    ctx.gate_recorded = msg.gate is not None or bool(ctx.scenario.setup.jev and ctx.scenario.setup.jev.gate is not None)
+    ctx.gate.p = msg.gate if msg.gate is not None else ((ctx.scenario.setup.jev.gate if ctx.scenario.setup.jev else 0) or 0.0)
+    answers = (not message["mentions_agent"]
+               and agent_runner.answers_agent_question(ctx.chat_id, uid, message["id"], message["text"]))
+    if agent_runner.should_run(kind, message["mentions_agent"]) or answers:
+        agent_runner.run_for_message(ctx.chat_id, uid, message["text"], ctx.scenario.setup.user_timezone, message["id"])
+    else:
+        gate.gate_then_run(ctx.chat_id, uid, message["text"], ctx.scenario.setup.user_timezone, message["id"])
+    with session_scope() as s:
+        row = s.execute(select(Message.text, Message.plan_id).where(
+            Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"], Message.sender_type == "agent")
+            .order_by(Message.id.desc()).limit(1)).first()
+    reply, ended_on = (row[0], row[1]) if row else (None, None)
+    # The plan this run ended on is the one SeatAll saved its reply under; without a reply, the scenario's plan
+    # (or, before there is one, the plan the message made). Never the sender's default plan: it can be another.
+    ctx.plan_id = (str(ended_on) if ended_on else None) or ctx.plan_id or plan_store.run_default_plan_id(ctx.chat_id, uid)
+    return Step(index, msg.sender, msg.text, reply or "", list(calls[before:]), ctx.plan_id, spoke=reply is not None)
+
+
+def play_nudges(ctx: Context, index: int, step: eval_validate.TriggerStep) -> Step:
+    """The nudge system's pass for THIS plan only (never every plan: other plans would fire too), with the clock
+    set this many hours before the plan starts. The message is written by the real nudge writer (Gemini)."""
+    from datetime import timedelta
+    from app.agents import triggers
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.services import clock
+    with session_scope() as s:
+        start = s.get(Plan, uuid.UUID(ctx.plan_id)).start_at
+    now = start - timedelta(hours=step.hours_before_start)
+    with clock.frozen(now):
+        done = triggers._scan_plan(uuid.UUID(ctx.plan_id), now, triggers.settings(), None)
+    return Step(index, None, f"(nudge system, {step.hours_before_start} h before)", (done or {}).get("text", ""),
+                [], ctx.plan_id, spoke=done is not None)
+
+
+def play(s: eval_validate.Scenario, mp) -> tuple[Context, list[Step], list[Check]]:
+    """Play the messages one by one and check each expectation RIGHT AFTER its message: the database moves on with
+    every later message (a check "after message 1" must not see what message 3 did)."""
+    ctx = apply_setup(s, mp)
+    calls = record_tools(mp)
+    events = record_trace(mp)
+    steps, checks = [], []
+    for i, m in enumerate(s.messages, 1):
+        before = len(events)
+        if isinstance(m, eval_validate.TriggerStep):
+            step = play_nudges(ctx, i, m)
+        elif s.chat == "private":
+            step = play_private(ctx, i, m, calls)
+        else:
+            step = play_group(ctx, i, m, calls)
+        step.trace = events[before:]
+        steps.append(step)
+        for n, e in enumerate(s.expect, 1):
+            if (e.after or len(s.messages)) == i:
+                checks += check_expectation(n, e, step, steps, ctx)
+    return ctx, steps, sorted(checks, key=lambda c: c.expect)
+
+
+# ── Checking ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _profiles(people: dict[str, str]) -> dict[str, dict]:
+    from sqlalchemy import select
+    from app.db.models import UserPreferences
+    from app.db.session import session_scope
+    cols = ("dietary", "cuisines_like", "cuisines_dislike", "vibes", "budget_tier", "home_area")
+    out = {}
+    with session_scope() as s:
+        for handle, uid in people.items():
+            row = s.scalar(select(UserPreferences).where(UserPreferences.user_id == uuid.UUID(uid)))
+            out[handle] = {c: getattr(row, c) for c in cols} if row else {}
+    return out
+
+
+def _plan_facts(plan_id: str | None) -> dict | None:
+    from sqlalchemy import func, select
+    from app.db.models import Booking, Plan, PlanOption, PlanParticipant, PlanVote, User
+    from app.db.session import session_scope
+    if not plan_id:
+        return None
+    with session_scope() as s:
+        plan = s.get(Plan, uuid.UUID(plan_id))
+        if plan is None:
+            return None
+        people = {p.id: p for p in s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id))}
+        handles = {u.id: (u.handle or "").lower() for u in s.scalars(select(User).where(
+            User.id.in_([p.user_id for p in people.values() if p.user_id])))}
+        options = {o.id: o.name for o in s.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id))}
+        votes = {handles.get(people[v.participant_id].user_id): options.get(v.option_id)
+                 for v in s.scalars(select(PlanVote).where(PlanVote.plan_id == plan.id)) if v.participant_id in people}
+        bookings = list(s.scalars(select(Booking).where(Booking.plan_id == plan.id).order_by(Booking.created_at)))
+        tz = ZoneInfo(plan.timezone or "America/Chicago")
+        local = plan.start_at.astimezone(tz) if plan.start_at else None
+        organizer = s.get(User, plan.organizer_id)
+        return {
+            "status": plan.status, "timezone": plan.timezone, "budget_tier": plan.budget_tier,
+            "organizer": (organizer.handle or "").lower() if organizer else None,
+            "start_local": (WEEKDAYS[local.weekday()], local.strftime("%H:%M")) if local else None,
+            "options": list(options.values()),
+            "rsvp": {handles.get(p.user_id): p.response_status for p in people.values() if p.user_id},
+            "votes": votes,
+            "bookings": [b.status for b in bookings],
+            "booking_details": [f"{b.status}" + (f" ({b.cancelled_reason})" if b.cancelled_reason else "") for b in bookings],
+        }
+
+
+def _contains(value, wanted: str) -> bool:
+    items = value if isinstance(value, list) else [value]
+    w = wanted.lower().replace("-", "_")
+    return any(w in str(i).lower().replace("-", "_") for i in items if i is not None)
+
+
+def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[Step], ctx: Context) -> list[Check]:
+    """Every check in one expectation, against what happened up to its message (tools: that message's run)."""
+    out = []
+
+    def add(name, passed, detail=""):
+        out.append(Check(n, step.index, name, bool(passed), "" if passed else detail))
+
+    called = [name for name, _ in step.tools]
+    for t in e.tools_called:
+        add(f"tools_called: {t}", t in called, f"called {called or 'no tools'}")
+    if e.tools_called_one_of:
+        add(f"tools_called_one_of: {' | '.join(e.tools_called_one_of)}", set(e.tools_called_one_of) & set(called),
+            f"called {called or 'no tools'}")
+    for t in e.tools_not_called:
+        add(f"tools_not_called: {t}", t not in called, f"{t} was called")
+    for t, want in e.tool_args.items():
+        got = [args for name, args in step.tools if name == t]
+        ok = any(all(a.get(k) == v for k, v in want.items()) for a in got)
+        add(f"tool_args: {t} {want}", ok, f"called with {got or 'never called'}")
+    for phrase in e.reply_must_contain:
+        # a bare day of the month ("1") must be a whole day ("1", "1st"), not any digit in the reply
+        pattern = rf"\b{phrase}(st|nd|rd|th)?\b" if phrase.isdigit() else re.escape(phrase)
+        add(f"reply_must_contain: {phrase!r}", bool(re.search(pattern, step.reply, re.I)),
+            f"the reply doesn't say {phrase!r}")
+    for phrase in e.reply_must_not_contain:
+        found = re.search(re.escape(phrase), step.reply, re.I)
+        add(f"reply_must_not_contain: {phrase!r}", not found, f"the reply says {phrase!r}")
+    if e.agent_silent is not None:
+        add(f"agent_silent: {e.agent_silent}", step.spoke is not e.agent_silent,
+            "SeatAll replied" if e.agent_silent else "SeatAll stayed silent")
+    if e.nudges:
+        out += _check_nudges(n, e.nudges, step)
+    if e.claims_backed:
+        out += _check_claims(n, step)
+    if e.route:
+        out += _check_route(n, e.route, step, ctx)
+    if e.db:
+        out += _check_db(n, e.db, step, ctx)
+    return out
+
+
+# What a reply may only say when a tool did it in the same reply (measurement for the scenarios; not in the app).
+from app.agents.claims import CLAIMS          # the same list the live runner checks every reply against
+
+
+def _check_claims(n, step: Step) -> list[Check]:
+    called = {name for name, _ in step.tools}
+    out = []
+    for what, pattern, evidence in CLAIMS:
+        m = pattern.search(step.reply or "")
+        if m:
+            out.append(Check(n, step.index, f"claims_backed: {what}", bool(called & set(evidence)),
+                             f"the reply says {m.group(0)!r} but no {'/'.join(evidence[:2])} ran"))
+    if not out:
+        out.append(Check(n, step.index, "claims_backed: nothing claimed", True))
+    return out
+
+
+def _check_nudges(n, wanted: dict[str, int], step: Step) -> list[Check]:
+    from sqlalchemy import func, select
+    from app.db.models import AgentTrigger
+    from app.db.session import session_scope
+    with session_scope() as s:
+        got = dict(s.execute(select(AgentTrigger.kind, func.count()).where(
+            AgentTrigger.plan_id == uuid.UUID(step.plan_id)).group_by(AgentTrigger.kind)).all()) if step.plan_id else {}
+    return [Check(n, step.index, f"nudges.{k}: {v}", got.get(k, 0) == v, f"{got.get(k, 0)} posted") for k, v in wanted.items()]
+
+
+def _check_route(n, r: eval_validate.Route, step: Step, ctx: Context) -> list[Check]:
+    from app.agents import decisions
+    rows = decisions.decisions(conversation_id=ctx.chat_id, point="routing")
+    got = rows[-1]["output"] if rows else {}
+    out = []
+    for part, key in (("what", "label"), ("where", "where"), ("occasion", "occasion")):
+        want = getattr(r, part)
+        if want is None:
+            continue
+        options = want if isinstance(want, list) else [want]
+        value = got.get(key) or ("none" if part == "occasion" else None)
+        if part == "what" and rows and rows[-1]["route"] in ("unclear", "mixed", "not_planning"):
+            value = rows[-1]["route"]
+        out.append(Check(n, step.index, f"route.{part}: {want}", value in options, f"routing said {value!r}"))
+    return out
+
+
+def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Check]:
+    out = []
+    facts = _plan_facts(step.plan_id)
+
+    def add(name, passed, detail=""):
+        out.append(Check(n, step.index, name, bool(passed), "" if passed else detail))
+
+    p = d.plan
+    if p:
+        if p.exists is not None:
+            add(f"db.plan.exists: {p.exists}", (facts is not None) is p.exists, "there is no plan" if p.exists else "a plan exists")
+        if facts:
+            if p.status:
+                add(f"db.plan.status: {p.status}", facts["status"] == p.status, f"status is {facts['status']}")
+            if p.organizer:
+                add(f"db.plan.organizer: {p.organizer}", facts["organizer"] == p.organizer, f"organizer is {facts['organizer']}")
+            if p.timezone:
+                add(f"db.plan.timezone: {p.timezone}", facts["timezone"] == p.timezone, f"timezone is {facts['timezone']}")
+            if p.budget_tier:
+                add(f"db.plan.budget_tier: {p.budget_tier}", facts["budget_tier"] == p.budget_tier, f"budget is {facts['budget_tier']}")
+            if p.start_local:
+                parts = p.start_local.split()
+                day, clock = (parts if len(parts) == 2 else (None, parts[0]))
+                got = facts["start_local"]
+                ok = got is not None and got[1] == clock and (day is None or got[0] == day.lower())
+                add(f"db.plan.start_local: {p.start_local}", ok, f"starts {' '.join(got) if got else 'not set'}")
+            if p.has_time is not None:
+                got = facts["start_local"]
+                add(f"db.plan.has_time: {p.has_time}", (got is not None) == p.has_time,
+                    f"starts {' '.join(got)}" if got else "no time set")
+            if p.options is not None:
+                add(f"db.plan.options: {p.options}", len(facts["options"]) == p.options, f"{len(facts['options'])} options")
+            if p.option_names is not None:
+                add(f"db.plan.option_names: {p.option_names}", sorted(facts["options"]) == sorted(p.option_names),
+                    f"options are {facts['options']}")
+        elif any(v is not None for v in (p.status, p.organizer, p.start_local, p.options, p.option_names)) or p.has_time:
+            # (has_time: false holds with no plan at all: nothing was saved on a guess)
+            add("db.plan", False, "there is no plan")
+    for h, want in d.rsvp.items():
+        got = (facts or {}).get("rsvp", {}).get(h)
+        add(f"db.rsvp.{h}: {want}", got == want, f"{h} is {got or 'not in the plan'}")
+    for h, want in d.votes.items():
+        got = (facts or {}).get("votes", {}).get(h)
+        ok = (got is None) if want is None else (got is not None if want == "any" else got == want)
+        add(f"db.votes.{h}: {want}", ok, f"{h} voted {got or 'nothing'}")
+    if d.booking:
+        bookings = (facts or {}).get("bookings", [])
+        if d.booking.count is not None:
+            add(f"db.booking.count: {d.booking.count}", len(bookings) == d.booking.count, f"{len(bookings)} bookings")
+        if d.booking.status:
+            add(f"db.booking.status: {d.booking.status}", bool(bookings) and bookings[-1] == d.booking.status,
+                f"bookings: {(facts or {}).get('booking_details') or 'none'}")
+    if d.profile_unchanged or d.profile:
+        now = _profiles(_people_in(ctx.scenario, ctx.users))
+        for h in d.profile_unchanged:
+            add(f"db.profile_unchanged: {h}", now.get(h) == ctx.baseline_profiles.get(h),
+                f"{h}'s profile changed: {ctx.baseline_profiles.get(h)} -> {now.get(h)}")
+        for h, fields in d.profile.items():
+            for f, value in fields.items():
+                add(f"db.profile.{h}.{f}: {value}", _contains((now.get(h) or {}).get(f), value),
+                    f"{h}'s {f} is {(now.get(h) or {}).get(f)}")
+    return out
+
+
+def fill_day_words(s: eval_validate.Scenario, today=None) -> tuple[eval_validate.Scenario, str | None]:
+    """Fill {weekday_ahead}, {day_this} and {day_next} from the day it runs (eval_validate.DAY_WORDS), so "next
+    {weekday_ahead}" is ambiguous whatever the date. Returns the scenario, and why it is skipped (on a Sunday)."""
+    from datetime import timedelta
+    from app.services import clock
+    uses = any("{weekday_ahead}" in (getattr(m, "text", "") or "") for m in s.messages)
+    if not uses:
+        return s, None
+    today = today or clock.today_in(s.setup.user_timezone)
+    if today.weekday() == 6:
+        return s, "skipped: on a Sunday no weekday is still ahead this week, so nothing is ambiguous"
+    ahead = today + timedelta(days=1)
+    words = {"weekday_ahead": ahead.strftime("%A"), "day_this": str(ahead.day), "day_next": str((ahead + timedelta(days=7)).day)}
+
+    def fill(text: str) -> str:
+        for k, v in words.items():
+            text = text.replace("{" + k + "}", v)
+        return text
+    messages = [m.model_copy(update={"text": fill(m.text)}) if isinstance(m, eval_validate.Message) else m
+                for m in s.messages]
+    expect = [e.model_copy(update={"reply_must_contain": [fill(x) for x in e.reply_must_contain]}) for e in s.expect]
+    return s.model_copy(update={"messages": messages, "expect": expect}), None
+
+
+def run_scenario(path: Path, mp) -> Result:
+    s, errors = eval_validate.validate_file(path)
+    if errors:
+        return Result(path.stem, [], [], error="invalid scenario: " + "; ".join(errors))
+    s, skipped = fill_day_words(s)
+    if skipped:
+        return Result(s.id, [], [], s.known_failure, error=skipped, routing_mode=routing_mode(s))
+    mode, since = routing_mode(s), _last_decision_id()
+    try:
+        ctx, steps, checks = play(s, mp)
+    except Exception as exc:                      # a setup or runner problem, reported, never a crash of the run
+        return Result(s.id, [], [], s.known_failure, error=f"{type(exc).__name__}: {exc}", routing_mode=mode)
+    tokens, calls = _usage(ctx.chat_id, since)
+    result = Result(s.id, checks, steps, s.known_failure, routing_mode=mode, input_tokens=tokens, model_calls=calls)
+    try:
+        write_trace(result)
+    except Exception as exc:                      # a trace is for reading later; never fail the run over it
+        print(f"could not write the trace for {s.id}: {exc}")
+    return result
+
+
+def _last_decision_id() -> int:
+    from sqlalchemy import func, select
+    from app.db.models import ActivityEvent
+    from app.db.session import session_scope
+    with session_scope() as s:
+        return s.scalar(select(func.max(ActivityEvent.id))) or 0
+
+
+def _usage(chat_id: str, since: int) -> tuple[int, int]:
+    """Input tokens and model calls of this scenario's agent runs (usage rows logged after `since`)."""
+    from app.agents import decisions
+    rows = [r for r in decisions.decisions(conversation_id=chat_id, point="usage") if r["id"] > since]
+    out = [r.get("output") or {} for r in rows]
+    return sum(int(o.get("input_tokens") or 0) for o in out), sum(int(o.get("model_calls") or 0) for o in out)
+
+
+def report(results: list[Result]) -> str:
+    """A table for the terminal: each scenario's checks passed, and every failure with the reply."""
+    lines, total, ok = [], 0, 0
+    for r in results:
+        if r.error:
+            lines.append(f"  ERROR  {r.scenario}: {r.error}")
+            continue
+        passed = sum(c.passed for c in r.checks)
+        total, ok = total + len(r.checks), ok + passed
+        mark = "pass" if r.passed else ("FAIL*" if r.known_failure else "FAIL")
+        lines.append(f"  {mark:<5}  {r.scenario:<44} {passed}/{len(r.checks)} checks   routing {r.routing_mode or '?'}, "
+                     f"{r.model_calls} model calls, {r.input_tokens:,} input tokens")
+        for c in r.checks:
+            if not c.passed:
+                step = next((st for st in r.steps if st.index == c.after), None)
+                lines.append(f"           x {c.name}  (after message {c.after}): {c.detail}")
+                if step is not None:
+                    lines.append(f"             tools: {[name for name, _ in step.tools] or 'none'}")
+                if step is not None and step.reply:
+                    lines.append(f"             reply: {step.reply[:240]!r}")
+    scen = [r for r in results if not r.error]
+    lines.append(f"\n  {sum(r.passed for r in scen)} of {len(scen)} scenario runs passed; {ok} of {total} checks"
+                 + (f"; {len(results) - len(scen)} not run" if len(scen) < len(results) else "")
+                 + f"; {sum(r.model_calls for r in scen)} model calls, {sum(r.input_tokens for r in scen):,} input tokens")
+    runs: dict[str, list[Result]] = {}
+    for r in scen:
+        runs.setdefault(r.scenario, []).append(r)
+    if any(len(v) > 1 for v in runs.values()):              # repeats: Gemini varies, so read pass rates
+        lines.append("\n  Pass rate per scenario (Gemini varies between runs):")
+        for name, rs in sorted(runs.items(), key=lambda kv: sum(r.passed for r in kv[1]) / len(kv[1])):
+            flaky = sorted({c.name for r in rs for c in r.checks if not c.passed})
+            tokens = sum(r.input_tokens for r in rs) // len(rs)
+            lines.append(f"    {sum(r.passed for r in rs)}/{len(rs)}  {name:<44} ~{tokens:,} input tokens a run"
+                         + (f"   (failed: {'; '.join(flaky)})" if flaky else ""))
+    return "\n".join(lines)

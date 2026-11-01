@@ -1,0 +1,24 @@
+id: organizer_book_preview_then_yes
+title: The organizer's "book it" shows a preview, and books only after a plain yes
+source: "S24 brief, corrected case 2; since 2026-10-26 the place booked is the top choice (the vote rule)"
+chat: group
+group: seatall_team
+tags: [booking, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    time: "18:30"                 # a real demo seating (17:00, 18:30, 20:00, 21:30)
+    options: [Alpha Bistro, Beta Grill]
+    votes: {beste: Beta Grill, alberto: Beta Grill, anu: Alpha Bistro}
+messages:
+  - {from: anu, text: "@SeatAll book Beta Grill for 4, my number is 312 555 0142"}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    tools_called: [book_reservation]
+    db: {booking: {count: 0}}
+    note: a summary first (Minhae hasn't voted, and that doesn't stop it)
+  - after: 2
+    db: {booking: {status: confirmed}}

@@ -1,10 +1,11 @@
 """Plan actions over HTTP. `user_id` is a query parameter until login (S12)."""
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
 from pydantic import BaseModel
 
 from app.persistence import availability as availability_store
 from app.persistence import plan_edits, plan_suggestions, rsvp, votes
+from app.persistence import plans as plan_store
 from app.persistence.plan_chat import HTTP_STATUS, PlanActionError
 from app.persistence.votes import VoteError
 
@@ -78,6 +79,15 @@ def post_vote(plan_id: str, body: NewVote, user_id: str):
         raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
 
 
+@router.post("/{plan_id}/remind-votes")
+def post_remind_votes(plan_id: str, user_id: str):
+    """The organizer's "Remind to vote": an alert to everyone who hasn't voted, once an hour at most."""
+    try:
+        return votes.remind_to_vote(plan_id, user_id)
+    except VoteError as exc:
+        raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
 @router.post("/{plan_id}/rsvp")
 def post_rsvp(plan_id: str, body: NewRsvp, user_id: str):
     try:
@@ -96,6 +106,20 @@ def _act(fn, *args, **kwargs):
 @router.post("/{plan_id}/suggestions")
 def post_suggestion(plan_id: str, body: NewSuggestion, user_id: str):
     return _act(plan_suggestions.create, plan_id, user_id, body.kind, body.proposed_start_at, body.proposed_option_id, body.note)
+
+
+@router.get("/{plan_id}/calendar.ics")
+def calendar_file(plan_id: str, user_id: str):
+    """The booked plan as an .ics file (Apple Calendar, Outlook): for people who add it themselves."""
+    from app.services import calendar_links
+    status, view = plan_store.get_plan_view(plan_id, user_id)
+    if status != "ok":
+        raise HTTPException(status_code=_STATUS[status], detail="Plan not found" if status == "not_found" else "Not a participant of this plan")
+    ev = calendar_links.event(view)
+    if not ev:
+        raise HTTPException(status_code=404, detail="This plan has no upcoming booking to add")
+    return Response(calendar_links.ics(ev), media_type="text/calendar",
+                    headers={"Content-Disposition": 'attachment; filename="seatall-plan.ics"'})
 
 
 @router.get("/{plan_id}/suggestions")
@@ -199,6 +223,12 @@ def get_availability_for_plan(plan_id: str, user_id: str):
         plan = s.get(Plan, _uuid(plan_id))
         thread, plan_tz = plan.thread_id, plan.timezone
     return {"my_slots": mine, **_act(availability_store.for_plan, thread, [], plan_tz)}
+
+
+@router.get("/{plan_id}/free-times")
+def get_free_times(plan_id: str, user_id: str, days: int = 14):
+    """How many of the plan's people are free at each usual start time over the next `days` (counts only)."""
+    return _act(availability_store.free_times, plan_id, user_id, days)
 
 
 @router.post("/{plan_id}/complete")

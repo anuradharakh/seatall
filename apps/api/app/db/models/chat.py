@@ -107,4 +107,21 @@ class Message(Base):
     created_at: Mapped[datetime] = created_at()
 
 
-__all__ = ["Conversation", "Message"]
+class ConversationRead(Base):
+    """How far one person has read one conversation (unread counts, UX refresh B1). Private to that person:
+    nobody else sees it, so it isn't a read receipt (CV-12)."""
+
+    __tablename__ = "conversation_reads"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Messages up to and including this id are read; no FK, like conversations.last_message_id.
+    last_read_message_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[datetime] = updated_at()
+
+
+__all__ = ["Conversation", "ConversationRead", "Message"]

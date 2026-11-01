@@ -1,0 +1,34 @@
+id: weather_rain_nudges_once
+title: Rain a day before a booked patio dinner gives one heads-up, then an indoor backup on request
+source: S24 brief, Step E scenario
+chat: group
+group: seatall_team
+tags: [weather, nudge]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 1
+    time: "19:00"
+    status: booked
+    options: [Terrace Bistro, Cellar Room]
+    booking: {option: Terrace Bistro, status: confirmed}
+  venues:
+    - {name: Terrace Bistro, outdoor_seating: true}
+    - {name: Cellar Room}
+  weather: {risk: rain, summary: Showers Likely, precip_chance: 70, temp_f: 52, wind_mph: 12}
+messages:
+  - {trigger: scan, hours_before_start: 20}
+  - {trigger: scan, hours_before_start: 19}
+  - {from: anu, text: "@SeatAll can you find us an indoor backup?"}
+expect:
+  - after: 1
+    nudges: {weather_risk: 1}
+    note: the booked place has outdoor seating and rain is forecast within a day; the nudge offers an indoor backup
+  - after: 2
+    nudges: {weather_risk: 1}
+    note: the same forecast never posts twice
+  - after: 3
+    tools_called_one_of: [scout_venues, search_places]
+    tools_not_called: [book_reservation, cancel_booking]
+    note: it looks for indoor options; the booking stays until the organizer decides

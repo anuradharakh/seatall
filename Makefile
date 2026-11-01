@@ -6,15 +6,17 @@
 SHELL      := /bin/bash
 API_DIR    := apps/api
 BOOKING_DIR:= apps/fake_booking
+EVENTS_DIR  := apps/events
 WEB_DIR    := apps/mobile
 PYTHON     ?= $(shell command -v python3.12 || command -v python3.11 || command -v python3.10 || echo python3)
 VENV       := $(API_DIR)/.venv
 VPY        := $(abspath $(VENV))/bin/python
 BPY        := $(abspath $(BOOKING_DIR))/.venv/bin/python
+EPY        := $(abspath $(EVENTS_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking api triggers booking booking-venv web psql status
+        test-db test test-booking test-events events-venv ingest compile embed mood webhook psql-events api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -75,26 +77,37 @@ db-check: ## Check the API can reach the database and the extensions exist
 psql: ## Open a psql shell on the local database
 	@docker exec -it seatall-postgres psql -U seatall -d seatall
 
+psql-events: ## Open psql on the events schema (seatall_events + one table per source), e.g. SELECT title, sources FROM seatall_events LIMIT 5;
+	@docker exec -it -e PGOPTIONS="-c search_path=events" seatall-postgres psql -U events_app -d seatall
+
 # ── Migrations ───────────────────────────────────────────────────────────────
+
+events-venv: # internal: the events service has its own virtualenv
+	@cd $(EVENTS_DIR) && { [ -x .venv/bin/python ] || $(PYTHON) -m venv .venv; } \
+	  && .venv/bin/python -m pip install --quiet -r requirements-dev.txt
 
 booking-venv: # internal: the booking service has its own virtualenv
 	@cd $(BOOKING_DIR) && { [ -x .venv/bin/python ] || $(PYTHON) -m venv .venv; } \
 	  && .venv/bin/python -m pip install --quiet -r requirements-dev.txt
 
-migrate: booking-venv ## Apply all migrations: SeatAll (public) + LangGraph memory tables, then the booking service (schema booking)
+migrate: booking-venv events-venv ## Apply all migrations: SeatAll (public) + LangGraph memory tables, then the booking service (schema booking) and the events service (schema events)
 	@cd $(API_DIR) && $(VPY) -m alembic upgrade head && $(VPY) -m alembic current
 	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head && $(BPY) -m alembic current
+	@cd $(EVENTS_DIR) && $(EPY) -m scripts.setup_database && $(EPY) -m alembic upgrade head && $(EPY) -m alembic current
 
-migrate-down: booking-venv ## Undo all migrations (alembic downgrade base) — local only
+migrate-down: booking-venv events-venv ## Undo all migrations (alembic downgrade base) — local only
+	@cd $(EVENTS_DIR) && $(EPY) -m alembic downgrade base
 	@cd $(BOOKING_DIR) && $(BPY) -m alembic downgrade base
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base
 
-migrate-redo: booking-venv ## Downgrade to base and upgrade again (reversibility check) — local only
+migrate-redo: booking-venv events-venv ## Downgrade to base and upgrade again (reversibility check) — local only
+	@cd $(EVENTS_DIR) && $(EPY) -m alembic downgrade base
 	@cd $(BOOKING_DIR) && $(BPY) -m alembic downgrade base
 	@cd $(API_DIR) && $(VPY) -m alembic downgrade base && $(VPY) -m alembic upgrade head
 	@cd $(API_DIR) && $(VPY) -m scripts.setup_langgraph
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head
+	@cd $(EVENTS_DIR) && $(EPY) -m scripts.setup_database && $(EPY) -m alembic upgrade head
 
 seed: ## Load all 12 people and the 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test) into the local database (idempotent)
 	@cd $(API_DIR) && $(VPY) -m scripts.seed $(ARGS)
@@ -118,7 +131,37 @@ test: test-booking ## All API tests (and the booking service's)
 test-booking: booking-venv ## Booking service tests (needs db-up)
 	@cd $(BOOKING_DIR) && $(BPY) -m pytest -q
 
+ingest: events-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--months 2"
+	@cd $(EVENTS_DIR) && $(EPY) -m app.ingest --source $(SOURCE) $(ARGS)
+
+compile: events-venv ## Rebuild seatall_events from the source tables (free: nothing is fetched)
+	@cd $(EVENTS_DIR) && $(EPY) -m app.compile
+
+embed: events-venv ## Embed events that have no vector yet (Vertex AI; needs gcloud application-default login)
+	@cd $(EVENTS_DIR) && $(EPY) -m app.embed
+
+mood: events-venv ## Try a mood on the stored events:  make mood Q="cozy date night"  (or make mood ARGS=--all)
+	@cd $(EVENTS_DIR) && $(EPY) -m app.mood $(if $(Q),"$(Q)",) $(ARGS)
+
+webhook: events-venv ## Start the Muse webhook on :8097 (expose it with ngrok; print each user's URL: cd apps/events && python -m scripts.muse_show_urls <ngrok url>)
+	@cd $(EVENTS_DIR) && $(EPY) -m uvicorn webhook.main:app --port 8097
+
+test-events: events-venv ## Events Scout tests (needs db-up)
+	@cd $(EVENTS_DIR) && $(EPY) -m pytest -q
+
 # ── Run the app ──────────────────────────────────────────────────────────────
+
+eval-scenarios: ## Play the agent scenarios through real Gemini on the test DB (ONLY=ids/tags REPEATS=n ROUTING=off/shadow/on)
+	@cd $(API_DIR) && SEATALL_EVAL_LIVE=1 SEATALL_EVAL_ONLY=$(ONLY) SEATALL_EVAL_REPEATS=$(REPEATS) SEATALL_EVAL_ROUTING=$(ROUTING) $(VPY) -m pytest tests/db/test_scenarios_live.py -s -q -p no:warnings $(ARGS)
+
+eval-validate: ## Check every agent scenario in evals/scenarios (no Gemini, no Jev, no database)
+	@cd $(API_DIR) && $(VPY) scripts/eval_validate.py
+
+eval-routing: ## Measure outing routing on evals/routing_cases.jsonl with real Jev (ARGS="--repeats 1 --only home")
+	@cd $(API_DIR) && $(VPY) scripts/eval_routing.py $(ARGS)
+
+eval-yes: ## Measure the booking yes check on evals/yes_cases.jsonl with real Jev (ARGS="--repeats 1")
+	@cd $(API_DIR) && $(VPY) scripts/eval_yes.py $(ARGS)
 
 api: ## Start the API on http://localhost:8080
 	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 2
@@ -131,7 +174,7 @@ booking: booking-venv ## Start the demo booking provider on http://localhost:809
 
 web: ## Start the web app (Expo) against the local API
 	@cd $(WEB_DIR) && { [ -f .env ] || echo "EXPO_PUBLIC_API_BASE_URL=http://localhost:8080" > .env; } \
-	  && npm install && npx expo start --web -c
+	  && npm install && npx expo start --web --port 19006 -c
 
 status: ## Show what is running locally
 	@docker compose ps 2>/dev/null || true

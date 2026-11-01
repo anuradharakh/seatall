@@ -1,6 +1,8 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
 // `user_id` is a query parameter until real login lands (S12).
 import { API_BASE_URL } from "../constants/api";
+import type { Mood } from "../moods";
+import type { PrefField, Prefs } from "../prefs";
 import { AppNotification, ConvMessage, ConversationItem, FriendPerson, MyGroup, Person, PlanSummary, PlanView, PrivateChat, Suggestion, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
@@ -19,7 +21,9 @@ const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.strin
 export const getMe = (u: string) =>
   call<Person & { assistant_conversation_id: string | null }>("/api/me", u);
 export const getFriends = (u: string) => call<{ friends: FriendPerson[] }>("/api/me/friends", u).then((r) => r.friends);
-export const getMyPlans = (u: string) => call<{ plans: PlanSummary[] }>("/api/me/plans", u).then((r) => r.plans);
+export const getMyPlans = (u: string, past = false, all = false) =>
+  call<{ plans: PlanSummary[] }>("/api/me/plans", u, undefined,
+    past ? { past: "true" } : all ? { all: "true" } : {}).then((r) => r.plans);
 export const getNotifications = (u: string) =>
   call<{ unread: number; notifications: AppNotification[] }>("/api/me/notifications", u);
 // No ids = mark everything read.
@@ -41,6 +45,9 @@ export const postMessage = (u: string, conversationId: string, text: string) =>
     post({ text, client_msg_id: uuid(), user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
 
 export const getPlan = (u: string, planId: string) => call<PlanView>(`/api/plans/${planId}`, u);
+// a plain link (the browser downloads the file), not a fetch
+export const calendarFileUrl = (u: string, planId: string) =>
+  `${API_BASE_URL}/api/plans/${planId}/calendar.ics?${new URLSearchParams({ user_id: u })}`;
 export type BookResult = {
   booked: boolean; reason?: string; message?: string; missing?: string[]; alternatives?: string[];
   confirmation?: { summary: string }; confirmation_code?: string; venue_name?: string;
@@ -67,11 +74,52 @@ export const setRsvp = (u: string, planId: string, status: "accepted" | "decline
 export const cancelPlan = (u: string, planId: string, withBooking: boolean, expectedVersion?: number) =>
   call<{ status?: string }>(`/api/plans/${planId}/cancel-plan`, u,
     post({ with_booking: withBooking, expected_version: expectedVersion ?? null }));
+// "Suggest a change" (TEST_001 T05): anyone in the plan proposes; the organizer accepts or declines.
+export type PlanSuggestion = {
+  id: string; kind: "time" | "venue" | "other"; status: "open" | "accepted" | "dismissed"; by: string | null;
+  note: string | null; proposed_start_at: string | null; proposed_option_id: string | null;
+  proposed_option_name: string | null; created_at: string;
+};
+export const getPlanSuggestions = (u: string, planId: string) =>
+  call<{ suggestions: PlanSuggestion[] }>(`/api/plans/${planId}/suggestions`, u).then((r) => r.suggestions);
+export const suggestChange = (u: string, planId: string,
+  b: { kind: PlanSuggestion["kind"]; proposed_start_at?: string; proposed_option_id?: string; note?: string }) =>
+  call<PlanSuggestion>(`/api/plans/${planId}/suggestions`, u, post(b));
+export const decideSuggestion = (u: string, planId: string, id: string, accept: boolean, expectedVersion?: number) =>
+  call<{ status: string; version: number }>(`/api/plans/${planId}/suggestions/${id}/${accept ? "accept" : "dismiss"}`, u,
+    post({ expected_version: expectedVersion ?? null }));
+// Organizer only: move the plan (everyone is asked again).
+export const reschedulePlan = (u: string, planId: string, startAt: string, expectedVersion?: number) =>
+  call<{ version: number; start_at: string }>(`/api/plans/${planId}/reschedule`, u,
+    post({ start_at: startAt, expected_version: expectedVersion ?? null }));
+// Time picker counts (B2): per start time, how many are free; usual times counted apart.
+export type FreeTime = { start: string; end: string; label: string; free: number; of: number; fits_usual_times: number; of_usual: number };
+export const getFreeTimes = (u: string, planId: string, days = 14) =>
+  call<{ times: FreeTime[]; people: number; unknown: number }>(`/api/plans/${planId}/free-times`, u, undefined, { days: String(days) });
+// Read up to a message (default: the chat's newest); only moves forward (B1).
+export const markConversationRead = (u: string, conversationId: string, upTo?: number) =>
+  call<{ unread: number; last_read_message_id: number }>(`/api/conversations/${conversationId}/read`, u,
+    post({ up_to: upTo ?? null }));
+// Your own preferences with their state (B4); a change replaces each given field ([] = none) and `declined`
+// marks "prefer not to say".
+export const getMyPreferences = (u: string) =>
+  call<{ fields: Prefs; choices: { dietary: string[]; preferred_times: string[] } }>("/api/me/preferences", u);
+export const saveMyPreferences = (u: string, changes: Partial<Record<PrefField, unknown>>, declined: PrefField[] = [],
+  source: "profile" | "onboarding" = "profile") =>
+  call<{ fields: Prefs }>("/api/me/preferences", u, { method: "PUT", body: JSON.stringify({ changes, declined, source }) });
+// Your saved mood boards (B5): only yours.
+export const getMyMoods = (u: string) => call<{ moods: Mood[] }>("/api/me/moods", u).then((r) => r.moods);
+export const saveMood = (u: string, m: { title: string; pictures: string[]; vibes: string[]; context?: string | null }) =>
+  call<Mood>("/api/me/moods", u, post(m));
+export const deleteMood = (u: string, id: string) => call<{ deleted: boolean }>(`/api/me/moods/${id}`, u, { method: "DELETE" });
 export const getConversations = (u: string) =>
   call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);
 export const getPrivateChat = (u: string, planId: string) => call<PrivateChat>(`/api/me/private-chats/${planId}`, u);
 export const castVote = (u: string, planId: string, optionId: string) =>
   call<VoteSummary & { my_vote: string }>(`/api/plans/${planId}/votes`, u, post({ option_id: optionId }));
+// Organizer only: a bell alert to everyone who hasn't voted (once an hour; the error says when to try again).
+export const remindToVote = (u: string, planId: string) =>
+  call<{ reminded: number; voted: number; eligible: number }>(`/api/plans/${planId}/remind-votes`, u, post({}));
 
 function uuid(): string {
   const c: any = (globalThis as any).crypto;

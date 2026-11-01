@@ -16,7 +16,7 @@ from app.db.session import session_scope
 from app.persistence.plans import record_participants
 from app.services import booking_provider, booking_sync, clock
 from scripts.seed import sid
-from tests.db.confirm import confirm_flow
+from tests.db.confirm import confirm_flow, vote
 
 ALBERTO = str(sid("user", "alberto"))
 BESTE = str(sid("user", "beste"))
@@ -44,6 +44,7 @@ def new_booking(chat, venue=VENUE, time_of_day="6:30pm"):
     record_participants(chat, ALBERTO, None, [ALBERTO, BESTE])
     ranked = rank_venues.func(venues=[venue, OTHER], config=cfg(chat))["ranked_venues"]
     option = next(v["option_id"] for v in ranked if v["name"] == venue["name"])
+    vote(chat, ALBERTO, option)                                   # the vote rule: one vote, the top choice
     out = confirm_flow(book_reservation, cfg(chat), option_id=option, date=DAY, time_of_day=time_of_day,
                        party_size=2, phone="312-555-0101")
     assert out["booked"] is True, out
@@ -131,10 +132,14 @@ def test_when_the_venue_cancels_seatall_notices_and_the_plan_can_be_rebooked(pro
     # the agent is told what happened, and the organizer can book again
     block = plan_context.build("sync-chat-4", plan_id, ALBERTO)
     assert "The venue cancelled the earlier reservation at Sync Bistro" in block and "nobody was charged" in block
+    # the place is labelled for the vote list (votes kept), and booking it again clears the label (QA B-02)
+    label = lambda: {o["name"]: o["venue_cancelled_at"] for o in client.get(f"/api/plans/{plan_id}", params={"user_id": BESTE}).json()["options"]}
+    assert label()["Sync Bistro"] and label()["Second Choice"] is None
     again = confirm_flow(book_reservation, cfg("sync-chat-4"), option_id=option, date=DAY, time_of_day="8pm", party_size=2,
                          phone="312-555-0101")
     assert again["booked"] is True
     assert booking_of(plan_id, "confirmed").external_ref != before.external_ref
+    assert label()["Sync Bistro"] is None
 
 
 def test_viewing_the_plan_notices_a_cancellation(provider, client, monkeypatch):

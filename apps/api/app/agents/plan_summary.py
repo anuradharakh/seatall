@@ -52,7 +52,7 @@ def handoff_summary(plan_id: str) -> str | None:
         lines.append(f"• Budget: {BUDGET_WORDS[budget]}")
     if vibes:
         lines.append(f"• Vibe: {', '.join(vibes)}")
-    who = f"{f['rsvp']['invited']} invited, {f['rsvp']['accepted']} in"
+    who = f"{f['rsvp']['participants']} invited, {f['rsvp']['accepted']} in"
     if f["rsvp"]["pending_names"]:
         who += f" (waiting on {', '.join(f['rsvp']['pending_names'])})"
     lines.append(f"• Who: {who}")

@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.agents.tools import rank_venues, resolve_participants, set_plan_area, update_plan_details
+from app.agents.tools import _guarded, rank_venues, resolve_participants, update_plan_details
 from app.db.models import Notification, Plan, PlanParticipant
 from app.db.session import session_scope
 from app.persistence.votes import cast_vote
@@ -45,9 +45,16 @@ def patch(client, plan, user, changes, expected=None):
     return client.patch(f"/api/plans/{plan['id']}", params={"user_id": user}, json=body)
 
 
+def set_area(plan, area, user):
+    """The plan's area rules (plan_edits.set_area: anyone in the plan, a version bump), as the agent tools apply
+    them: a search with an area the person named saves it (set_plan_area is no longer an agent tool)."""
+    from app.persistence import plan_edits
+    return _guarded(lambda: plan_edits.set_area(plan["id"], user, area))
+
+
 def test_a_stale_editor_is_refused_and_a_fresh_one_succeeds(client, plan):
     seen = version(client, plan)                                          # the web editor opens at this version
-    assert set_plan_area.func(area="downtown", config=CFG(BESTE))["done"] is True                 # meanwhile, the chat changes the plan
+    assert set_area(plan, "downtown", BESTE)["done"] is True                 # meanwhile, the chat changes the plan
     stale = patch(client, plan, ANU, {"title": "Friday dinner"}, expected=seen)
     assert stale.status_code == 409 and f"version {seen + 1}" in stale.json()["detail"]
     assert client.get(f"/api/plans/{plan['id']}", params={"user_id": ANU}).json()["version"] == seen + 1
@@ -78,7 +85,7 @@ def test_two_simultaneous_edits_cannot_both_win(client, plan):
 def test_what_may_be_edited_and_by_whom(client, plan):
     v = version(client, plan)
     assert patch(client, plan, BESTE, {"title": "Mine now"}).status_code == 403                    # organizer only
-    for bad in ({"colour": "red"}, {"party_size": 0}, {"party_size": 21}, {"party_size": "4"}, {"budget_tier": 0}, {"budget_tier": 5},
+    for bad in ({"colour": "red"}, {"party_size": 0}, {"party_size": "4"}, {"budget_tier": 0}, {"budget_tier": 5},
                 {"intent": "party"}, {"category": "surprise"}, {"vibes": ["a"] * 6}, {"title": "x" * 101}, {}):
         assert patch(client, plan, ANU, bad).status_code == 422, bad
     assert patch(client, plan, ANU, {"party_size": 4, "budget_tier": 2, "vibes": ["Quiet", " lively "], "intent": "dining"}).status_code == 200
@@ -88,15 +95,14 @@ def test_what_may_be_edited_and_by_whom(client, plan):
 
 
 def test_the_chat_tools_use_the_same_rules(client, plan):
-    ask = update_plan_details.func(title="Birthday", config=CFG(ANU))
-    assert ask["needs_confirmation"] is True and ask["changes"] == {"title": "Birthday"}
-    assert update_plan_details.func(title="Birthday", confirmed=True, config=CFG(BESTE))["done"] is False       # not the organizer
-    assert update_plan_details.func(title="Birthday", confirmed=True, config=CFG(ANU))["changed"] == ["title"]
-    assert update_plan_details.func(budget_tier=9, confirmed=True, config=CFG(ANU))["done"] is False
-    assert set_plan_area.func(area="  ", config=CFG(BESTE))["done"] is False
-    assert set_plan_area.func(area="downtown", config=CFG(DIEGO))["done"] is False                              # not in the plan
+    # no yes round trip for details (nothing anyone else agreed to changes); only the organizer may change them
+    assert update_plan_details.func(title="Birthday", config=CFG(BESTE))["done"] is False                        # not the organizer
+    assert update_plan_details.func(title="Birthday", config=CFG(ANU))["changed"] == ["title"]
+    assert "budget_tier" not in __import__("inspect").signature(update_plan_details.func).parameters   # set_plan_budget only
+    assert set_area(plan, "  ", BESTE)["done"] is False
+    assert set_area(plan, "downtown", DIEGO)["done"] is False                              # not in the plan
     v = version(client, plan)
-    assert set_plan_area.func(area="downtown", config=CFG(MINHAE))["changed"] == []                              # same area: no change
+    assert set_area(plan, "downtown", MINHAE)["changed"] == []                              # same area: no change
     assert version(client, plan) == v
 
 
@@ -126,4 +132,4 @@ def test_a_booked_plan_can_no_longer_be_edited(client, plan):
     with session_scope() as s:
         s.get(Plan, uuid.UUID(plan["id"])).status = "booked"
     assert patch(client, plan, ANU, {"title": "Too late"}).status_code == 409
-    assert set_plan_area.func(area="elsewhere", config=CFG(BESTE))["done"] is False
+    assert set_area(plan, "elsewhere", BESTE)["done"] is False
