@@ -62,3 +62,19 @@ def profile_match(board_prof, venue_prof) -> float:
     if b.std() == 0 or v.std() == 0:
         return 0.0
     return float(np.corrcoef(b, v)[0, 1])
+
+
+def reference_vector(venue_embeddings) -> np.ndarray:
+    """The common 'a venue photo' component: the plain mean of a fixed set of venue vectors.
+
+    Not normalized: it is only ever subtracted (see `centered_cosine`)."""
+    return np.mean([l2_normalize(e) for e in venue_embeddings], axis=0)
+
+
+def centered_cosine(board_emb, venue_emb, reference) -> float:
+    """Cosine after subtracting the reference from both vectors.
+
+    Venue photos share a large common component (it is a restaurant photo), which crowds raw cosines
+    together. Subtracting a fixed reference leaves the part that differs between venues, so the score
+    does not depend on which other venues were searched."""
+    return cosine(np.asarray(board_emb) - reference, np.asarray(venue_emb) - reference)

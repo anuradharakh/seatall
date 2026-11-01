@@ -70,6 +70,31 @@ Two experiments, both **negative** (14 tuning venues, 6 held out in `eval/split.
 
 Reading: with 14 venues a Spearman difference under about 0.2 is noise, and neither the formula nor the ontology looks like the main limit. Next candidates: more venues (about 40, at least 10 nightlife-style) and more boards, then photo selection (5 photos, skip food-only photos). The ontology file was not changed.
 
+## Eval results, round 2 and centering (2026-11-01)
+
+40 venues x 5 boards (adds upscale and outdoor), 4 raters (Alberto, Anu, Beste, Minhae), 5 photos per venue, `gemini-embedding-2`. Spearman vs the mean human score:
+
+| Board | Rater agreement | `profile_match` | `direct_cosine` | `centered_cosine` |
+|---|---|---|---|---|
+| romantic | 0.65 | 0.57 | 0.64 | **0.75** |
+| nightlife | 0.65 | 0.68 | 0.57 | 0.68 |
+| casual | 0.47 | 0.70 | 0.29 | 0.66 |
+| upscale | 0.86 | 0.81 | 0.84 | 0.83 |
+| outdoor | 0.75 | 0.48 | 0.71 | **0.77** |
+| **mean** | 0.68 | 0.65 | 0.61 | **0.74** |
+
+Hard negatives: `centered_cosine` 3/4, the others 2/4.
+
+`centered_cosine` subtracts a fixed reference (the mean vector of a set of venues) from the board and the venue before the cosine, which removes the "this is a restaurant photo" component all venues share. Findings (experiments in `eval/experiments.py`, which keeps photo vectors in memory only):
+
+- **Tuning set (28 venues), then the holdout once (12 venues):** pool-centered cosine with 5 photos took the holdout mean Spearman from 0.51-0.54 (old scores, 3 photos) to 0.76. Human ceiling (one rater vs the mean of the others): 0.72 tuning, 0.86 holdout. The holdout is now used up; further tuning needs new venues.
+- **Small pools (random pools of 5, 8, 12 venues, 300 trials):** a fixed reference beats pool centering and no centering at every size (0.65, 0.68, 0.70 vs 0.59, 0.63, 0.67 and 0.55, 0.56, 0.59), so scores do not depend on what else the search returned.
+- **Did not help (tuning set):** dropping food photos, mean of the best two photos, image-only or text-heavy boards. Blending `profile_match` with `direct_cosine` helped a little (0.67).
+- **Not best everywhere:** casual and upscale are close to or below `profile_match` / `direct_cosine`; casual is also where raters disagree most. 12 venues per board is a noisy holdout.
+- **Embedding model:** `gemini-embedding-2` (GA) returns the same vectors as the preview id (cosine 1.0); the GA id is not served from `us-central1`, so embeddings use `us`.
+
+In the eval each venue is centered on the mean of the other venues in the run. In the app the reference would be a fixed list of Place IDs (`src/reference.py`: fetched live, averaged in memory, never stored); that list still has to be chosen to resemble the venues being ranked.
+
 ## What is unfinished or unclear
 
 - **No venue side.** No venue photos, no venue embeddings, no user-to-venue score. This is the core missing piece. `VENUE_CATEGORIES` in the notebook is unused.

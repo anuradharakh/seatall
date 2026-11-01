@@ -21,7 +21,7 @@ import numpy as np
 from src import config
 
 SHEETS = config.EVAL_DIR / "sheets"
-SCORE_COLUMNS = ("profile_match", "direct_cosine")
+SCORE_COLUMNS = ("profile_match", "direct_cosine", "centered_cosine")
 
 
 def ranks(x) -> np.ndarray:
@@ -154,7 +154,7 @@ def main():
             for c in SCORE_COLUMNS:
                 t = [truth[i] for i in have]
                 p = [model[board][venues[i]][c] for i in have]
-                print(f"  {c:14} n={len(have)} spearman={spearman(t, p):.2f} "
+                print(f"  {c:16} n={len(have)} spearman={spearman(t, p):.2f} "
                       f"p@5={precision_at_k(t, p):.2f} ndcg={ndcg(t, p):.3f}")
 
     print("\n== hard negatives (humans' majority winner; model correct?)")

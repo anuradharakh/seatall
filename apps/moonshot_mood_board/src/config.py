@@ -17,7 +17,7 @@ GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY")
 EMBEDDING_MODEL = os.getenv("MOONSHOT_EMBEDDING_MODEL", "gemini-embedding-2")
 EMBEDDING_DIM = 768
 
-PHOTOS_PER_VENUE = 3          # venue vector = average of these photos (decision 2026-10-16)
+PHOTOS_PER_VENUE = 5          # venue vector = average of these photos (3 until 2026-11-01; 5 scored better)
 IMAGE_WEIGHT, TEXT_WEIGHT = 0.60, 0.40
 TEMPERATURE = 0.08            # sigmoid temperature for the contrastive score (a guess, to tune)
 
