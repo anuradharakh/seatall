@@ -102,8 +102,8 @@ def test_classify(times, want, status):
 
 def test_the_note_lists_the_open_times():
     assert vs.summary(Check("open", ("17:00", "18:30", "20:00")), None) == "dining tables open 17:00, 18:30, 20:00"
-    many = tuple(f"{h}:00" for h in range(12, 22))
-    assert vs.summary(Check("open", many), None) == "dining tables open 12:00–21:00"
+    many = tuple(f"{h}:{m}" for h in range(12, 22) for m in ("00", "30"))
+    assert vs.summary(Check("open", many), None) == "dining tables open 12:00–21:30"
 
 
 def test_a_place_that_isnt_a_restaurant_is_never_table_checked(monkeypatch):
@@ -144,3 +144,15 @@ def test_a_places_outage_is_a_fact_not_a_crashed_run(monkeypatch):
     cfg = {"configurable": {"user_id": "u", "thread_id": "t", "chat_id": "t", "run": {"user_message": "dinner"}}}
     for out in (tools.search_places.func(cuisine="thai", config=cfg), tools.scout_venues.func(cuisine="thai", config=cfg)):
         assert out["status"] == "search_unavailable" and out["venues"] == [] and "none are made up" in out["message"]
+
+
+def test_google_brunch_and_lunch_reach_the_booking_service(monkeypatch):
+    # what Google says a place serves picks the demo venue's service times (dinner only, or brunch/lunch too)
+    from app.services.places_service import PlacesService
+    svc = PlacesService.__new__(PlacesService)
+    (place,) = svc.normalize([{"id": "x", "displayName": {"text": "Alla Vita"}, "servesBrunch": True}])
+    assert (place["serves_brunch"], place["serves_lunch"]) == (True, None)
+    sent = {}
+    monkeypatch.setattr(provider, "_call", lambda method, path, **kw: sent.update(kw["json"]) or {})
+    provider.register_venue(place)
+    assert (sent["serves_brunch"], sent["serves_lunch"]) == (True, None)

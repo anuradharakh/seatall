@@ -48,10 +48,12 @@ def _call(method: str, path: str, headers: dict | None = None, **kwargs) -> dict
 
 
 def register_venue(place: dict) -> dict:
-    """Register a Google Places result (idempotent); returns the provider venue."""
+    """Register a Google Places result (idempotent); returns the provider venue. Whether it serves brunch and lunch
+    picks the demo venue's service times the first time it is registered."""
     return _call("POST", "/v1/demo/venues", json={
         "place_id": place["place_id"], "name": place["name"], "address": place.get("address") or place["name"],
         "price_level": place.get("price_level"),
+        "serves_brunch": place.get("serves_brunch"), "serves_lunch": place.get("serves_lunch"),
     })
 
 

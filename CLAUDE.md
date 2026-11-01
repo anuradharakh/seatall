@@ -109,7 +109,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 
 ## Known gaps (next candidates)
 
-- **Availability-first:** partly done in S24d: `scout_venues` checks the top 5 places for a table before they're shown (`app/services/venue_scout.py`). The demo restaurants have brunch and lunch seatings (10:00, 11:00, 12:00, 12:30, 13:00) as well as dinner (17:00, 18:30, 20:00, 21:30), every day, so "brunch" (11:00) and "lunch" (12:30) find tables. Still open: brunch only on weekends needs a day-of-week column on `booking.slot_templates`.
+- **Availability-first:** partly done in S24d: `scout_venues` checks the top 5 places for a table before they're shown (`app/services/venue_scout.py`). Every demo restaurant has dinner seatings (17:00, 18:30, 20:00, 21:30); brunch (10:00, 11:00) and lunch (every 30 minutes, 12:00–15:00) only where Google's `servesBrunch` / `servesLunch` say so (a fixed share by place ID when Google doesn't say), picked once at the venue's first registration. Still open: brunch only on weekends needs a day-of-week column on `booking.slot_templates`.
 - Booking needs at least one vote and the top choice (a tie for the top is fine), in chat and on the button (decided 2026-10-26; `plan_status.vote_refusal`). The organizer's "Remind to vote" is built (button and `@SeatAll remind everyone to vote`, PR #34).
 - Tagging friends in chat; web screens for notes; group rename; starting a plan from plain chat.
 - `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.

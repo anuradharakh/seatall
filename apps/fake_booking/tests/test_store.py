@@ -4,10 +4,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app import store as store_module
 from app.errors import BookingError
-from app.store import BookingStore, CHICAGO
+from app.store import BookingStore, CHICAGO, FALLBACK_SHARE, seatings
 from tests.conftest import query
+
+# A venue that serves brunch, lunch and dinner: all nine service times.
+ALL_MEALS = {"serves_brunch": True, "serves_lunch": True}
 
 
 def test_expired_hold_restores_capacity():
@@ -42,7 +44,7 @@ def test_concurrent_registration_creates_one_inventory():
 
     def register(_):
         return store.register_google_place(
-            place_id="same_place", name="Test Restaurant", address="Test Address",
+            place_id="same_place", name="Test Restaurant", address="Test Address", **ALL_MEALS,
         )
 
     with ThreadPoolExecutor(max_workers=4) as executor:
@@ -50,8 +52,8 @@ def test_concurrent_registration_creates_one_inventory():
 
     assert len({venue["venue_id"] for venue in venues}) == 1
     assert store.state_summary()["venues"] == 1
-    assert store.state_summary()["slots"] == 18
-    assert len(query("SELECT DISTINCT slot_id FROM booking.slots")) == 18
+    assert store.state_summary()["slots"] == 26
+    assert len(query("SELECT DISTINCT slot_id FROM booking.slots")) == 26
 
 
 def test_venue_ids_and_inventory_are_independent_of_registration_order():
@@ -81,22 +83,23 @@ def test_availability_uses_each_venues_local_date():
     for zone in ["America/Chicago", "America/Los_Angeles", "Asia/Tokyo"]:
         venue = store.register_google_place(
             place_id=zone, name="Test Restaurant", address="Test Address",
-            venue_timezone=zone,
+            venue_timezone=zone, **ALL_MEALS,
         )
         local_date = now.astimezone(ZoneInfo(zone)).date() + timedelta(days=1)
         slots = store.availability(venue["venue_id"], local_date, 4)["slots"]
         local_starts = [s["starts_at"].astimezone(ZoneInfo(zone)) for s in slots]
-        assert len(slots) == 9
+        assert len(slots) == 13
         assert all(start.date() == local_date for start in local_starts)
         assert [start.strftime("%H:%M") for start in local_starts] == [
-            "10:00", "11:00", "12:00", "12:30", "13:00", "17:00", "18:30", "20:00", "21:30",
+            "10:00", "11:00", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00",
+            "17:00", "18:30", "20:00", "21:30",
         ]
 
 
 def test_availability_excludes_past_slots_and_repeat_registration_keeps_bookings():
     clock = [datetime(2026, 8, 5, 20, tzinfo=CHICAGO)]
     store = BookingStore(seed_days=2, now_fn=lambda: clock[0])
-    place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
+    place = {"place_id": "test_place", "name": "Test", "address": "Test Address", **ALL_MEALS}
     venue = store.register_google_place(**place)
     slots = store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]
     assert len(slots) == 1
@@ -109,8 +112,8 @@ def test_availability_excludes_past_slots_and_repeat_registration_keeps_bookings
     # it changes nothing already stored.
     clock[0] = datetime(2026, 8, 7, 12, tzinfo=CHICAGO)
     assert store.register_google_place(**place) == venue
-    assert store.state_summary()["slots"] == 36
-    assert len(store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]) == 6  # 12:30 onward
+    assert store.state_summary()["slots"] == 52
+    assert len(store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]) == 10  # 12:30 onward
     assert store.get_hold(hold["hold_id"])["status"] == "expired"
     old_slot = query("SELECT remaining_capacity, total_capacity FROM booking.slots WHERE slot_id = :s",
                      s=slots[0]["slot_id"])[0]
@@ -119,30 +122,62 @@ def test_availability_excludes_past_slots_and_repeat_registration_keeps_bookings
 
 def test_repeat_registration_within_the_window_adds_nothing():
     store = BookingStore(seed_days=3)
-    place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
+    place = {"place_id": "test_place", "name": "Test", "address": "Test Address", **ALL_MEALS}
     store.register_google_place(**place)
     store.register_google_place(**place)
-    assert store.state_summary()["slots"] == 27
+    assert store.state_summary()["slots"] == 39
 
 
-def test_repeat_registration_adds_new_service_times_and_keeps_holds(monkeypatch):
-    # A venue stocked before the daytime seatings existed gets them on its next registration.
-    now = datetime(2026, 8, 5, 9, tzinfo=CHICAGO)
+BRUNCH = ["10:00", "11:00"]
+LUNCH = ["12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00"]
+DINNER = ["17:00", "18:30", "20:00", "21:30"]
+
+
+def local_starts(store, venue, day):
+    return [s["starts_at"].astimezone(CHICAGO).strftime("%H:%M")
+            for s in store.availability(venue["venue_id"], day, 2)["slots"]]
+
+
+@pytest.mark.parametrize("brunch, lunch, expected", [
+    (True, True, BRUNCH + LUNCH + DINNER),
+    (True, False, BRUNCH + DINNER),
+    (False, True, LUNCH + DINNER),
+    (False, False, DINNER),
+])
+def test_service_times_follow_what_google_says(brunch, lunch, expected):
+    now = datetime(2026, 8, 5, 8, tzinfo=CHICAGO)
+    store = BookingStore(seed_days=1, now_fn=lambda: now)
+    venue = store.register_google_place(place_id="place", name="Test", address="Test Address",
+                                        serves_brunch=brunch, serves_lunch=lunch)
+    assert local_starts(store, venue, now.date()) == expected
+
+
+def test_when_google_doesnt_say_a_fixed_share_of_venues_get_brunch_and_lunch():
+    ids = [f"place_{i}" for i in range(2000)]
+    picked = {pid: [t.strftime("%H:%M") for t, _, _ in seatings(pid)] for pid in ids}
+    assert all(set(DINNER) <= set(times) for times in picked.values())
+    for meal, times in (("brunch", BRUNCH), ("lunch", LUNCH)):
+        share = 100 * sum(set(times) <= set(t) for t in picked.values()) / len(ids)
+        assert abs(share - FALLBACK_SHARE[meal]) < 4
+        # a meal comes with all of its times or none of them
+        assert all(set(times) <= set(t) or not set(times) & set(t) for t in picked.values())
+    assert picked == {pid: [t.strftime("%H:%M") for t, _, _ in seatings(pid)] for pid in ids}  # same answer every time
+    # what Google says always wins over the fallback
+    assert [t.strftime("%H:%M") for t, _, _ in seatings("place_0", False, False)] == DINNER
+
+
+def test_service_times_are_picked_once_when_the_venue_is_created():
+    now = datetime(2026, 8, 5, 8, tzinfo=CHICAGO)
     store = BookingStore(seed_days=2, now_fn=lambda: now)
-    place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
-    dinner_only = [t for t in store_module.SLOT_TEMPLATES if t[0].hour >= 17]
-    monkeypatch.setattr(store_module, "SLOT_TEMPLATES", dinner_only)
-    venue = store.register_google_place(**place)
-    assert store.state_summary()["slots"] == 8
-    slot = store.availability(venue["venue_id"], now.date(), 4)["slots"][0]
-    hold = store.create_hold(slot_id=slot["slot_id"], user_id="user_001", party_size=4, idempotency_key="keep")
-
-    monkeypatch.undo()
+    place = {"place_id": "place", "name": "Test", "address": "Test Address"}
+    venue = store.register_google_place(**place, serves_brunch=False, serves_lunch=False)
+    hold = store.create_hold(slot_id=store.availability(venue["venue_id"], now.date(), 4)["slots"][0]["slot_id"],
+                             user_id="user_001", party_size=4, idempotency_key="keep")
+    # A later registration that says otherwise (or nothing) keeps the venue's times and its hold.
+    store.register_google_place(**place, serves_brunch=True, serves_lunch=True)
     store.register_google_place(**place)
-    assert store.state_summary()["slots"] == 18
-    starts = [s["starts_at"].astimezone(CHICAGO).strftime("%H:%M")
-              for s in store.availability(venue["venue_id"], now.date(), 4)["slots"]]
-    assert starts[:5] == ["10:00", "11:00", "12:00", "12:30", "13:00"]
+    assert local_starts(store, venue, now.date()) == DINNER
+    assert store.state_summary()["slots"] == 8
     assert store.get_hold(hold["hold_id"])["status"] == "held"
 
 
@@ -223,7 +258,7 @@ def test_late_cancellation_charges_fee_once_and_early_is_free():
         place_id="place", name="Test", address="Test Address",
         price_level="PRICE_LEVEL_VERY_EXPENSIVE",
     )
-    # The 12:30 slot today is within 24h; the slot two days out is not.
+    # The first open slot today is within 24h; the slot two days out is not.
     _, late = book(store, venue, clock[0].date(), key="late")
     _, early = book(
         store, venue, clock[0].date() + timedelta(days=2), key="early"
@@ -257,7 +292,7 @@ def test_no_policy_venue_confirms_without_acceptance_and_cancels_free():
 
 def test_repeat_registration_backfills_unknown_price_level_only():
     store = BookingStore(seed_days=1)
-    place = {"place_id": "place", "name": "Test", "address": "Test Address"}
+    place = {"place_id": "place", "name": "Test", "address": "Test Address", **ALL_MEALS}
     unknown = store.register_google_place(**place)
     assert unknown["cancellation_policy"] is None
 
@@ -271,4 +306,4 @@ def test_repeat_registration_backfills_unknown_price_level_only():
         **place, price_level="PRICE_LEVEL_INEXPENSIVE"
     )
     assert unchanged == backfilled
-    assert store.state_summary()["slots"] == 9
+    assert store.state_summary()["slots"] == 13
