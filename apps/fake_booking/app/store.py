@@ -48,8 +48,15 @@ CANCELLATION_POLICY_PRICE_LEVELS = {
 CANCELLATION_FEE_CENTS = 2000
 FREE_CANCELLATION_HOURS = 24
 
-# The demo's repeating service times: (local start, seating type, guests).
+# The demo's repeating service times: (local start, seating type, guests). The daytime
+# seatings sit within SeatAll's 15-minute match of the times it asks for: "brunch" 11:00,
+# "lunch" 12:30, and the time picker's 10:00, 12:00 and 13:00.
 SLOT_TEMPLATES = [
+    (time(10, 0), "standard", 12),
+    (time(11, 0), "standard", 16),
+    (time(12, 0), "standard", 16),
+    (time(12, 30), "standard", 12),
+    (time(13, 0), "standard", 16),
     (time(17, 0), "standard", 12),
     (time(18, 30), "standard", 16),
     (time(20, 0), "counter", 20),

@@ -84,7 +84,7 @@ def test_register_normalized_google_result():
     assert venue["booking_mode"] == "demo"
     assert client.get(f"/v1/venues/{venue['venue_id']}").json() == venue
     assert client.get("/v1/venues").json() == [venue]
-    assert client.get("/v1/debug/state").json()["slots"] == 56
+    assert client.get("/v1/debug/state").json()["slots"] == 126
 
 
 def test_hold_confirm_list_and_cancel_restores_capacity():
@@ -128,7 +128,7 @@ def test_hold_confirm_list_and_cancel_restores_capacity():
     assert first_slot()["remaining_capacity"] == before - 4
     state = client.get("/v1/debug/state").json()
     assert state["venues"] == 1
-    assert state["slots"] == 56
+    assert state["slots"] == 126
 
     listed = client.get(
         "/v1/reservations", params={"user_id": "user_001"}
@@ -238,7 +238,7 @@ def test_registration_uses_place_id_and_preserves_original_metadata():
     assert other["venue_id"] != first["venue_id"]
     state = client.get("/v1/debug/state").json()
     assert state["venues"] == 2
-    assert state["slots"] == 112
+    assert state["slots"] == 252
 
 
 @pytest.mark.parametrize("changes", [

@@ -10,7 +10,7 @@
 
 Today every venue, slot, hold and reservation lives in Python memory, so a restart erases all reservations while SeatAll still remembers them, and the service cannot run as more than one instance. Moving the state to Postgres fixes both.
 
-**The HTTP API does not change** (same endpoints, same response fields, same error codes), so the SeatAll backend needs no change to keep working. The behavior stays too: 14 days of slots at 17:00, 18:30, 20:00 and 21:30, 90-minute sittings, 5-minute holds, idempotency keys, a simulated $20 late-cancellation fee at expensive venues, and the `"booking_mode": "demo"` label. **No reservation is made with a real restaurant and no money is ever collected.**
+**The HTTP API does not change** (same endpoints, same response fields, same error codes), so the SeatAll backend needs no change to keep working. The behavior stays too: 14 days of slots (brunch and lunch at 10:00, 11:00, 12:00, 12:30 and 13:00; dinner at 17:00, 18:30, 20:00 and 21:30), 90-minute sittings, 5-minute holds, idempotency keys, a simulated $20 late-cancellation fee at expensive venues, and the `"booking_mode": "demo"` label. **No reservation is made with a real restaurant and no money is ever collected.**
 
 ## 2. Boundaries: who owns what
 
@@ -91,7 +91,7 @@ The venue's repeating service times. Registration inserts the four demo rows; sl
 | Column | Type | Required | Default | Constraints | Description |
 |---|---|---|---|---|---|
 | `venue_id` | text | Yes | | PK part, FK → `venues` (cascade) | |
-| `local_start` | time | Yes | | PK part | Venue-local start: 17:00, 18:30, 20:00, 21:30 |
+| `local_start` | time | Yes | | PK part | Venue-local start: 10:00, 11:00, 12:00, 12:30, 13:00, 17:00, 18:30, 20:00, 21:30 |
 | `seating_type` | text | Yes | | IN (`standard`, `counter`, `bar`) | standard, standard, counter, bar |
 | `capacity` | smallint | Yes | | > 0 | Guests: 12, 16, 20, 12 |
 
