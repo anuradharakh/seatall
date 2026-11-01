@@ -16,7 +16,7 @@ def _gemini():
     global _client
     if _client is None:
         from google import genai
-        _client = genai.Client(vertexai=True, project=config.PROJECT_ID, location=config.LOCATION)
+        _client = genai.Client(vertexai=True, project=config.PROJECT_ID, location=config.EMBEDDING_LOCATION)
     return _client
 
 

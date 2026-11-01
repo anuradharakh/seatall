@@ -11,7 +11,7 @@ Status: **experiment.** One notebook works end to end on the mood images. The ve
 | Who it is for | A capstone project (not released to users), built to fit inside SeatAll. Success = finds places that genuinely match the visual and textual mood board |
 | Board | Personal to the user (a profile asset), not per group or plan. A group view is built from members' boards and shown only as a summary ("the group leans cozy"), never one person's board |
 | Venue photos | Google Places, **fetched live at scoring time, embedded in memory and discarded** (see "Google Places photos: how we handle them"). Only Place IDs are stored |
-| Embeddings | Gemini on Vertex AI, on GCP only. Model currently `gemini-embedding-2-preview`, 768 dims. The model is fixed for now (see risks) |
+| Embeddings | Gemini on Vertex AI, on GCP only. Model currently `gemini-embedding-2` (GA since 2026-04; same vectors as the old `-preview` id, checked 2026-11-01), 768 dims, location `us` (not served from `us-central1`). The model is fixed for now (see risks) |
 | Ontology | The 35 dimensions in the notebook are a working start, not final |
 | Venue types | Widen beyond restaurants (bars, cafes, lounges, rooftops, live music...). Booking will support more types |
 | Ranking | Vibe adds to today's ranking; it does not replace it (see below) |
@@ -75,7 +75,7 @@ Reading: with 14 venues a Spearman difference under about 0.2 is noise, and neit
 - **No venue side.** No venue photos, no venue embeddings, no user-to-venue score. This is the core missing piece. `VENUE_CATEGORIES` in the notebook is unused.
 - **Scoring is unvalidated.** Margins are small (about 0.05-0.08), so scores crowd into 0.6-0.8. Temperature and the 60/40 weights are guesses. Some dimensions overlap (relaxed / low_key / casual, lively / high_energy) and some negatives are weak ("no candlelight").
 - **Venue category is missing from the ontology**, so results can fixate on "bar" instead of what the user wants overall.
-- **Embedding model is a preview.** A change or retirement would invalidate every stored vector. Pin the exact model id with each stored vector, and check whether a GA multimodal option exists on Vertex before launch.
+- **Embedding model.** `gemini-embedding-2` is GA, so the preview-retirement risk is gone; a future model change would still invalidate every stored vector, so pin the exact model id with each stored vector. An older Vertex model, `multimodalembedding@001`, exists but was not tested.
 - **Google Places terms.** Only the Place ID may be stored; other Places content (including photos) must not be cached, and photo references expire. Whether embeddings or captions derived from photos count as prohibited derived content is unconfirmed (I have not found the clause; this is not a legal determination). We handle it as described in the next section.
 - **Dependency clash.** The notebook used `google-genai` 2.x; `apps/api` pins versions that want `<2.0` (`langchain-google-genai`, `google-cloud-aiplatform`).
 - **Board UX**: how users pick images (the fixed 30? search?), how many, and who curates. The 30 mood images were downloaded from Google Images, so they are not license-free; fine for the experiment, replace with images we have rights to before any wider sharing.

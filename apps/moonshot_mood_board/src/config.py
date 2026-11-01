@@ -9,10 +9,12 @@ load_dotenv(ROOT.parents[1] / "apps" / "api" / ".env", override=False)
 
 PROJECT_ID = os.getenv("GCP_PROJECT_ID")
 LOCATION = os.getenv("GCP_LOCATION", "us-central1")
+EMBEDDING_LOCATION = os.getenv("MOONSHOT_LOCATION", "us")
 GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY")
 
-# Fixed for now (decision 2026-10-16). Store the model id with every saved score.
-EMBEDDING_MODEL = "gemini-embedding-2-preview"
+# Fixed for now (decision 2026-10-16; GA model since 2026-11-01, same vectors as the preview). Store the model id
+# with every saved score. The GA model is not served from us-central1, so embeddings use the "us" multi-region.
+EMBEDDING_MODEL = os.getenv("MOONSHOT_EMBEDDING_MODEL", "gemini-embedding-2")
 EMBEDDING_DIM = 768
 
 PHOTOS_PER_VENUE = 3          # venue vector = average of these photos (decision 2026-10-16)
