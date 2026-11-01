@@ -117,7 +117,7 @@ def hard_negatives(ratings, model):
     rows = []
     for pid, v in votes.items():
         w = pair_winner(v)
-        row = {"pair": pid, "board": boards[pid], "votes": "".join(x[0] for x in v), "winner": None}
+        row = {"pair": pid, "board": boards[pid], "votes": "".join("x" if x == "both" else x[0] for x in v), "winner": None}
         if w:
             win, lose = order[pid][w], order[pid]["b" if w == "a" else "a"]
             row["winner"] = win

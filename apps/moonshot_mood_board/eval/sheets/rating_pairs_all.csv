@@ -11,3 +11,7 @@ minhae,p1,nightlife,https://www.google.com/maps/search/?api=1&query=venue&query_
 minhae,p2,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJicktJEHTD4gRRdOGcR40Vs0,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJt64NKhjTD4gRURdBELDpnoQ,b
 minhae,p3,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJ478txi0tDogRne39O3ZKL5U,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJE8GjKE7TD4gR9CouUZM2Gis,a
 minhae,p4,casual,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJHeQm7qosDogRBoyLIHx58yQ,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJvRGB5-_TD4gRFTjgTa5OkBk,b
+anu,p1,nightlife,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJYQNJcNUtDogRpqPwOygh3U4,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJTUzWgd3TD4gRg7VD1ameT2M,a
+anu,p2,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJicktJEHTD4gRRdOGcR40Vs0,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJt64NKhjTD4gRURdBELDpnoQ,b
+anu,p3,romantic,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJ478txi0tDogRne39O3ZKL5U,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJE8GjKE7TD4gR9CouUZM2Gis,both
+anu,p4,casual,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJHeQm7qosDogRBoyLIHx58yQ,https://www.google.com/maps/search/?api=1&query=venue&query_place_id=ChIJvRGB5-_TD4gRFTjgTa5OkBk,b
