@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from app import store as store_module
 from app.errors import BookingError
 from app.store import BookingStore, CHICAGO
 from tests.conftest import query
@@ -49,8 +50,8 @@ def test_concurrent_registration_creates_one_inventory():
 
     assert len({venue["venue_id"] for venue in venues}) == 1
     assert store.state_summary()["venues"] == 1
-    assert store.state_summary()["slots"] == 8
-    assert len(query("SELECT DISTINCT slot_id FROM booking.slots")) == 8
+    assert store.state_summary()["slots"] == 18
+    assert len(query("SELECT DISTINCT slot_id FROM booking.slots")) == 18
 
 
 def test_venue_ids_and_inventory_are_independent_of_registration_order():
@@ -85,10 +86,10 @@ def test_availability_uses_each_venues_local_date():
         local_date = now.astimezone(ZoneInfo(zone)).date() + timedelta(days=1)
         slots = store.availability(venue["venue_id"], local_date, 4)["slots"]
         local_starts = [s["starts_at"].astimezone(ZoneInfo(zone)) for s in slots]
-        assert len(slots) == 4
+        assert len(slots) == 9
         assert all(start.date() == local_date for start in local_starts)
         assert [start.strftime("%H:%M") for start in local_starts] == [
-            "17:00", "18:30", "20:00", "21:30",
+            "10:00", "11:00", "12:00", "12:30", "13:00", "17:00", "18:30", "20:00", "21:30",
         ]
 
 
@@ -108,8 +109,8 @@ def test_availability_excludes_past_slots_and_repeat_registration_keeps_bookings
     # it changes nothing already stored.
     clock[0] = datetime(2026, 8, 7, 12, tzinfo=CHICAGO)
     assert store.register_google_place(**place) == venue
-    assert store.state_summary()["slots"] == 16
-    assert len(store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]) == 4
+    assert store.state_summary()["slots"] == 36
+    assert len(store.availability(venue["venue_id"], clock[0].date(), 4)["slots"]) == 6  # 12:30 onward
     assert store.get_hold(hold["hold_id"])["status"] == "expired"
     old_slot = query("SELECT remaining_capacity, total_capacity FROM booking.slots WHERE slot_id = :s",
                      s=slots[0]["slot_id"])[0]
@@ -121,7 +122,28 @@ def test_repeat_registration_within_the_window_adds_nothing():
     place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
     store.register_google_place(**place)
     store.register_google_place(**place)
-    assert store.state_summary()["slots"] == 12
+    assert store.state_summary()["slots"] == 27
+
+
+def test_repeat_registration_adds_new_service_times_and_keeps_holds(monkeypatch):
+    # A venue stocked before the daytime seatings existed gets them on its next registration.
+    now = datetime(2026, 8, 5, 9, tzinfo=CHICAGO)
+    store = BookingStore(seed_days=2, now_fn=lambda: now)
+    place = {"place_id": "test_place", "name": "Test", "address": "Test Address"}
+    dinner_only = [t for t in store_module.SLOT_TEMPLATES if t[0].hour >= 17]
+    monkeypatch.setattr(store_module, "SLOT_TEMPLATES", dinner_only)
+    venue = store.register_google_place(**place)
+    assert store.state_summary()["slots"] == 8
+    slot = store.availability(venue["venue_id"], now.date(), 4)["slots"][0]
+    hold = store.create_hold(slot_id=slot["slot_id"], user_id="user_001", party_size=4, idempotency_key="keep")
+
+    monkeypatch.undo()
+    store.register_google_place(**place)
+    assert store.state_summary()["slots"] == 18
+    starts = [s["starts_at"].astimezone(CHICAGO).strftime("%H:%M")
+              for s in store.availability(venue["venue_id"], now.date(), 4)["slots"]]
+    assert starts[:5] == ["10:00", "11:00", "12:00", "12:30", "13:00"]
+    assert store.get_hold(hold["hold_id"])["status"] == "held"
 
 
 def test_seed_window_must_not_be_empty():
@@ -201,7 +223,7 @@ def test_late_cancellation_charges_fee_once_and_early_is_free():
         place_id="place", name="Test", address="Test Address",
         price_level="PRICE_LEVEL_VERY_EXPENSIVE",
     )
-    # The 17:00 slot today is within 24h; the slot two days out is not.
+    # The 12:30 slot today is within 24h; the slot two days out is not.
     _, late = book(store, venue, clock[0].date(), key="late")
     _, early = book(
         store, venue, clock[0].date() + timedelta(days=2), key="early"
@@ -249,4 +271,4 @@ def test_repeat_registration_backfills_unknown_price_level_only():
         **place, price_level="PRICE_LEVEL_INEXPENSIVE"
     )
     assert unchanged == backfilled
-    assert store.state_summary()["slots"] == 4
+    assert store.state_summary()["slots"] == 9

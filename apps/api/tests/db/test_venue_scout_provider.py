@@ -6,7 +6,9 @@ Run with local Postgres up:  make test-db
 
 from datetime import date, timedelta
 
-from app.services import venue_scout as vs
+import pytest
+
+from app.services import time_text, venue_scout as vs
 from tests.db.conftest import free_port
 
 PLACES = [{"place_id": f"scout-{i}", "name": n, "address": f"{i} W Randolph St, Chicago", "rating": r,
@@ -23,18 +25,22 @@ def test_a_dinner_scout_finds_tables_and_never_holds_one(provider):
     r = vs.scout(PLACES, WANTED, DAY, 4, "18:30")
     assert r.status == "ok" and [v["name"] for v in r.venues] == ["Scout Alpha", "Scout Beta", "Scout Gamma"]
     assert {v["availability_status"] for v in r.venues} == {"open"} and r.checked == 3
-    seven = vs.scout(PLACES, WANTED, DAY, 4, "19:00")       # demo seatings are 17:00, 18:30, 20:00, 21:30
+    seven = vs.scout(PLACES, WANTED, DAY, 4, "19:00")       # dinner seatings are 17:00, 18:30, 20:00, 21:30
     assert {v["availability_status"] for v in seven.venues} == {"other_times"}
-    assert seven.venues[0]["availability"] == "no dining table near 19:00; tables open 17:00, 18:30, 20:00, 21:30"
+    assert seven.venues[0]["availability"] == ("no dining table near 19:00; tables open "
+                                               "10:00, 11:00, 12:00, 12:30, 13:00, 17:00, 18:30, 20:00, 21:30")
     after = requests.get(provider + "/v1/debug/state", headers={"X-Service-Key": SERVICE_KEY}, timeout=5).json()
     assert after.get("holds") == before.get("holds") and after.get("reservations") == before.get("reservations")
 
 
-def test_lunch_shows_other_times_because_the_demo_venues_only_have_dinner(provider):
-    # the demo service has dinner slots only (17:00-21:30); daytime slots are the booking service's next step
-    r = vs.scout(PLACES, WANTED, DAY, 4, "12:30")
-    assert r.status == "only_other_times" and {v["availability_status"] for v in r.venues} == {"other_times"}
-    assert r.venues[0]["availability"].startswith("no dining table near 12:30; tables open 17:")
+@pytest.mark.parametrize("said, at", [("brunch", "11:00"), ("lunch", "12:30"), ("10am", "10:00"),
+                                      ("noon", "12:00"), ("1pm", "13:00")])
+def test_brunch_and_lunch_find_tables(provider, said, at):
+    # the named times and the time picker's daytime starts each land on a demo seating
+    want = time_text.to_clock(said)
+    assert want == at
+    r = vs.scout(PLACES, WANTED, DAY, 4, want)
+    assert r.status == "ok" and {v["availability_status"] for v in r.venues} == {"open"}
 
 
 def test_the_booking_service_down_is_reported_not_invented(seeded, monkeypatch):
