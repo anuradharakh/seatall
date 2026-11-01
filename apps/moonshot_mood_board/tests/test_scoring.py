@@ -57,3 +57,17 @@ def test_board_profile_blends_image_and_text():
 def test_board_embedding_is_unit_length():
     e = scoring.board_embedding([unit(1, 0, 0), unit(0, 1, 0)], unit(0, 0, 1))
     assert np.linalg.norm(e) == pytest.approx(1.0)
+
+
+def test_reference_vector_is_mean_of_unit_vectors():
+    r = scoring.reference_vector([unit(1, 0, 0), unit(0, 1, 0)])
+    assert r == pytest.approx([0.5, 0.5, 0.0])
+
+
+def test_centered_cosine_removes_the_shared_component():
+    # every venue shares a big z component; the board and venue A differ from it along x
+    ref = np.array([0.0, 0.0, 1.0])
+    board, a, b = unit(1, 0, 3), unit(1, 0, 3), unit(0, 1, 3)
+    assert scoring.cosine(board, b) > 0.8                       # raw cosines crowd together
+    assert scoring.centered_cosine(board, a, ref) == pytest.approx(1.0)
+    assert scoring.centered_cosine(board, b, ref) < 0.3         # but centered, B is clearly worse

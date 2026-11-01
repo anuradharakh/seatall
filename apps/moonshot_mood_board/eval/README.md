@@ -12,9 +12,10 @@ Goal: measure how well the vibe score agrees with people, before changing the on
 | `make_rating_sheets.py` | writes the blank sheets in `sheets/` |
 | `sheets/rating_scores.csv` | one row per board x venue (60) to fill in |
 | `sheets/rating_pairs.csv`, `sheets/pair_order.json` | the 4 forced choices, and which venue is A or B |
-| `sheets/rating_scores_all.csv`, `sheets/rating_pairs_all.csv` | the 3 raters' filled sheets stacked (rater name from the file name; one pair answered `both` = abstention) |
+| `sheets/rating_scores_all.csv`, `sheets/rating_pairs_all.csv` | the 4 raters' filled sheets stacked (alberto, anu, beste, minhae; `both` on a pair = abstention) |
 | `compare.py` | human truth, rater agreement, Spearman / p@5 / NDCG per board, hard-negative accuracy (`--humans-only` needs no model scores) |
-| `split.json` | 14 tuning venues and 6 held out (seed 7); tune on the first, look at the second once |
+| `experiments.py` | scoring variants vs the human ratings in one process (photos in memory only); `--pools` = small-pool check of centering; `--subset holdout` only once |
+| `split.json` | 14 tuning venues and 6 held out (seed 7), same again for round 2 under `round2` (`make_split_round2.py`); tune on the first, look at the second once |
 
 Only Place IDs are stored (Places photo rule, see `../README.md`). Venue names, ratings and photos are never saved; raters see them on Google Maps through the links.
 

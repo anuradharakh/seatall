@@ -11,7 +11,7 @@ Status: **experiment.** One notebook works end to end on the mood images. The ve
 | Who it is for | A capstone project (not released to users), built to fit inside SeatAll. Success = finds places that genuinely match the visual and textual mood board |
 | Board | Personal to the user (a profile asset), not per group or plan. A group view is built from members' boards and shown only as a summary ("the group leans cozy"), never one person's board |
 | Venue photos | Google Places, **fetched live at scoring time, embedded in memory and discarded** (see "Google Places photos: how we handle them"). Only Place IDs are stored |
-| Embeddings | Gemini on Vertex AI, on GCP only. Model currently `gemini-embedding-2-preview`, 768 dims. The model is fixed for now (see risks) |
+| Embeddings | Gemini on Vertex AI, on GCP only. Model currently `gemini-embedding-2` (GA since 2026-04; same vectors as the old `-preview` id, checked 2026-11-01), 768 dims, location `us` (not served from `us-central1`). The model is fixed for now (see risks) |
 | Ontology | The 35 dimensions in the notebook are a working start, not final |
 | Venue types | Widen beyond restaurants (bars, cafes, lounges, rooftops, live music...). Booking will support more types |
 | Ranking | Vibe adds to today's ranking; it does not replace it (see below) |
@@ -70,12 +70,37 @@ Two experiments, both **negative** (14 tuning venues, 6 held out in `eval/split.
 
 Reading: with 14 venues a Spearman difference under about 0.2 is noise, and neither the formula nor the ontology looks like the main limit. Next candidates: more venues (about 40, at least 10 nightlife-style) and more boards, then photo selection (5 photos, skip food-only photos). The ontology file was not changed.
 
+## Eval results, round 2 and centering (2026-11-01)
+
+40 venues x 5 boards (adds upscale and outdoor), 4 raters (Alberto, Anu, Beste, Minhae), 5 photos per venue, `gemini-embedding-2`. Spearman vs the mean human score:
+
+| Board | Rater agreement | `profile_match` | `direct_cosine` | `centered_cosine` |
+|---|---|---|---|---|
+| romantic | 0.65 | 0.57 | 0.64 | **0.75** |
+| nightlife | 0.65 | 0.68 | 0.57 | 0.68 |
+| casual | 0.47 | 0.70 | 0.29 | 0.66 |
+| upscale | 0.86 | 0.81 | 0.84 | 0.83 |
+| outdoor | 0.75 | 0.48 | 0.71 | **0.77** |
+| **mean** | 0.68 | 0.65 | 0.61 | **0.74** |
+
+Hard negatives: `centered_cosine` 3/4, the others 2/4.
+
+`centered_cosine` subtracts a fixed reference (the mean vector of a set of venues) from the board and the venue before the cosine, which removes the "this is a restaurant photo" component all venues share. Findings (experiments in `eval/experiments.py`, which keeps photo vectors in memory only):
+
+- **Tuning set (28 venues), then the holdout once (12 venues):** pool-centered cosine with 5 photos took the holdout mean Spearman from 0.51-0.54 (old scores, 3 photos) to 0.76. Human ceiling (one rater vs the mean of the others): 0.72 tuning, 0.86 holdout. The holdout is now used up; further tuning needs new venues.
+- **Small pools (random pools of 5, 8, 12 venues, 300 trials):** a fixed reference beats pool centering and no centering at every size (0.65, 0.68, 0.70 vs 0.59, 0.63, 0.67 and 0.55, 0.56, 0.59), so scores do not depend on what else the search returned.
+- **Did not help (tuning set):** dropping food photos, mean of the best two photos, image-only or text-heavy boards. Blending `profile_match` with `direct_cosine` helped a little (0.67).
+- **Not best everywhere:** casual and upscale are close to or below `profile_match` / `direct_cosine`; casual is also where raters disagree most. 12 venues per board is a noisy holdout.
+- **Embedding model:** `gemini-embedding-2` (GA) returns the same vectors as the preview id (cosine 1.0); the GA id is not served from `us-central1`, so embeddings use `us`.
+
+In the eval each venue is centered on the mean of the other venues in the run. In the app the reference would be a fixed list of Place IDs (`src/reference.py`: fetched live, averaged in memory, never stored); that list still has to be chosen to resemble the venues being ranked.
+
 ## What is unfinished or unclear
 
 - **No venue side.** No venue photos, no venue embeddings, no user-to-venue score. This is the core missing piece. `VENUE_CATEGORIES` in the notebook is unused.
 - **Scoring is unvalidated.** Margins are small (about 0.05-0.08), so scores crowd into 0.6-0.8. Temperature and the 60/40 weights are guesses. Some dimensions overlap (relaxed / low_key / casual, lively / high_energy) and some negatives are weak ("no candlelight").
 - **Venue category is missing from the ontology**, so results can fixate on "bar" instead of what the user wants overall.
-- **Embedding model is a preview.** A change or retirement would invalidate every stored vector. Pin the exact model id with each stored vector, and check whether a GA multimodal option exists on Vertex before launch.
+- **Embedding model.** `gemini-embedding-2` is GA, so the preview-retirement risk is gone; a future model change would still invalidate every stored vector, so pin the exact model id with each stored vector. An older Vertex model, `multimodalembedding@001`, exists but was not tested.
 - **Google Places terms.** Only the Place ID may be stored; other Places content (including photos) must not be cached, and photo references expire. Whether embeddings or captions derived from photos count as prohibited derived content is unconfirmed (I have not found the clause; this is not a legal determination). We handle it as described in the next section.
 - **Dependency clash.** The notebook used `google-genai` 2.x; `apps/api` pins versions that want `<2.0` (`langchain-google-genai`, `google-cloud-aiplatform`).
 - **Board UX**: how users pick images (the fixed 30? search?), how many, and who curates. The 30 mood images were downloaded from Google Images, so they are not license-free; fine for the experiment, replace with images we have rights to before any wider sharing.

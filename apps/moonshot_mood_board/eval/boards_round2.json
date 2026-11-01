@@ -1,0 +1,12 @@
+[
+  {
+    "board_id": "upscale",
+    "images": ["upscale_02.jpeg", "upscale_03.jpeg", "upscale_04.jpg"],
+    "text": "A refined dining room for a special occasion: white tablecloths, polished glassware, elegant decor and attentive service, where the evening feels formal and memorable."
+  },
+  {
+    "board_id": "outdoor",
+    "images": ["outdoor_01.jpg", "outdoor_02.jpg", "outdoor_04.jpeg"],
+    "text": "A relaxed open-air spot for a warm day or evening: a patio, rooftop or beer garden with greenery or a skyline view, shared tables and an easy social mood."
+  }
+]

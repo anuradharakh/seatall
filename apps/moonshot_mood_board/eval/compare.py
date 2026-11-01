@@ -1,12 +1,14 @@
 """Compare model scores with the human ratings (numpy only, no network).
 
 Reads eval/sheets/rating_scores_all.csv and rating_pairs_all.csv (raters stacked, one row each),
+plus round 2's eval/sheets/round2/rating_scores_all.csv when it exists,
 and eval/results/model_scores.csv (from score_venues). Prints, per board: rater agreement,
 Spearman, precision@5 and NDCG against the mean human score, plus hard-negative accuracy.
 
 Run from apps/moonshot_mood_board:
     .venv/bin/python -m eval.compare                # humans + model
     .venv/bin/python -m eval.compare --humans-only  # rater agreement only, no model scores needed
+    .venv/bin/python -m eval.compare --subset tune  # only the tuning venues of eval/split.json (or holdout)
 """
 import argparse
 import csv
@@ -19,7 +21,7 @@ import numpy as np
 from src import config
 
 SHEETS = config.EVAL_DIR / "sheets"
-SCORE_COLUMNS = ("profile_match", "direct_cosine")
+SCORE_COLUMNS = ("profile_match", "direct_cosine", "centered_cosine")
 
 
 def ranks(x) -> np.ndarray:
@@ -65,10 +67,22 @@ def pair_winner(votes):
 def load_ratings():
     """{board: {venue: {rater: score}}}"""
     out = defaultdict(lambda: defaultdict(dict))
-    with open(SHEETS / "rating_scores_all.csv", newline="") as f:
-        for r in csv.DictReader(f):
-            out[r["board_id"]][r["venue_id"]][r["rater"]] = float(r["score_1_to_5"])
+    for path in (SHEETS / "rating_scores_all.csv", SHEETS / "round2" / "rating_scores_all.csv"):
+        if not path.exists():
+            continue
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f):
+                if r["score_1_to_5"].strip():
+                    out[r["board_id"]][r["venue_id"]][r["rater"]] = float(r["score_1_to_5"])
     return out
+
+
+def split_venues(subset):
+    """Venue ids of one part of eval/split.json (round 1 and round 2 together); None means all."""
+    if subset == "all":
+        return None
+    split = json.loads((config.EVAL_DIR / "split.json").read_text())
+    return set(split[subset]) | set(split.get("round2", {}).get(subset, []))
 
 
 def rater_agreement(board_ratings) -> dict:
@@ -103,7 +117,7 @@ def hard_negatives(ratings, model):
     rows = []
     for pid, v in votes.items():
         w = pair_winner(v)
-        row = {"pair": pid, "board": boards[pid], "votes": "".join(x[0] for x in v), "winner": None}
+        row = {"pair": pid, "board": boards[pid], "votes": "".join("x" if x == "both" else x[0] for x in v), "winner": None}
         if w:
             win, lose = order[pid][w], order[pid]["b" if w == "a" else "a"]
             row["winner"] = win
@@ -119,8 +133,13 @@ def hard_negatives(ratings, model):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--humans-only", action="store_true")
+    ap.add_argument("--subset", choices=("all", "tune", "holdout"), default="all",
+                    help="restrict to the tuning or holdout venues of eval/split.json")
     args = ap.parse_args()
     ratings = load_ratings()
+    keep = split_venues(args.subset)
+    if keep is not None:
+        ratings = {b: {v: r for v, r in vr.items() if v in keep} for b, vr in ratings.items()}
     model = None if args.humans_only else load_model()
 
     for board, vr in ratings.items():
@@ -135,7 +154,7 @@ def main():
             for c in SCORE_COLUMNS:
                 t = [truth[i] for i in have]
                 p = [model[board][venues[i]][c] for i in have]
-                print(f"  {c:14} n={len(have)} spearman={spearman(t, p):.2f} "
+                print(f"  {c:16} n={len(have)} spearman={spearman(t, p):.2f} "
                       f"p@5={precision_at_k(t, p):.2f} ndcg={ndcg(t, p):.3f}")
 
     print("\n== hard negatives (humans' majority winner; model correct?)")
