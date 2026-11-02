@@ -1,0 +1,82 @@
+# Deploying SeatAll on GCP: the plan
+
+Status (2026-11-02): **a plan, nothing built in GCP.** Phase 0 (CI and container files) is in the repo; every later phase needs Anu's explicit approval
+(working agreement 3). This extends `ROLLOUT_PLAN.md` S3, S11, S13 and `BOOKING_SERVICE_ROLLOUT_PLAN.md` BK7 with the events service, the pipeline and the
+order of work. Target is one environment, GCP prod, proven locally first (decision in `CLAUDE.md`).
+
+## 1. What runs where
+
+| Piece | Where | Public? | Notes |
+|---|---|---|---|
+| Web app (Expo, exported as static files) | Cloud Run service `seatall-web` (nginx) or served by the API; **decide in Phase 2** | yes | The API does not serve the web build today (no static mount), so a separate static host is the smaller change |
+| API + agent (`apps/api`) | Cloud Run `seatall-api`, **CPU always allocated**, min 1 instance | yes | Agent runs finish after the HTTP response and the live-chat listener runs in the background |
+| Booking service (`apps/fake_booking`) | Cloud Run `seatall-booking` | **no** (IAM only) | Called by the API with an ID token, plus its service key |
+| Events ingest (`apps/events`) | Cloud Run **Job** `events-ingest` + Cloud Scheduler | no | fetch, compile, embed; the same code as `make ingest / compile / embed` |
+| Muse webhook (`apps/events/webhook`) | Cloud Run `muse-webhook` | yes (token in the URL) | Replaces ngrok; scale to zero |
+| Database | Cloud SQL for PostgreSQL 16 `seatall-db`, database `seatall`, pgvector on | no | Schemas `public`, `langgraph`, `booking`, `events`; roles `seatall_app`, `booking_app`, `events_app`, `events_reader` |
+| Secrets | Secret Manager | no | See section 4 |
+| Models | Vertex AI (Gemini, embeddings) through the service accounts | no | No API key |
+| Images | Artifact Registry `seatall` | no | One image per service |
+
+## 2. Blockers before a public URL (not GCP work)
+
+1. **S12 login.** A user picker stands in and `user_id` travels in the URL: on a public address anyone could act as anyone. No public deploy until email/Google sign-in with cookie sessions exists.
+2. **S10.** The team's own two-browser run is still open.
+3. **Event data terms.** Permission from Choose Chicago and SeatGeek's storage terms are open: keep those two sources out of the scheduled production ingest until settled (Grok, Luma and Muse have no such blocker; Grok costs money per call).
+4. Decide whether production gets the seeded demo people or real accounts (S11 says backup, migrate, setup, seed).
+
+## 3. Phases
+
+**Phase 0: repo only, no GCP (done in this branch).** `.github/workflows/ci.yml` (tests on every PR), Dockerfiles for the API, the booking service and the events job/webhook, `.dockerignore`, this document.
+
+**Phase 1: GCP foundations (needs approval).** First a read-only inventory (`gcloud auth login`; list services, instances, repositories, accounts). Then: enable the APIs (Run, Cloud SQL Admin, Artifact Registry, Secret Manager, Scheduler, Cloud Build, IAM Credentials); Artifact Registry repository; one service account per service with only what it needs (API: Cloud SQL Client, Secret Accessor on its secrets, Vertex User, invoker of booking; booking: Cloud SQL Client; events job: Cloud SQL Client, Secret Accessor, Vertex User, Secret Version Adder on `LUMA_OAUTH`); Cloud SQL instance (smallest size that passes the tests, backups and point-in-time recovery on, pgvector enabled); secrets created empty.
+
+**Phase 2: database (S3 then S11, approval).** Run the migrations on an **empty** production database as a one-off Cloud Run job (`alembic upgrade head` for the app, booking and events, `scripts/setup_langgraph.py`, the role and schema scripts). Then S11: backup, migrate, seed if wanted, TEST_001 and scenarios A, B, C pass against prod.
+
+**Phase 3: services (S13 and BK7, approval).** Deploy booking (private), then the API (CPU always allocated), then the web host, then the events job and the Muse webhook. Smoke test through the real URLs. Write the rollback: redeploy the previous image tag (Cloud Run keeps revisions), restore the database from the backup.
+
+**Phase 4: delivery pipeline.** See section 5.
+
+**Phase 5: events in production.** Run the ingest job by hand first; the daily Scheduler trigger only after the data terms are settled. Create the Muse URLs with `scripts.muse_show_urls` against the production database (they are shown once).
+
+## 4. Secrets and settings
+
+| Name | Used by | Where |
+|---|---|---|
+| `DATABASE_URL` (role `seatall_app`) | API | Secret Manager |
+| `EVENTS_READER_DATABASE_URL` (role `events_reader`, SELECT on `seatall_events` only) | API | Secret Manager |
+| `BOOKING_DATABASE_URL`, `BOOKING_API_KEY` | booking; the API sends the key | Secret Manager |
+| `EVENTS_DATABASE_URL`, `EVENTS_ADMIN_DATABASE_URL` (migrations only) | events job, webhook | Secret Manager |
+| `XAI_API_KEY`, `SEATGEEK_CLIENT_ID`, `JEV_API_KEY`, `GOOGLE_PLACES_API_KEY` | API / events job | already in Secret Manager |
+| `LUMA_OAUTH` (the SeatAll Luma sign-in; `LUMA_TOKEN_STORE=gcp`) | events job | create, then grant Secret Accessor and Secret Version Adder |
+| Calendar token key (KMS, `SEATALL_KMS_KEY`) | API | Cloud KMS key |
+| `GCP_PROJECT_ID`, `GCP_LOCATION`, `EVENTS_ENV=prod`, `SEATALL_ENV` | all | plain environment variables |
+
+Outside `local` the services refuse to start without their database URLs and service keys (already in the code). No secret goes in an image or in git.
+
+## 5. GitHub Actions
+
+**Do we need a paid GitHub plan?** The repository is private. On GitHub Free a private repository gets **2,000 minutes a month of standard Linux runners**; our CI (about five jobs of a few minutes each) should use a small part of that. Check Settings, Billing for the account's plan. Workload Identity Federation costs nothing. One limit matters: **"required reviewers" on an environment (an approval click before deploy) is not available for private repositories on Free, Pro or Team**, only on Enterprise or for public repositories. So production deploys use a **manually started workflow** instead (`workflow_dispatch`, runnable only by people with write access, only from `master`).
+
+| Stage | Workflow | When | GCP access |
+|---|---|---|---|
+| CI | `ci.yml` (in the repo) | every PR and push to `master` | none |
+| Build and push images | `deploy.yml` (later) | manual, on `master` | Workload Identity Federation: GitHub proves who it is to GCP, no key file is stored |
+| Deploy to Cloud Run | same workflow | same run, after the images are pushed | a deployer service account that can only deploy these services |
+| Migrations | same workflow, as a step before the new revision takes traffic | same run | Cloud SQL Client |
+
+Order: CI now. CD only after one manual deploy has worked end to end (Phase 3) and the rollback is written. Costs to estimate before Phase 1 approval: the Cloud SQL instance (the main cost), the API's always-on CPU, Scheduler and Artifact Registry storage (small), Vertex embeddings (cents), Grok (per call; keep it manual).
+
+## 6. Decisions still open
+
+- Web hosting: a separate static service, or a static mount in the API.
+- Region (secrets are already in `us-central1`; use the same).
+- Seeded demo people in production, or real accounts only.
+- The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split.
+- Who holds GCP admin rights, and who can start the deploy workflow.
+
+## 7. What is not verified
+
+My `gcloud` was not logged in when this was written, so **nothing about the project's current resources is known** (whether any Cloud SQL instance, Cloud Run service or repository exists).
+
+What was checked locally (2026-11-02): the three Dockerfiles build (API 837 MB, events 519 MB, booking 342 MB) and run: the API and booking answer `/health` and `/health/ready` with 200 against the local database, and the events image ran `app.compile` against it as a non-root user. The CI steps were rehearsed with the same commands on a clean database, with `apps/api/.env` and Google login hidden: events 266, booking 94 and API 869 tests pass (the web type check passes too). **The workflow itself has not run on GitHub**: the first run may show differences (runner versions, timing), so expect to fix a thing or two. Two findings from the rehearsal: the API's tests need a migrated and seeded app database and placeholder Google credentials (the agent's model is built at import time), and one booking test had gone stale after the brunch and lunch seatings landed (it asked for a table at 11:00; it now asks for 15:00).
