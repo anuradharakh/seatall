@@ -5,7 +5,8 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { FreeTime, getFreeTimes, getPlan, reschedulePlan, suggestChange } from "../services/chatApi";
 import { PlanView, User } from "../types";
-import { Body, Button, Caption, Card, Display, FeatherName, Header, Kicker, useToast } from "./ui";
+import { Body, Button, Caption, Card, ComingSoon, Display, FeatherName, Header, IconButton, Kicker, useToast } from "./ui";
+import { VenuePhoto } from "./VenuePhoto";
 
 // "Suggest a change" (the prototype's change / time / place screens) on our own endpoints:
 // a suggestion goes to the organizer, who accepts or declines it on the plan screen (plan_suggestions).
@@ -129,20 +130,35 @@ const countText = (t: FreeTime) => {
 };
 const allFit = (t: FreeTime) => (t.of + t.of_usual) > 0 && t.free === t.of && t.fits_usual_times === t.of_usual;
 
-/** Pick a day (the next two weeks) and a start time, with how many people are free at each.
- * mode "suggest": a time suggestion (with an optional reason) for the organizer. mode "move": the organizer moves the
- * plan; a confirm first, because everyone is asked again. */
-export function TimePickerScreen({ user, planId, mode, onBack, onDone }: {
-  user: User; planId: string; mode: "suggest" | "move"; onBack: () => void; onDone: () => void;
+// the month grid around the bookable days (the next two weeks, from /free-times): Sunday first, like the design
+const DOW = ["S", "M", "T", "W", "T", "F", "S"];
+function monthCells(month: string) {             // "2026-11" -> [null…, "2026-11-01", …]
+  const [y, m] = month.split("-").map(Number);
+  const first = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+  return [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
+}
+const monthName = (month: string) => new Date(`${month}-15T12:00:00`).toLocaleDateString([], { month: "long", year: "numeric" });
+
+const PRICE = (tier?: number | null) => (tier ? "$".repeat(tier) : null);
+
+/** Suggest alternative (the v2 design handoff, screen 10): one screen with Different time / Different place.
+ * Time: a month calendar (only the next two weeks can be picked; green dot = a time that fits everyone known), the
+ * day's start times with how many are free (/free-times, B2). Place: the plan's other options only (decision Q3).
+ * mode "move" is the organizer's "Change the time": the time half only, a confirm first (everyone is asked again). */
+export function SuggestAlternativeScreen({ user, planId, mode, initialTab, onBack, onDone }: {
+  user: User; planId: string; mode: "suggest" | "move"; initialTab: "time" | "place"; onBack: () => void; onDone: () => void;
 }) {
   const s = useStyles();
   const { colors } = useTheme();
   const toast = useToast();
   const { plan, error, refresh } = usePlan(user.user_id, planId);
+  const [tab, setTab] = useState<"time" | "place">(mode === "move" ? "time" : initialTab);
   const [data, setData] = useState<{ times: FreeTime[]; people: number; unknown: number } | null>(null);
   const [countsError, setCountsError] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
+  const [month, setMonth] = useState<string | null>(null);
   const [pick, setPick] = useState<FreeTime | null>(null);
+  const [place, setPlace] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -156,97 +172,170 @@ export function TimePickerScreen({ user, planId, mode, onBack, onDone }: {
 
   const tz = plan?.timezone;
   const days = useMemo(() => {
-    const out: { key: string; times: FreeTime[] }[] = [];
+    const out = new Map<string, FreeTime[]>();
     for (const t of data?.times ?? []) {
       const k = dayKey(t.start, tz);
-      if (out[out.length - 1]?.key !== k) out.push({ key: k, times: [] });
-      out[out.length - 1].times.push(t);
+      out.set(k, [...(out.get(k) ?? []), t]);
     }
     return out;
   }, [data, tz]);
-  const title = mode === "move" ? "Change the time" : "Suggest a time";
+  const dayKeys = [...days.keys()];
+  const months = [...new Set(dayKeys.map((k) => k.slice(0, 7)))];
+  const title = mode === "move" ? "Change the time" : "Suggest alternative";
 
-  if (!plan || (!data && !countsError)) {
-    return <View style={s.root}><Header title={title} onBack={onBack} /><Loading error={error} onRetry={refresh} /></View>;
-  }
-  const current = plan.start_at ? new Date(plan.start_at).getTime() : null;
-  const shown = days.find((d) => d.key === day) ?? days[0];
-  const pickLabel = pick ? fmt(pick.start, tz, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+  if (!plan) return <View style={s.root}><Header title={title} onBack={onBack} /><Loading error={error} onRetry={refresh} /></View>;
+
   const organizer = plan.participants?.find((p) => p.is_organizer)?.name ?? "the organizer";
+  const current = plan.start_at ? new Date(plan.start_at).getTime() : null;
+  const shownDay = day ?? dayKeys[0] ?? null;
+  const shownMonth = month ?? months[0] ?? null;
+  const times = shownDay ? days.get(shownDay) ?? [] : [];
+  const fits = times.filter(allFit).length;
+  const pickLabel = pick ? fmt(pick.start, tz, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+  const here = currentPlaceId(plan);
+  const others = (plan.options ?? []).filter((o) => o.id !== here);
+  const votes = (id: string) => plan.votes?.options.find((o) => o.option_id === id)?.votes ?? 0;
+  const chosen = others.find((o) => o.id === place);
+  const ready = tab === "time" ? !!pick : !!chosen;
 
   const send = async () => {
-    if (!pick) return;
     setBusy(true); setSendError(null);
     try {
-      if (mode === "move") { await reschedulePlan(user.user_id, plan.id, pick.start, plan.version); toast.show(`Moved to ${pickLabel}`); }
-      else { await suggestChange(user.user_id, plan.id, { kind: "time", proposed_start_at: pick.start, note: note.trim() || undefined }); toast.show(`Sent to ${organizer}`); }
+      if (tab === "time" && pick) {
+        if (mode === "move") { await reschedulePlan(user.user_id, plan.id, pick.start, plan.version); toast.show(`Moved to ${pickLabel}`); }
+        else { await suggestChange(user.user_id, plan.id, { kind: "time", proposed_start_at: pick.start, note: note.trim() || undefined }); toast.show(`Sent to ${organizer}`); }
+      } else if (chosen) {
+        await suggestChange(user.user_id, plan.id, { kind: "venue", proposed_option_id: chosen.id, note: note.trim() || undefined });
+        toast.show(`Sent to ${organizer}`);
+      }
       onDone();
     } catch (e: any) { setSendError(e.message); refresh(); }
     setBusy(false);
   };
 
   return (
-    <View style={s.root} testID="time-picker-screen">
-      <Header title={title} subtitle={plan.title ?? undefined} onBack={onBack} />
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 140 }]} keyboardShouldPersistTaps="handled">
-        {countsError ? (
+    <View style={s.root} testID={tab === "time" ? "time-picker-screen" : "place-picker-screen"}>
+      <View style={s.vTop}>
+        <IconButton icon="arrow-left" onPress={onBack} testID="suggest-back" />
+        <Text style={s.vTitle}>{title}</Text>
+      </View>
+      <ScrollView style={{ backgroundColor: colors.surfaceDetail }} contentContainerStyle={[s.content, { paddingBottom: 150 }]} keyboardShouldPersistTaps="handled">
+        {mode === "suggest" && (
+          <View style={s.segment}>
+            {(["time", "place"] as const).map((k) => (
+              <Pressable key={k} onPress={() => { setTab(k); setSendError(null); }} testID={`suggest-tab-${k}`}
+                style={[s.segBtn, tab === k && { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary }]}>
+                <Text style={[s.segText, tab === k && { color: "#FFFFFF" }]}>{k === "time" ? "Different time" : "Different place"}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {isBooked(plan) && mode === "suggest" && (
+          <View style={s.info}><Feather name="info" size={16} color={colors.brandPrimary} />
+            <Caption style={{ flex: 1, fontSize: 13 }}>This plan is booked. {organizer} would have to cancel the table before a new time or place can be accepted.</Caption></View>
+        )}
+
+        {tab === "time" ? (countsError ? (
           <Card style={{ gap: spacing.sm, alignItems: "flex-start" }}>
             <Body muted>{countsError}</Body>
             <Button title="Try again" variant="secondary" small onPress={loadCounts} />
           </Card>
-        ) : (
+        ) : !data ? <Loading error={null} onRetry={loadCounts} /> : (
           <>
-            <View style={s.cal}>
-              <Kicker style={{ marginBottom: spacing.sm }}>Next two weeks</Kicker>
-              <View style={s.grid}>
-                {days.map((d) => {
-                  const on = d.key === shown?.key;
-                  const first = d.times[0].start;
-                  const dot = d.times.some(allFit) ? colors.success : d.times.some((t) => t.of + t.of_usual > 0) ? colors.warning : null;
+            <View style={s.calCard}>
+              <View style={s.calHead}>
+                <Text style={s.month}>{shownMonth ? monthName(shownMonth) : ""}</Text>
+                <View style={{ flexDirection: "row", gap: 4 }}>
+                  {(["prev", "next"] as const).map((dir) => {
+                    const i = months.indexOf(shownMonth ?? ""), to = months[dir === "prev" ? i - 1 : i + 1];
+                    return (
+                      <Pressable key={dir} disabled={!to} onPress={() => to && setMonth(to)} style={[s.monthBtn, !to && { opacity: 0.3 }]}
+                        accessibilityLabel={dir === "prev" ? "Previous month" : "Next month"}>
+                        <Feather name={dir === "prev" ? "chevron-left" : "chevron-right"} size={20} color={colors.onSurface} />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={s.calGrid}>
+                {DOW.map((d, i) => <Text key={`h${i}`} style={s.calDow}>{d}</Text>)}
+                {shownMonth && monthCells(shownMonth).map((k, i) => {
+                  if (!k) return <View key={`e${i}`} style={s.calCell} />;
+                  const open = days.has(k), on = k === shownDay;
+                  const ts = days.get(k) ?? [];
+                  const dot = ts.some(allFit) ? colors.success : ts.some((t) => t.of + t.of_usual > 0) ? colors.warning : "transparent";
                   return (
-                    <Pressable key={d.key} testID={`cal-day-${d.key}`} style={s.cell} onPress={() => { setDay(d.key); setPick(null); setConfirming(false); }}>
-                      <Text style={s.dow}>{fmt(first, tz, { weekday: "narrow" })}</Text>
-                      <View style={[s.dayCircle, on && { backgroundColor: colors.brandPrimary }]}>
-                        <Text style={[s.dayText, on && { color: colors.onBrandPrimary }]}>{fmt(first, tz, { day: "numeric" })}</Text>
+                    <Pressable key={k} disabled={!open} onPress={() => { setDay(k); setPick(null); setConfirming(false); }} testID={`cal-day-${k}`}
+                      style={s.calCell} accessibilityState={{ selected: on, disabled: !open }}>
+                      <View style={[s.calDay, on && { backgroundColor: colors.brandPrimary }]}>
+                        <Text style={[s.calNum, !open && { color: colors.faint }, on && { color: "#FFFFFF" }]}>{Number(k.slice(8))}</Text>
                       </View>
-                      <View style={[s.availDot, { backgroundColor: dot ?? "transparent" }]} />
+                      <View style={[s.calDot, { backgroundColor: open ? dot : "transparent" }]} />
                     </Pressable>
                   );
                 })}
               </View>
+              <Caption>Only the next two weeks can be picked.</Caption>
             </View>
-            {!!shown && (
+            {!!shownDay && times.length > 0 && (
               <>
-                <Text style={s.dayTitle}>{fmt(shown.times[0].start, tz, { weekday: "long", month: "short", day: "numeric" })}</Text>
-                <View style={s.slots}>
-                  {shown.times.map((t) => {
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+                  <Text style={s.dayLabel}>{fmt(times[0].start, tz, { weekday: "long", month: "short", day: "numeric" })}</Text>
+                  <Text style={s.dayAvail}>{fits ? `${fits} ${fits === 1 ? "time fits" : "times fit"} everyone` : "No time fits everyone"}</Text>
+                </View>
+                <View style={s.tiles}>
+                  {times.map((t) => {
                     const on = pick?.start === t.start;
                     const isNow = current === new Date(t.start).getTime();
                     return (
-                      <Pressable key={t.start} testID={`slot-${t.start}`} disabled={isNow}
-                        onPress={() => { setPick(t); setConfirming(false); }}
-                        style={[s.slot, on && { borderColor: colors.brandPrimary, backgroundColor: colors.surfaceTertiary }, isNow && { opacity: 0.5 }]}>
-                        <Text style={s.slotTime}>{fmt(t.start, tz, { hour: "numeric", minute: "2-digit" })}</Text>
-                        <Caption style={{ color: isNow ? colors.muted : allFit(t) ? colors.success : colors.warning }}>
-                          {isNow ? "Current time" : countText(t)}
-                        </Caption>
+                      <Pressable key={t.start} testID={`slot-${t.start}`} disabled={isNow} onPress={() => { setPick(t); setConfirming(false); }}
+                        style={[s.tile, on && { borderColor: colors.brandPrimary, backgroundColor: colors.surfaceTertiary }, isNow && { opacity: 0.5 }]}>
+                        <Text style={[s.tileTime, on && { color: colors.brandPrimary }]}>{fmt(t.start, tz, { hour: "numeric", minute: "2-digit" })}</Text>
+                        <Text style={[s.tileSub, { color: isNow ? colors.muted : allFit(t) ? colors.success : colors.warning }]}>{isNow ? "Current time" : countText(t)}</Text>
                       </Pressable>
                     );
                   })}
                 </View>
               </>
             )}
-            <View style={s.info}>
+            <View style={s.peach}>
               <Feather name="info" size={16} color={colors.brandPrimary} />
-              <Caption style={{ flex: 1, fontSize: 13 }}>
-                "Free" comes from calendars and times people entered. "Usual" only means it fits someone's usual times.
-                {data && data.unknown > 0 ? ` ${data.unknown} of ${data.people} haven't shared any times.` : ""}
-                {mode === "move" ? " Moving the plan asks everyone again." : ` ${organizer} decides; if it's accepted, everyone is asked again.`}
-              </Caption>
+              <Text style={s.peachText}>
+                {mode === "move" ? "Moving the plan asks everyone again whether they can come."
+                  : `Suggesting a time asks ${organizer} to decide and shows up in the chat. You keep your seat either way.`}
+                {"\n"}<Text style={s.peachSmall}>"Free" is from calendars and times people entered; "usual" only means it fits someone's usual times.
+                  {data.unknown > 0 ? ` ${data.unknown} of ${data.people} haven't shared any times.` : ""}</Text>
+              </Text>
             </View>
-            {mode === "suggest" && <NoteInput value={note} onChange={setNote} placeholder="Add a reason (optional)" />}
+          </>
+        )) : (
+          <>
+            <Text style={s.kicker}>Already in this plan</Text>
+            {others.length === 0 && <Body muted>There are no other places in this plan yet. Ask @SeatAll in the chat to find more.</Body>}
+            {others.map((o) => {
+              const on = o.id === place, n = votes(o.id);
+              return (
+                <Pressable key={o.id} onPress={() => setPlace(o.id)} testID={`place-${o.id}`}
+                  style={[s.placeCard, on && { borderColor: colors.brandPrimary }]}>
+                  <View style={s.placePhoto}><VenuePhoto placeId={o.place_id} width={200} /></View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={s.placeName} numberOfLines={1}>{o.name}</Text>
+                    <Text style={s.placeMeta} numberOfLines={1}>{[PRICE(o.price_tier), o.area?.split(",")[0]].filter(Boolean).join(" · ") || " "}</Text>
+                    <Text style={s.placeVotes}>{n === 1 ? "1 vote" : `${n} votes`}{o.venue_cancelled_at ? " · the restaurant cancelled a table here" : ""}</Text>
+                  </View>
+                  <View style={[s.radio, on && { borderColor: colors.brandPrimary, backgroundColor: colors.brandPrimary }]}>
+                    {on && <Feather name="check" size={13} color="#FFFFFF" />}
+                  </View>
+                </Pressable>
+              );
+            })}
+            <View style={s.nearby}>
+              <Text style={[s.kicker, { flex: 1 }]}>Nearby places with a table</Text>
+              <ComingSoon inline />
+            </View>
           </>
         )}
+        {mode === "suggest" && <NoteInput value={note} onChange={setNote} placeholder={`A note for ${organizer} (optional)`} />}
       </ScrollView>
       <View style={s.footer}>
         {!!sendError && <Text style={s.err}>{sendError}</Text>}
@@ -259,77 +348,26 @@ export function TimePickerScreen({ user, planId, mode, onBack, onDone }: {
             </View>
           </>
         ) : (
-          <Button testID="time-submit" disabled={!pick} loading={busy}
-            title={!pick ? "Pick a time" : mode === "move" ? `Move to ${pickLabel}` : `Suggest ${pickLabel}`}
-            onPress={() => (mode === "move" ? setConfirming(true) : send())} />
+          <Pressable disabled={!ready || busy} onPress={() => (mode === "move" ? setConfirming(true) : send())} testID="suggest-submit"
+            style={[s.cta, (!ready || busy) && { opacity: 0.45 }]}>
+            <Text style={s.ctaText}>
+              {busy ? "Sending…" : mode === "move" ? (pick ? `Move to ${pickLabel}` : "Pick a time")
+                : !ready ? (tab === "time" ? "Pick a time" : "Pick a place") : `Suggest to ${organizer}`}
+            </Text>
+          </Pressable>
         )}
       </View>
     </View>
   );
 }
 
-const PRICE = (tier?: number | null) => (tier ? "$".repeat(tier) : null);
-
-/** Suggest one of the plan's other options instead of the current place (decision Q3: current options only). */
-export function PlacePickerScreen({ user, planId, onBack, onDone }: { user: User; planId: string; onBack: () => void; onDone: () => void }) {
-  const s = useStyles();
-  const { colors } = useTheme();
-  const toast = useToast();
-  const { plan, error, refresh } = usePlan(user.user_id, planId);
-  const [pick, setPick] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-
-  if (!plan) return <View style={s.root}><Header title="Suggest a place" onBack={onBack} /><Loading error={error} onRetry={refresh} /></View>;
-  const here = currentPlaceId(plan);
-  const hereName = plan.options?.find((o) => o.id === here)?.name;
-  const others = (plan.options ?? []).filter((o) => o.id !== here);
-  const votes = (id: string) => plan.votes?.options.find((o) => o.option_id === id)?.votes ?? 0;
-  const chosen = others.find((o) => o.id === pick);
-  const organizer = plan.participants?.find((p) => p.is_organizer)?.name ?? "the organizer";
-
-  const send = async () => {
-    if (!chosen) return;
-    setBusy(true); setSendError(null);
-    try {
-      await suggestChange(user.user_id, plan.id, { kind: "venue", proposed_option_id: chosen.id, note: note.trim() || undefined });
-      toast.show(`Sent to ${organizer}`); onDone();
-    } catch (e: any) { setSendError(e.message); }
-    setBusy(false);
-  };
-
-  return (
-    <View style={s.root} testID="place-picker-screen">
-      <Header title="Suggest a place" subtitle={hereName ? `Instead of ${hereName}` : undefined} onBack={onBack} />
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 140 }]} keyboardShouldPersistTaps="handled">
-        <View style={s.row}><Feather name="star" size={13} color={colors.brandPrimary} /><Kicker style={{ color: colors.brandPrimary }}>The plan's other options</Kicker></View>
-        {others.length === 0 && <Body muted>There are no other places in this plan yet. Ask @SeatAll in the chat to find more.</Body>}
-        {others.map((o) => {
-          const on = o.id === pick;
-          const n = votes(o.id);
-          return (
-            <Pressable key={o.id} testID={`place-${o.id}`} onPress={() => setPick(o.id)}
-              style={[s.place, on && { borderColor: colors.brandPrimary, backgroundColor: colors.surfaceTertiary }]}>
-              <View style={s.placeIcon}><Feather name="map-pin" size={20} color={colors.brandPrimary} /></View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={s.placeName} numberOfLines={1}>{o.name}</Text>
-                <Caption>{[PRICE(o.price_tier), o.area].filter(Boolean).join(" · ") || " "}</Caption>
-                <Caption style={{ color: colors.muted }}>{n === 1 ? "1 vote" : `${n} votes`}</Caption>
-                {!!o.venue_cancelled_at && <Caption style={{ color: colors.warning }}>The restaurant cancelled a table here</Caption>}
-              </View>
-              <Feather name={on ? "check-circle" : "circle"} size={20} color={on ? colors.brandPrimary : colors.faint} />
-            </Pressable>
-          );
-        })}
-        {!!chosen && <NoteInput value={note} onChange={setNote} placeholder="Add a reason (optional)" />}
-      </ScrollView>
-      <View style={s.footer}>
-        {!!sendError && <Text style={s.err}>{sendError}</Text>}
-        <Button testID="place-submit" disabled={!chosen} loading={busy} title={chosen ? `Suggest ${chosen.name}` : "Pick a place"} onPress={send} />
-      </View>
-    </View>
-  );
+/** The time route: Suggest alternative on its time tab (or the organizer's Change the time). */
+export function TimePickerScreen(p: { user: User; planId: string; mode: "suggest" | "move"; onBack: () => void; onDone: () => void }) {
+  return <SuggestAlternativeScreen {...p} initialTab="time" />;
+}
+/** The place route: Suggest alternative on its place tab. */
+export function PlacePickerScreen(p: { user: User; planId: string; onBack: () => void; onDone: () => void }) {
+  return <SuggestAlternativeScreen {...p} mode="suggest" initialTab="place" />;
 }
 
 const useStyles = makeStyles((colors) => ({
@@ -345,19 +383,39 @@ const useStyles = makeStyles((colors) => ({
     paddingHorizontal: spacing.lg, paddingVertical: 12, fontFamily: fonts.regular, fontSize: 14, color: colors.onSurface,
   },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
-  cal: { padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
-  grid: { flexDirection: "row", flexWrap: "wrap" },
-  cell: { width: `${100 / 7}%`, alignItems: "center", paddingVertical: 4 },
-  dow: { fontFamily: fonts.bold, fontSize: 11, color: colors.muted, marginBottom: 2 },
-  dayCircle: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
-  dayText: { fontFamily: fonts.medium, fontSize: 14, color: colors.onSurface },
-  availDot: { width: 5, height: 5, borderRadius: 3, marginTop: 2 },
-  dayTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.onSurface },
-  slots: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  slot: { width: "31%", flexGrow: 1, paddingVertical: spacing.md, paddingHorizontal: spacing.xs, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.hairSoft, backgroundColor: colors.surfaceSecondary, alignItems: "center", gap: 2 },
-  slotTime: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
-  place: { flexDirection: "row", gap: spacing.md, alignItems: "center", padding: spacing.md, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.hairSoft, backgroundColor: colors.surfaceSecondary },
-  placeIcon: { width: 52, height: 52, borderRadius: radius.md, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" },
-  placeName: { fontFamily: fonts.display, fontSize: 20, color: colors.onSurface },
+  vTop: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.smd, backgroundColor: colors.paperDeep, borderBottomWidth: 1, borderBottomColor: colors.hairSoft },
+  vTitle: { fontFamily: fonts.display, fontSize: 22, color: colors.brandPrimary },
+  segment: { flexDirection: "row", gap: spacing.sm },
+  segBtn: { flex: 1, height: 42, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  segText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
+  calCard: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.xl, padding: spacing.xlg, gap: spacing.md, ...{ shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 24, shadowOffset: { width: 0, height: 4 } } },
+  calHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  month: { fontFamily: fonts.display, fontSize: 28, color: colors.inkDeep },
+  monthBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  calGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 4 },
+  calDow: { width: `${100 / 7}%`, textAlign: "center", fontFamily: fonts.regular, fontSize: 12, color: colors.faint, paddingVertical: 4 },
+  calCell: { width: `${100 / 7}%`, alignItems: "center", height: 48, justifyContent: "center" },
+  calDay: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  calNum: { fontFamily: fonts.regular, fontSize: 16, color: colors.inkDeep },
+  calDot: { width: 5, height: 5, borderRadius: 3, marginTop: -4 },
+  dayLabel: { fontFamily: fonts.regular, fontSize: 17, color: colors.bodyWarm },
+  dayAvail: { fontFamily: fonts.regular, fontSize: 14, color: colors.brandPrimary },
+  tiles: { flexDirection: "row", flexWrap: "wrap", gap: spacing.smd },
+  tile: { width: "31%", flexGrow: 1, height: 72, borderRadius: radius.mdl, borderWidth: 1.5, borderColor: colors.hairSoft, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4 },
+  tileTime: { fontFamily: fonts.regular, fontSize: 17, color: colors.inkDeep },
+  tileSub: { fontFamily: fonts.regular, fontSize: 11.5, textAlign: "center" },
+  peach: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start", padding: spacing.mdl, borderRadius: radius.mdl, backgroundColor: colors.surfaceTertiary },
+  peachText: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.inkSoft },
+  peachSmall: { fontSize: 12, color: colors.muted },
+  kicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
+  placeCard: { flexDirection: "row", gap: spacing.md, alignItems: "center", padding: spacing.smd, borderRadius: 18, borderWidth: 1.5, borderColor: colors.hairSoft, backgroundColor: colors.surfaceSecondary },
+  placePhoto: { width: 68, height: 68, borderRadius: radius.mdl - 2, overflow: "hidden", backgroundColor: colors.surfaceInverse },
+  placeName: { fontFamily: fonts.display, fontSize: 19, color: colors.inkDeep },
+  placeMeta: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.mutedCool },
+  placeVotes: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  nearby: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.sm },
+  cta: { height: 54, borderRadius: radius.mdl, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", maxWidth: 600, width: "100%", alignSelf: "center" },
+  ctaText: { fontFamily: fonts.semibold, fontSize: 15, color: "#FFFFFF" },
   footer: { position: "absolute", left: 0, right: 0, bottom: 0, padding: spacing.lg, paddingTop: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairSoft },
 }));
