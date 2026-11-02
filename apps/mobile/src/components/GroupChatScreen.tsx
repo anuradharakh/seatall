@@ -11,6 +11,7 @@ import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
+import { canSuggest } from "./SuggestionsPanel";
 import { VenuePhoto } from "./VenuePhoto";
 import { EventCard } from "./EventCard";
 import { VotePanel } from "./VotePanel";
@@ -24,7 +25,12 @@ type Props = {
   onBack: () => void;
   onOpenPlan?: (planId: string) => void;
   initialText?: string;            // filled into the box, never sent by itself (a new group's "plan your first gathering")
+  onSuggestChange?: (planId: string) => void;   // the pinned card's "Suggest a change" (guests)
 };
+
+// SeatAll's reply when a turn fails (/chat, the conversation API): its bubble offers Try again (v2)
+const FAILED = /^Sorry, I couldn.t finish that/i;
+const ASK_WINDOW_MS = 10 * 60 * 1000;      // agent_runner: an answer counts within ten minutes
 
 // Ideas to start from; tapping one only fills the box (nothing is sent until you press send).
 const QUICK = [
@@ -34,7 +40,7 @@ const QUICK = [
   "@SeatAll who hasn't voted yet?",
 ];
 
-export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText }: Props) {
+export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText, onSuggestChange }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [messages, setMessages] = useState<ConvMessage[]>([]);
@@ -132,6 +138,31 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
     return null;
   }, [messages]);
 
+  // one live options card per plan (v2): older replies keep their words, the newest card carries the votes
+  const latestOptionsId = useMemo(() => {
+    const last: Record<string, number> = {};
+    messages.forEach((m) => { const p = m.card?.plan_id || m.plan_id; if (m.card_type === "options" && p) last[p] = m.id; });
+    return last;
+  }, [messages]);
+
+  // "SeatAll asked you": its newest message asks something right after your own message, recently, so your next
+  // plain message answers it (the same test as agent_runner.answers_agent_question, which the server applies)
+  const askedYou = useMemo(() => {
+    const said = messages.filter((m) => m.sender_type !== "system");
+    const last = said[said.length - 1], before = said[said.length - 2];
+    return !!last && last.sender_type === "agent" && !!before && before.sender_user_id === user.user_id
+      && /\?/.test(last.text ?? "") && !FAILED.test(last.text ?? "") && Date.now() - new Date(last.created_at).getTime() < ASK_WINDOW_MS;
+  }, [messages, user.user_id]);
+
+  // Try again after a failed turn: your last @SeatAll message before it
+  const lastAsk = (beforeId: number) => [...messages].reverse().find((m) => m.id < beforeId && m.sender_user_id === user.user_id && m.mentions_agent);
+  const retry = async (beforeId: number) => {
+    const ask = lastAsk(beforeId);
+    if (!ask?.text) return;
+    setWaitingForAgent(true);
+    await postMessage(user.user_id, conversationId, ask.text).then((r) => addMessages([r.message])).catch(() => setWaitingForAgent(false));
+  };
+
   const members = (group?.members ?? []).map((m) => ({ name: m.display_name, avatar_tone: toneFor(m.display_name) }));
 
   return (
@@ -148,7 +179,13 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
       </View>
 
       {!!latestPlanId && <PlanBanner me={user} planId={latestPlanId} tick={voteTicks[latestPlanId] || 0} onOpen={onOpenPlan} />}
-      {!!latestPlanId && <PinnedRsvp me={user} planId={latestPlanId} tick={voteTicks[latestPlanId] || 0} />}
+      {!!latestPlanId && <PinnedRsvp me={user} planId={latestPlanId} tick={voteTicks[latestPlanId] || 0} onSuggest={onSuggestChange} />}
+      {askedYou && (
+        <View style={s.asked} testID="chat-asked-you">
+          <View style={s.askedDot} />
+          <Text style={s.askedText}><Text style={{ fontFamily: fonts.bold }}>SeatAll asked you</Text>: your next message answers it, no @ needed.</Text>
+        </View>
+      )}
 
       <FlatList
         ref={listRef}
@@ -167,14 +204,25 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
             me={user}
             voteTick={voteTicks[item.card?.plan_id || item.plan_id || ""] || 0}
             isLatestVote={item.card_type === "vote" && latestVoteId[item.plan_id || ""] === item.id}
+            isLatestOptions={item.card_type !== "options" || latestOptionsId[item.card?.plan_id || item.plan_id || ""] === undefined
+              || latestOptionsId[item.card?.plan_id || item.plan_id || ""] === item.id}
+            onRetry={FAILED.test(item.text ?? "") && item.sender_type === "agent" && lastAsk(item.id) ? () => retry(item.id) : undefined}
+            onAskDifferently={FAILED.test(item.text ?? "") && item.sender_type === "agent" && lastAsk(item.id) ? () => setText(lastAsk(item.id)!.text ?? "") : undefined}
             onAsk={(t) => setText(t)}
             onSendNow={async (t) => { setWaitingForAgent(true); await postMessage(user.user_id, conversationId, t).then((r) => addMessages([r.message])).catch(() => setWaitingForAgent(false)); }}
           />
         )}
         ListFooterComponent={waitingForAgent ? (
-          <View style={[s.agentRow, { marginTop: spacing.md }]}>
+          <View style={[s.agentRow, { marginTop: spacing.md }]} testID="chat-thinking">
             <AgentAvatar size={30} />
-            <View style={s.agentBubble}><Text style={s.thinking}>SeatAll is thinking…</Text></View>
+            <View style={[s.agentBubble, { gap: 6 }]}>
+              <Text style={s.agentName}>@SeatAll</Text>
+              <View style={{ flexDirection: "row", gap: 5, alignItems: "center" }}>
+                {[0, 1, 2].map((i) => <View key={i} style={s.dotThink} />)}
+                <Text style={s.thinking}>  Working on it</Text>
+              </View>
+              <Text style={s.safeLine}>Nothing is booked or saved until it says so.</Text>
+            </View>
           </View>
         ) : undefined}
       />
@@ -233,11 +281,13 @@ function PlanBanner({ me, planId, tick, onOpen }: { me: User; planId: string; ti
   const when = plan.start_at
     ? new Date(plan.start_at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: plan.timezone })
     : "Time not set yet";
+  const booked = (plan.bookings ?? []).find((b) => b.status === "confirmed" || b.status === "held");
+  const place = plan.options?.find((o) => o.id === (booked?.option_id ?? plan.selected_option_id))?.name;
   return (
     <Pressable onPress={() => onOpen?.(planId)} disabled={!onOpen} style={s.planBar} accessibilityLabel="Open the plan">
       <Feather name={plan.status === "booked" ? "check-circle" : "clock"} size={16} color={plan.status === "booked" ? colors.success : colors.brandPrimary} />
       <View style={{ flex: 1 }}>
-        <Text style={s.planTitle} numberOfLines={1}>{when}</Text>
+        <Text style={s.planTitle} numberOfLines={1}>{[when, place].filter(Boolean).join(" · ")}</Text>
         <Caption numberOfLines={1}>{people.length ? `${inCount} of ${people.length} in` : "Plan in progress"}{onOpen ? " · see the plan" : ""}</Caption>
       </View>
       <Badge label={status.label} tone={status.tone} />
@@ -248,19 +298,24 @@ function PlanBanner({ me, planId, tick, onOpen }: { me: User; planId: string; ti
 
 /** "Are you in?" for the chat's newest plan: the question while you haven't answered, a short line after
  * (hidden once the plan is booked, where the booking banner says it). Refetched when the plan's system lines change. */
-function PinnedRsvp({ me, planId, tick }: { me: User; planId: string; tick: number }) {
+function PinnedRsvp({ me, planId, tick, onSuggest }: { me: User; planId: string; tick: number; onSuggest?: (planId: string) => void }) {
   const s = useStyles();
   const [plan, setPlan] = useState<PlanView | null>(null);
   const refresh = useCallback(() => { getPlan(me.user_id, planId).then(setPlan).catch(() => setPlan(null)); }, [me.user_id, planId]);
   useEffect(() => { refresh(); }, [refresh, tick]);
   if (!plan || !canAnswer(plan, me.user_id)) return null;
   if (plan.my_rsvp !== "pending" && plan.status === "booked") return null;
-  return <View style={s.pinned}><RsvpPanel userId={me.user_id} plan={plan} onChanged={refresh} compact /></View>;
+  return (
+    <View style={s.pinned}>
+      <RsvpPanel userId={me.user_id} plan={plan} onChanged={refresh} compact
+        onSuggest={onSuggest && canSuggest(plan, me.user_id) ? () => onSuggest(planId) : undefined} />
+    </View>
+  );
 }
 
-function MessageRow({ message, prev, me, voteTick, isLatestVote, onAsk, onSendNow }: {
-  message: ConvMessage; prev?: ConvMessage; me: User; voteTick: number; isLatestVote: boolean;
-  onAsk: (t: string) => void; onSendNow: (t: string) => void;
+function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions, onAsk, onSendNow, onRetry, onAskDifferently }: {
+  message: ConvMessage; prev?: ConvMessage; me: User; voteTick: number; isLatestVote: boolean; isLatestOptions: boolean;
+  onAsk: (t: string) => void; onSendNow: (t: string) => void; onRetry?: () => void; onAskDifferently?: () => void;
 }) {
   const s = useStyles();
   const mine = message.sender_user_id === me.user_id;
@@ -273,7 +328,7 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, onAsk, onSendNo
     return <View style={s.sysRow}><Text style={s.sysText}>{message.text}</Text></View>;
   }
 
-  const options = message.card_type === "options" && message.card?.venues?.length > 0 && (
+  const options = message.card_type === "options" && isLatestOptions && message.card?.venues?.length > 0 && (
     <OptionsCard card={message.card} me={me} voteTick={voteTick} onAsk={onAsk} onSendNow={onSendNow} />
   );
 
@@ -285,6 +340,12 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, onAsk, onSendNo
           <View style={s.agentBubble}>
             {!sameSender ? <Text style={s.agentName}>@SeatAll</Text> : null}
             {!!message.text && <RichText text={message.text} style={s.bubbleText} />}
+            {!!onRetry && (
+              <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 6, flexWrap: "wrap" }}>
+                <Pressable onPress={onRetry} style={s.retry} testID="chat-retry"><Text style={s.retryText}>Try again</Text></Pressable>
+                {!!onAskDifferently && <Pressable onPress={onAskDifferently} style={s.askDiff}><Text style={s.askDiffText}>Ask differently</Text></Pressable>}
+              </View>
+            )}
           </View>
         </View>
         {options ? <View style={{ paddingLeft: 38 }}>{options}</View> : null}
@@ -362,6 +423,19 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
       <BookPanel key={booking.optionId} userId={me.user_id} planId={planId} optionId={booking.optionId} venueName={booking.name}
         onClose={() => setBooking(null)} onDone={refresh} />
     )}
+    {!!plan && !closed && !active && plan.votes.eligible > 0 && (
+      // one cell per person who can vote, filled as votes come in (who voted for what is never shown)
+      <View style={s.cellsRow} testID="chat-vote-cells">
+        <View style={{ flexDirection: "row", gap: 3 }}>
+          {Array.from({ length: plan.votes.eligible }, (_, i) => (
+            <View key={i} style={[s.voteCell, i < plan.votes.voted && { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary }]} />
+          ))}
+        </View>
+        <Text style={[s.cellsText, plan.votes.all_voted && { color: colors.success }]}>
+          {plan.votes.voted} of {plan.votes.eligible} voted{plan.votes.all_voted ? " · everyone's in" : ""}
+        </Text>
+      </View>
+    )}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.carousel} contentContainerStyle={{ gap: spacing.md, paddingRight: spacing.sm }}>
       {card.venues.slice(0, 5).map((v, i) => {
         const leading = !!v.option_id && !!plan?.votes.leading_option_ids.includes(v.option_id);
@@ -389,6 +463,9 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
               <Text style={s.cardSub} numberOfLines={1}>{meta}</Text>
             </View>
             <View style={s.cardBody}>
+              {!!v.match_reasons?.length && (
+                <Text style={s.why} numberOfLines={3}><Text style={s.whyLabel}>Why: </Text>{v.match_reasons.slice(0, 2).join("; ")}</Text>
+              )}
               {!!v.address && (
                 <View style={s.addrRow}><Feather name="map-pin" size={11} color={colors.faint} /><Text style={s.addr} numberOfLines={1}>{v.address}</Text></View>
               )}
@@ -471,7 +548,21 @@ const useStyles = makeStyles((colors) => ({
     borderRadius: radius.lg, borderBottomLeftRadius: 6, padding: spacing.md,
   },
   agentName: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.6, color: colors.brandPrimary, marginBottom: 4 },
-  thinking: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted, fontStyle: "italic" },
+  thinking: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted },
+  dotThink: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.brandPrimary, opacity: 0.6 },
+  safeLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  asked: { marginHorizontal: spacing.lg, marginTop: spacing.sm, backgroundColor: colors.warningSoft, borderRadius: radius.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  askedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.warning },
+  askedText: { flex: 1, fontFamily: fonts.regular, fontSize: 12.5, color: colors.onSurface },
+  retry: { height: 34, paddingHorizontal: spacing.mdl, borderRadius: radius.pill, backgroundColor: colors.brandPrimary, justifyContent: "center" },
+  retryText: { fontFamily: fonts.semibold, fontSize: 12.5, color: "#FFFFFF" },
+  askDiff: { height: 34, paddingHorizontal: spacing.md, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
+  askDiffText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.muted },
+  cellsRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: 2, marginBottom: spacing.sm },
+  voteCell: { width: 16, height: 16, borderRadius: 4, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
+  cellsText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.muted },
+  why: { fontFamily: fonts.regular, fontSize: 12.5, lineHeight: 17, color: colors.inkSoft },
+  whyLabel: { fontFamily: fonts.semibold, color: colors.onSurface },
   userRow: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-end" },
   userBubble: {
     flexShrink: 1, maxWidth: "80%", backgroundColor: colors.paperDeep, borderWidth: 1, borderColor: colors.border,

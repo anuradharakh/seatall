@@ -35,9 +35,10 @@ export function whoIsIn(plan: PlanView): string {
 export const canAnswer = (plan: PlanView, userId: string) =>
   OPEN.includes(plan.status) && !plan.is_past && plan.organizer_id !== userId && plan.my_rsvp != null;
 
-export function RsvpPanel({ userId, plan, onChanged, compact }: {
+export function RsvpPanel({ userId, plan, onChanged, compact, onSuggest }: {
   userId: string; plan: PlanView; onChanged: () => void;
   compact?: boolean;   // the chat card: a short line once answered (the plan screen always shows "Your answer")
+  onSuggest?: () => void;   // v2: "Suggest a change" beside the answers (guests only; the caller decides)
 }) {
   const [changing, setChanging] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -105,6 +106,7 @@ export function RsvpPanel({ userId, plan, onChanged, compact }: {
             <View style={styles.row}>
               <Pressable disabled={busy} onPress={() => answer("accepted")} style={styles.go}><Text style={styles.goText}>Works for me</Text></Pressable>
               <Pressable disabled={busy} onPress={() => setLeaving(true)} style={styles.ghost}><Text style={styles.ghostText}>Can't make it</Text></Pressable>
+              {!!onSuggest && <Pressable onPress={onSuggest} style={styles.ghost}><Text style={styles.ghostText}>Suggest a change</Text></Pressable>}
             </View>
           )}
         </>
