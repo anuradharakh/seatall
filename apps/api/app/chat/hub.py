@@ -70,7 +70,8 @@ def _private_threads(session, owner: uuid.UUID) -> dict[uuid.UUID, list[Message]
 
 
 def my_conversations(user_id: str) -> list[dict]:
-    """Every chat this person can open, most recent activity first."""
+    """Every chat this person can open, most recent activity first. A cancelled (deleted) plan's chats are left out:
+    its plan chat and the private SeatAll chat about it (decided 2026-11-02: deleting old drafts clears Messages too)."""
     uid = _uuid(user_id)
     if uid is None:
         raise HubError("invalid", "Unknown user")
@@ -82,7 +83,7 @@ def my_conversations(user_id: str) -> list[dict]:
                                   GroupMember.status == "active")).all()
         plans = s.execute(select(Conversation, Plan).join(Plan, Plan.id == Conversation.plan_id)
                           .join(PlanParticipant, PlanParticipant.plan_id == Plan.id)
-                          .where(Conversation.kind == "plan", PlanParticipant.user_id == uid)).all()
+                          .where(Conversation.kind == "plan", PlanParticipant.user_id == uid, Plan.status != "cancelled")).all()
         last = {}
         for conv, _ in groups + plans:
             last[conv.id] = s.scalar(select(Message).where(Message.conversation_id == conv.id, Message.deleted_at.is_(None))
@@ -103,7 +104,7 @@ def my_conversations(user_id: str) -> list[dict]:
                         **_preview(last[conv.id], names)})
         for plan_id, msgs in private.items():
             plan = private_plans.get(plan_id)
-            if plan is None:
+            if plan is None or plan.status == "cancelled":
                 continue
             out.append({"kind": "private", "conversation_id": None, "group_id": None, "plan_id": str(plan_id),
                         "thread_id": plan.thread_id, "title": f"SeatAll · {_plan_name(s, plan)}",

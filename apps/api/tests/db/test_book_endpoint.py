@@ -80,8 +80,9 @@ def test_it_says_what_is_missing_and_offers_other_times_when_full(client):
             s.get(User, __import__("uuid").UUID(ALBERTO)).phone_e164 = saved
 
     r = client.post(f"/api/plans/{plan}/book", params={"user_id": ALBERTO},
-                    json={"option_id": option, "phone": "312-555-0101", "time": "11:00"}).json()
-    assert r["reason"] == "no_table_at_time" and "18:30" in r["alternatives"]            # nothing at 11 am: here are the times that exist
+                    json={"option_id": option, "phone": "312-555-0101", "time": "03:00"}).json()
+    assert r["reason"] == "no_table_at_time" and "18:30" in r["alternatives"]            # nothing at 3 am: here are the times that exist
+    # (11 am was "nothing" until venues got brunch and lunch seatings, PR #43; no venue serves 3 am)
 
 
 def test_confirm_books_it_once_and_the_plan_becomes_booked(client):

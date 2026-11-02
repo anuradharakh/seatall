@@ -121,3 +121,55 @@ def test_the_migration_counts_the_organizer_and_answered_people_as_seen(seeded):
         seen = s.scalar(select(PlanParticipant.seen_at).where(PlanParticipant.plan_id == uuid.UUID(other),
                                                               PlanParticipant.user_id == uuid.UUID(BESTE)))
     assert seen is None
+
+
+def _age(plan_id, days):
+    """Make the plan and its messages look `days` old (nobody has touched it since)."""
+    with session_scope() as s:
+        s.execute(text("UPDATE plans SET updated_at = now() - make_interval(days => :d) WHERE id = :p"), {"d": days, "p": plan_id})
+        s.execute(text("UPDATE messages SET created_at = now() - make_interval(days => :d) WHERE plan_id = :p "
+                       "OR conversation_id IN (SELECT id FROM conversations WHERE plan_id = :p)"), {"d": days, "p": plan_id})
+
+
+def home(client, user):
+    return [p["id"] for p in client.get("/api/me/plans", params={"user_id": user}).json()["plans"]]
+
+
+def test_a_plan_nobody_moves_for_two_weeks_is_folded_away_not_cancelled(client):
+    plan, chat = private_plan("stale-1")
+    _age(plan, 15)
+    assert mine(client, ALBERTO, plan)["stale"] is True                    # still listed for the Plans tab, marked
+    assert plan not in home(client, ALBERTO)                                # left off Home
+    with session_scope() as s:
+        assert s.get(Plan, uuid.UUID(plan)).status in ("draft", "planning")  # never cancelled
+
+    client.post(f"/api/conversations/{chat}/messages", params={"user_id": BESTE}, json={"text": "still on?"})
+    assert mine(client, ALBERTO, plan)["stale"] is False                   # a new message brings it back
+    assert plan in home(client, ALBERTO)
+
+
+def test_a_plan_with_a_time_or_a_recent_change_is_never_stale(client):
+    timed, _ = private_plan("stale-2")
+    _age(timed, 30)
+    with session_scope() as s:
+        s.execute(text("UPDATE plans SET start_at = now() + interval '5 days' WHERE id = :p"), {"p": timed})
+        s.execute(text("UPDATE plans SET updated_at = now() - interval '30 days' WHERE id = :p"), {"p": timed})
+    assert mine(client, ALBERTO, timed)["stale"] is False                  # it has a time
+    fresh, _ = private_plan("stale-3")
+    _age(fresh, 13)
+    assert mine(client, ALBERTO, fresh)["stale"] is False                  # under two weeks
+
+
+def test_deleting_a_draft_cancels_it_for_everyone_and_clears_its_chats(client):
+    plan, chat = private_plan("delete-1")
+    convs = lambda user: {c.get("plan_id") for c in client.get("/api/me/conversations", params={"user_id": user}).json()["conversations"]}
+    assert plan in convs(BESTE)
+    assert client.post(f"/api/plans/{plan}/cancel-plan", params={"user_id": BESTE}, json={}).status_code == 403   # organizer only
+    r = client.post(f"/api/plans/{plan}/cancel-plan", params={"user_id": ALBERTO}, json={})
+    assert r.status_code == 200 and r.json()["status"] == "cancelled"
+    assert plan not in convs(ALBERTO) and plan not in convs(BESTE)          # its chat leaves Messages for both
+    assert all(p["id"] != plan for p in client.get("/api/me/plans", params={"user_id": BESTE, "all": "true"}).json()["plans"])
+    with session_scope() as s:
+        from app.db.models import Message
+        lines = list(s.scalars(select(Message.text).where(Message.conversation_id == uuid.UUID(chat), Message.sender_type == "system")))
+    assert "Alberto deleted this draft." in lines                           # a draft is deleted, not called off

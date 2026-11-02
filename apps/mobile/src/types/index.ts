@@ -169,6 +169,7 @@ export type PlanSummary = {
   is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
   seen?: boolean;              // you've opened it (or organize it): no longer an invitation on the Plans tab
   decided?: boolean;           // booked, or an event picked with a time: Upcoming on the Plans tab
+  stale?: boolean;             // no time, no booking, nothing said for two weeks: folded away (Plans tab), left off Home
 };
 
 export type AppNotification = {

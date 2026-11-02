@@ -4,7 +4,7 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getMyPlans } from "../services/chatApi";
+import { cancelPlan, getMyPlans } from "../services/chatApi";
 import { PlanSummary, User } from "../types";
 import { Avatar, AvatarStack, Body, Button, Card, Skeleton, toneFor } from "./ui";
 import { VenuePhoto } from "./VenuePhoto";
@@ -51,6 +51,7 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
   const { colors } = useTheme();
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showOlder, setShowOlder] = useState(false);
 
   const refresh = useCallback(() => {
     setError(null);
@@ -59,7 +60,16 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
   }, [user.user_id]);
   useFocusEffect(refresh);    // re-read each time this person comes to the tab (QA P-14)
 
-  const by = (sec: Section) => (plans ?? []).filter((p) => sectionOf(p) === sec);
+  // plans nobody has moved for two weeks (no time, no booking, nothing said) fold away until asked for (2026-11-02)
+  const older = (plans ?? []).filter((p) => p.stale && sectionOf(p) !== "declined");
+  const olderMine = older.filter((p) => p.is_organizer);
+  const [bulk, setBulk] = useState<null | "ask" | "busy">(null);
+  const deleteOlder = async () => {                     // one at a time: each tells its own chat and people
+    setBulk("busy");
+    for (const p of olderMine) { await cancelPlan(user.user_id, p.id, false).catch(() => {}); }
+    setBulk(null); refresh();
+  };
+  const by = (sec: Section) => (plans ?? []).filter((p) => sectionOf(p) === sec && (showOlder || !p.stale || sec === "declined"));
   const sections = { invitations: by("invitations"), upcoming: by("upcoming"), drafts: by("drafts"), declined: by("declined") };
   const head = (icon: React.ComponentProps<typeof Feather>["name"], label: string) => (
     <View style={s.sectionHead}><Feather name={icon} size={13} color={colors.muted} /><Text style={s.kicker}>{label}</Text></View>
@@ -118,9 +128,33 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         <View>
           {head("edit-3", "Drafts & pending")}
           <View style={s.list}>
-            {sections.drafts.map((p) => <Draft key={p.id} plan={p} onOpen={onOpenPlan} />)}
+            {sections.drafts.map((p) => <Draft key={p.id} plan={p} userId={user.user_id} onOpen={onOpenPlan} onDeleted={refresh} />)}
           </View>
         </View>
+      )}
+
+      {older.length > 0 && (
+        <Pressable onPress={() => setShowOlder((v) => !v)} hitSlop={8} style={s.olderToggle} testID="plans-older">
+          <Feather name={showOlder ? "chevron-up" : "archive"} size={14} color={colors.muted} />
+          <Text style={s.olderText}>{showOlder ? "Hide older plans" : `Show older plans (${older.length})`}</Text>
+        </Pressable>
+      )}
+      {older.length > 0 && !showOlder && <Text style={s.olderNote}>Plans with no time and nothing said for two weeks. A new message brings one back.</Text>}
+      {olderMine.length > 0 && (
+        bulk === "ask" ? (
+          <View style={[s.confirm, { alignSelf: "stretch" }]} testID="plans-delete-older-ask">
+            <Text style={s.confirmText}>Delete {olderMine.length} older {olderMine.length === 1 ? "draft" : "drafts"} you organize? They're removed for everyone in them, with their chats.</Text>
+            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+              <Button title="Delete all" variant="danger" small onPress={deleteOlder} testID="plans-delete-older-confirm" />
+              <Button title="Keep" variant="outline" small onPress={() => setBulk(null)} />
+            </View>
+          </View>
+        ) : bulk === "busy" ? <Text style={s.olderNote}>Deleting…</Text> : (
+          <Pressable onPress={() => setBulk("ask")} hitSlop={8} style={s.olderToggle} testID="plans-delete-older">
+            <Feather name="trash-2" size={14} color={colors.error} />
+            <Text style={[s.olderText, { color: colors.error }]}>Delete my older drafts ({olderMine.length})</Text>
+          </Pressable>
+        )
       )}
 
       {sections.declined.length > 0 && (
@@ -153,7 +187,7 @@ function UpcomingPhoto({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSu
   const people = (plan.people_names ?? []).map((name) => ({ name, avatar_tone: toneFor(name) }));
   return (
     <Pressable onPress={() => onOpen(plan)} style={s.upPhotoCard} testID={`plans-upcoming-${plan.id}`}>
-      <View style={s.upPhoto}><Feather name="calendar" size={32} color={colors.brandPrimary} /><VenuePhoto placeId={plan.venue_place_id} width={800} /></View>
+      <View style={s.upPhoto}>{!plan.venue_place_id && <Feather name="calendar" size={32} color={colors.brandPrimary} />}<VenuePhoto placeId={plan.venue_place_id} width={800} /></View>
       <View style={{ paddingHorizontal: 4, paddingTop: spacing.mdl, paddingBottom: 4, gap: spacing.sm }}>
         <View style={s.row}>
           <Text style={[s.badge, { backgroundColor: bg, color: fg }]}>{label}</Text>
@@ -192,24 +226,58 @@ function UpcomingCard({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSum
   );
 }
 
-function Draft({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSummary) => void }) {
+/** A draft. Its organizer can delete it: the plan is cancelled for everyone in it (decided 2026-11-02), so it and its
+ *  chats leave every list; anyone else only opens it. Delete asks once, on the card. */
+function Draft({ plan, userId, onOpen, onDeleted }: {
+  plan: PlanSummary; userId: string; onOpen: (p: PlanSummary) => void; onDeleted: () => void;
+}) {
   const s = useStyles();
   const { colors } = useTheme();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const others = plan.people - 1;
+  const remove = async () => {
+    setBusy(true); setError(null);
+    try { await cancelPlan(userId, plan.id, false); onDeleted(); }
+    catch (e: any) { setError(e.message); setBusy(false); }
+  };
   return (
-    <Pressable onPress={() => onOpen(plan)} style={s.draft} testID={`plans-draft-${plan.id}`}>
-      <View style={s.draftIcon}><Feather name="edit-3" size={20} color={colors.inkSoft} /></View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={s.draftTitle} numberOfLines={1}>{titleOf(plan)}</Text>
-        <Text style={s.draftSub} numberOfLines={1}>
-          {[plan.start_at ? `${day(plan)}, ${time(plan)}` : "Time not set", plan.title ? plan.venue_name ?? "Location TBD" : plan.venue_name ? null : "Location TBD"].filter(Boolean).join(" · ")}
-        </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
-          <Text style={s.draftTag}>{plan.is_organizer ? "You're organizing" : "Still being planned"}</Text>
-          {!plan.is_organizer && plan.my_rsvp === "pending" && <Text style={s.needChip}>Your answer needed</Text>}
-        </View>
+    <View style={s.draft} testID={`plans-draft-${plan.id}`}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.mdl }}>
+        <Pressable onPress={() => onOpen(plan)} style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.mdl }}
+          accessibilityRole="button" testID={`plans-draft-open-${plan.id}`}>
+          <View style={s.draftIcon}><Feather name="edit-3" size={20} color={colors.inkSoft} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={s.draftTitle} numberOfLines={1}>{titleOf(plan)}</Text>
+            <Text style={s.draftSub} numberOfLines={1}>
+              {[plan.start_at ? `${day(plan)}, ${time(plan)}` : "Time not set", plan.title ? plan.venue_name ?? "Location TBD" : plan.venue_name ? null : "Location TBD"].filter(Boolean).join(" · ")}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
+              <Text style={s.draftTag}>{plan.is_organizer ? "You're organizing" : "Still being planned"}</Text>
+              {!plan.is_organizer && plan.my_rsvp === "pending" && <Text style={s.needChip}>Your answer needed</Text>}
+            </View>
+          </View>
+        </Pressable>
+        {plan.is_organizer ? (
+          <Pressable onPress={() => setAsking(true)} hitSlop={8} style={s.trash} accessibilityLabel={`Delete ${titleOf(plan)}`} testID={`plans-delete-${plan.id}`}>
+            <Feather name="trash-2" size={17} color={colors.muted} />
+          </Pressable>
+        ) : <Feather name="chevron-right" size={18} color={colors.faint} />}
       </View>
-      <Feather name="chevron-right" size={18} color={colors.faint} />
-    </Pressable>
+      {asking && (
+        <View style={s.confirm}>
+          <Text style={s.confirmText}>
+            Delete this draft?{others > 0 ? ` It's removed for the ${others === 1 ? "other person" : `${others} others`} in it too, and its chat goes.` : " Its chat goes too."}
+          </Text>
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <Button title="Delete" variant="danger" small loading={busy} onPress={remove} testID={`plans-delete-confirm-${plan.id}`} />
+            <Button title="Keep" variant="outline" small onPress={() => setAsking(false)} />
+          </View>
+          {!!error && <Text style={s.confirmErr}>{error}</Text>}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -225,7 +293,7 @@ function Invitation({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSumma
       accessibilityRole="button" accessibilityLabel={`${titleOf(plan)}, invited by ${host}`}>
       <View style={{ flexDirection: "row", gap: spacing.mdl }}>
         <View style={s.invitePhoto}>
-          <Feather name="mail" size={26} color={colors.brandPrimary} />
+          {!plan.venue_place_id && <Feather name="mail" size={26} color={colors.brandPrimary} />}
           <VenuePhoto placeId={plan.venue_place_id} width={240} />
           {isNew && <Text style={s.newTag}>New</Text>}
         </View>
@@ -278,11 +346,18 @@ const useStyles = makeStyles((colors) => ({
   iconTitle: { fontFamily: fonts.display, fontSize: 24, lineHeight: 27, color: colors.onSurface },
   iconPlace: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkSoft },
   iconWhen: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brandPrimary },
-  draft: { flexDirection: "row", alignItems: "center", gap: spacing.mdl, backgroundColor: colors.paperDeep, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.border, borderRadius: 20, paddingVertical: spacing.mdl, paddingHorizontal: spacing.lg },
+  trash: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceSecondary },
+  confirm: { marginTop: spacing.md, gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
+  confirmText: { fontFamily: fonts.regular, fontSize: 13.5, lineHeight: 19, color: colors.inkSoft },
+  confirmErr: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  draft: { backgroundColor: colors.paperDeep, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.border, borderRadius: 20, paddingVertical: spacing.mdl, paddingHorizontal: spacing.lg },
   draftIcon: { width: 52, height: 52, borderRadius: radius.mdl - 2, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" },
   draftTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
   draftSub: { fontFamily: fonts.regular, fontSize: 13, fontStyle: "italic", color: colors.muted },
   needChip: { fontFamily: fonts.bold, fontSize: 10.5, letterSpacing: 0.6, textTransform: "uppercase", color: "#A36218", backgroundColor: "#F4E1C0", paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill, overflow: "hidden", marginTop: 4 },
+  olderToggle: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "center", paddingVertical: spacing.sm },
+  olderText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.muted },
+  olderNote: { fontFamily: fonts.regular, fontSize: 12, color: colors.faint, textAlign: "center", marginTop: -spacing.md },
   openLink: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brandPrimary, marginTop: 4 },
   draftTag: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8, textTransform: "uppercase", color: colors.faint, marginTop: 4 },
   declined: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.paperDeep, borderWidth: 1, borderColor: colors.hairSoft },

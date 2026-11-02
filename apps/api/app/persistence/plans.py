@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 OPEN = ("draft", "planning", "ready_to_book")      # still being planned
 CURRENT = OPEN + ("booked",)                       # what a chat can still act on
 PAST_AFTER_HOURS = 4                               # a plan is past this long after it started (a dinner runs ~3 h)
+STALE_AFTER_DAYS = 14                              # no time, no booking, nothing said: hidden from lists (2026-11-02)
 
 
 def is_past(plan: Plan) -> bool:
@@ -488,13 +489,28 @@ def get_plan_view(plan_id: str, user_id: str, opened: bool = False) -> tuple[str
         return "ok", plan_view(s, plan, uid)
 
 
-def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
+def _stale_clause():
+    """A plan nobody is moving (decided 2026-11-02): no time, no confirmed booking, and no message or change for
+    STALE_AFTER_DAYS. It is hidden from Home and folded away on the Plans tab, never cancelled or deleted: a new
+    message, a time or a booking brings it back by itself."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import and_, or_
+    from app.db.models import Message
+    since = datetime.now(timezone.utc) - timedelta(days=STALE_AFTER_DAYS)
+    plan_chat = select(Conversation.id).where(Conversation.plan_id == Plan.id).correlate(Plan).scalar_subquery()
+    recent_message = select(Message.id).where(Message.created_at >= since, or_(Message.plan_id == Plan.id, Message.conversation_id == plan_chat)).correlate(Plan).exists()
+    booked = select(Booking.id).where(Booking.plan_id == Plan.id, Booking.status == "confirmed").correlate(Plan).exists()
+    return and_(Plan.start_at.is_(None), ~booked, Plan.updated_at < since, ~recent_message)
+
+
+def my_plans(user_id: str, limit: int = 5, past: bool = False, with_stale: bool = True) -> list[dict]:
     """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
     With `past`: the ones whose time has gone by (booked, still planning or marked done), most recent first; a past
     booked plan used to stay on Home with a Cancel button that couldn't work.
 
     Each carries what the home screen shows: the venue (booked, else chosen, else the top option), when, how many
-    have said yes, and the group it lives in or its own shared plan chat (so the app can open that chat)."""
+    have said yes, and the group it lives in or its own shared plan chat (so the app can open that chat).
+    `with_stale=False` leaves out plans nobody is moving (`_stale_clause`); otherwise each says whether it's `stale`."""
     uid = _uuid(user_id)
     if uid is None:
         return []
@@ -507,8 +523,11 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
     else:
         query = (mine.where(Plan.status.in_(CURRENT), (Plan.start_at.is_(None)) | (Plan.start_at > cutoff))
                  .order_by(Plan.start_at.asc().nulls_last(), Plan.created_at.desc()))
+        if not with_stale:
+            query = query.where(~_stale_clause())
     with session_scope() as s:
         plans = list(s.scalars(query.limit(limit)))
+        stale = set(s.scalars(select(Plan.id).where(Plan.id.in_([p.id for p in plans]), _stale_clause()))) if plans and not past else set()
         out = []
         for plan in plans:
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id)
@@ -542,6 +561,7 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
                 # the Plans tab (decided 2026-11-02): an invitation until you open the plan, then a draft until it's
                 # decided: the table is booked, or an event was picked and the plan has a time
                 "seen": bool(me and (me.is_organizer or me.seen_at is not None)),
+                "stale": plan.id in stale,
                 "decided": booking is not None or (plan.start_at is not None and s.scalar(select(PlanOption.id).where(
                     PlanOption.plan_id == plan.id, PlanOption.source == "events").limit(1)) is not None),
             })

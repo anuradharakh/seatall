@@ -12,8 +12,9 @@ import { AvatarStack, Body, Button, ComingSoon, EmptyState, Skeleton, toneFor } 
 
 // A friend's profile (the v2 design handoff, screen 14): their name and @username over a warm cover (their photo
 // when they have one), Start a plan (your private SeatAll chat with a plan for the two of you ready to send), the
-// groups you share with how many open plans each has. Message waits for 1:1 chats (B-V5, Anu); "nights out",
-// "rhythm" and the "Together" strip need a shared-plans history we don't keep per person yet: coming soon (D3).
+// groups you share with how many open plans each has. "Plan with {name}" replaces the design's Message (1:1 chats were
+// dropped, docs/READINESS_PLAN.md C10); "nights out" and the "Together" strip are coming soon until they read the past
+// plans you were both in (C11); the design's "rhythm" was dropped.
 // Nobody's preferences are shown here: dietary needs are never tied to a name.
 
 type Props = {
@@ -72,19 +73,14 @@ export default function FriendProfileScreen({ user, friendId, onBack, onPlanWith
 
       <View style={s.body}>
         <View style={s.actions}>
-          <View style={[s.action, s.message]} accessibilityState={{ disabled: true }} accessibilityLabel="Message, coming soon">
-            <Text style={[s.actionText, { color: "#FFFFFF", opacity: 0.8 }]}>Message</Text>
-            <Text style={s.soonOnDark}>Coming soon</Text>
-          </View>
-          <Pressable onPress={() => onPlanWith(friend)} style={({ pressed }) => [s.action, s.plan, pressed && { opacity: 0.85 }]} testID="friend-plan">
-            <Text style={[s.actionText, { color: colors.brandDeep }]}>Start a plan</Text>
+          <Pressable onPress={() => onPlanWith(friend)} style={({ pressed }) => [s.action, { backgroundColor: colors.brandPrimary }, pressed && { opacity: 0.85 }]} testID="friend-plan">
+            <Text style={[s.actionText, { color: "#FFFFFF" }]}>Plan with {first}</Text>
           </Pressable>
         </View>
 
         <View style={s.stats}>
           <Stat value={groups ? String(shared.length) : "…"} label={shared.length === 1 ? "group" : "groups"} />
           <Stat label="nights out" soon />
-          <Stat label="rhythm" soon />
         </View>
 
         <View style={{ gap: spacing.smd }}>
@@ -143,10 +139,7 @@ const useStyles = makeStyles((colors) => ({
   body: { padding: spacing.lg, gap: 22, maxWidth: 760, width: "100%", alignSelf: "center" },
   actions: { flexDirection: "row", gap: spacing.smd },
   action: { flex: 1, flexBasis: 0, height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  soonOnDark: { fontFamily: fonts.bold, fontSize: 9.5, letterSpacing: 0.8, textTransform: "uppercase", color: "rgba(255,255,255,0.75)" },
   soon: { fontFamily: fonts.bold, fontSize: 9.5, letterSpacing: 0.8, textTransform: "uppercase", color: colors.faint, marginTop: 2 },
-  message: { backgroundColor: "rgba(179,52,5,0.55)" },
-  plan: { backgroundColor: colors.surfaceTertiary },
   actionText: { fontFamily: fonts.semibold, fontSize: 15 },
   stats: { flexDirection: "row", gap: spacing.smd },
   stat: { flex: 1, flexBasis: 0, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.mdl, padding: spacing.md, gap: 2 },
