@@ -2,13 +2,12 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { COLORS } from "../constants/colors";
 import { FONT } from "../constants/typography";
-import { SeatallGlyph } from "./Icons";
 
 type Props = {
   size?: number;
 };
 
-// Clay tile glyph + "Seatall" wordmark (Instrument Serif italic, clay "all").
+// The v2 header mark: a rust tile with an italic serif "S", then "Seatall" (Instrument Serif italic, rust "all").
 export default function Wordmark({ size = 1 }: Props) {
   return (
     <View style={styles.row}>
@@ -22,9 +21,9 @@ export default function Wordmark({ size = 1 }: Props) {
           },
         ]}
       >
-        <SeatallGlyph size={13 * size} />
+        <Text style={[styles.mark, { fontSize: 15 * size, lineHeight: 18 * size }]}>S</Text>
       </View>
-      <Text style={[styles.word, { fontSize: 20 * size }]}>
+      <Text style={[styles.word, { fontSize: 21 * size }]}>
         Seat<Text style={{ color: COLORS.primary }}>all</Text>
       </Text>
     </View>
@@ -42,6 +41,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  mark: { fontFamily: FONT.displayItalic, color: "#FFFFFF" },
   word: {
     fontFamily: FONT.displayItalic,
     color: COLORS.text,

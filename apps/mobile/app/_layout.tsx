@@ -106,9 +106,8 @@ function SignedInChrome({ pathname }: { pathname: string }) {
           </Pressable>
           <Pressable style={styles.iconBtn} accessibilityLabel="Notifications" onPress={() => { setBellOpen((o) => !o); refreshBell(); }}>
             <BellIcon color={COLORS.inkSoft} size={20} />
-            {bell.unread > 0 && (
-              <View style={styles.badge}><Text style={styles.badgeText}>{bell.unread > 9 ? "9+" : bell.unread}</Text></View>
-            )}
+            {/* v2: the bell shows a dot; the panel says how many */}
+            {bell.unread > 0 && <View style={styles.dot} accessibilityLabel={`${bell.unread} unread`} />}
           </Pressable>
         </View>
       </View>
@@ -168,12 +167,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.hairSoft,
   },
   headerRight: { flexDirection: "row", gap: 8 },
-  iconBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.paperDeep, alignItems: "center", justifyContent: "center" },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
+  dot: { position: "absolute", top: 8, right: 9, width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.primary, borderWidth: 2, borderColor: COLORS.card },
   badge: {
-    position: "absolute", top: -3, right: -3, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3,
-    backgroundColor: COLORS.primary, borderWidth: 1.5, borderColor: COLORS.bg, alignItems: "center", justifyContent: "center",
+    position: "absolute", top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5,
+    backgroundColor: COLORS.primary, borderWidth: 2, borderColor: COLORS.bg, alignItems: "center", justifyContent: "center",
   },
-  badgeText: { color: "#fff", fontSize: 9.5, fontWeight: "700" },
+  badgeText: { color: "#fff", fontSize: 10, fontWeight: "700" },
   chat: { backgroundColor: COLORS.bg },
   hidden: { display: "none" },
 });
