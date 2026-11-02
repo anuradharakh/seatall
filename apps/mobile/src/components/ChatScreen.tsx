@@ -70,7 +70,7 @@ export default function ChatScreen({
   const welcome = (): Message => ({
     id: "welcome_user",
     sender: "agent",
-    text: `Hi ${selectedUser.name}, I'm SeatAll. What kind of outing should we plan?`,
+    text: `Hi ${selectedUser.name}! Who's it with, when, and what's the mood? I'll find places that can actually seat you.`,
   });
 
   const [messages, setMessages] = useState<Message[]>([welcome()]);

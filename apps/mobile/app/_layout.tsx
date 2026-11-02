@@ -23,6 +23,7 @@ import { useNav } from "../src/navigation";
 import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "../src/services/calendarApi";
 import { getMe, getNotifications, markNotificationsRead } from "../src/services/chatApi";
 import { SessionProvider, useSession } from "../src/session";
+import { StartPlanProvider } from "../src/startPlan";
 import { AppNotification } from "../src/types";
 import { markRead, useUnreadTotal } from "../src/unread";
 
@@ -35,7 +36,9 @@ export default function RootLayout() {
         <ToastProvider>
           <SessionProvider>
             <StatusBar style="dark" />
-            <Shell />
+            <StartPlanProvider>
+              <Shell />
+            </StartPlanProvider>
           </SessionProvider>
         </ToastProvider>
       </ErrorBoundary>

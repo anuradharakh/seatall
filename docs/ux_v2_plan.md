@@ -46,7 +46,7 @@ Delete account, "Invite" someone not on SeatAll.
 | V2 | Find friends (dark, optional) | only the first state, before sign-in (`/find-friends`); Find my friends coming soon, no fake contact search or friend count | — |
 | V3 | Onboarding (4 steps, Skip after step 1). **Built**: required name and @username (PUT /api/me), photo coming soon, calendar card; 14 cuisine and 21 activity photo tiles (bundled, `assets/onboarding/`, Unsplash licence); spending labels now Casual / Moderate / Special / Premium everywhere; the week grid; each step saves what you touched, untouched stays never answered; no app header on this screen | prefs endpoint, calendar | B-V1, B-V2, B-V3 |
 | V4 | Home | **Built**: photo hero + Start a plan (private chat until V5), Quick ideas (typed, never sent), Coming up (your next plan, its Google photo when it has one); SeatAll noticed, curated discovery and friends' activity coming soon, nothing invented; the v2 header (S mark, round buttons, a dot on the bell). The old prompt box and "Recently planned with" are gone (not in the design) | — |
-| V5 | Start a plan sheet | Just me, your groups; Pick friends after B-V6 | B-V6 for Pick friends |
+| V5 | Start a plan sheet | **Built**: one sheet for every Start a plan (Home, Plans tab); your groups open their chat, Just me opens the private chat (new greeting "Who's it with, when, and what's the mood?"); Pick friends coming soon. Rows show members, not "last out" (not tracked) | B-V6 for Pick friends |
 | V6 | Curated event → joining → review | coming soon screens only | — |
 | V7 | Group chat | one live options card (client), thinking steps, error + Try again | B-V4 for dashed nudges |
 | V8 | Plan details | today's rule (D2), vote cells, guests, suggest, booked card, venue-cancelled | — |

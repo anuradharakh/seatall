@@ -24,6 +24,7 @@ type Props = {
   onOpenPlan: (plan: PlanSummary) => void;
   onViewAll?: () => void;           // the Plans tab
   onSetUpPrefs?: () => void;        // onboarding, offered to someone who has answered nothing (B4b)
+  onStartPlan?: () => void;         // "Who's this plan with?" (V5); else straight to the private chat
 };
 
 // The "Set up your preferences" card: only for someone who has answered nothing yet, until they tap Not now
@@ -57,7 +58,8 @@ const STATUS: Record<string, [string, string, string]> = {         // label, bac
   draft: ["Draft", "#EBDDC4", "#3F362E"],
 };
 
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan }: Props) {
+  const startPlan = onStartPlan ?? (() => onStartChat());
   const setUp = useSetUpOffer(userId);
   const s = useStyles();
   const { colors } = useTheme();
@@ -88,7 +90,7 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         <LinearGradient colors={["rgba(28,21,18,0.05)", "rgba(28,21,18,0.85)"]} locations={[0.2, 1]} style={StyleSheet.absoluteFill} />
         <View style={{ gap: spacing.md }}>
           <Text style={s.heroTitle}>Hey{firstName ? ` ${firstName}` : ""},{"\n"}ready for a <Text style={s.heroEm}>gathering?</Text></Text>
-          <Pressable onPress={() => onStartChat()} style={({ pressed }) => [s.heroBtn, pressed && { backgroundColor: colors.brandSecondary }]} testID="home-start-plan">
+          <Pressable onPress={startPlan} style={({ pressed }) => [s.heroBtn, pressed && { backgroundColor: colors.brandSecondary }]} testID="home-start-plan">
             <Text style={s.heroBtnText}>Start a plan</Text>
             <Feather name="arrow-right" size={16} color="#FFFFFF" />
           </Pressable>
@@ -166,7 +168,7 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         ) : !next ? (
           <Card style={{ alignItems: "center", gap: spacing.md }}>
             <Body muted style={{ textAlign: "center" }}>No plans yet. Start one here, or open a group and type @SeatAll.</Body>
-            <Button title="Start a plan" small icon="arrow-right" onPress={() => onStartChat()} />
+            <Button title="Start a plan" small icon="arrow-right" onPress={startPlan} />
           </Card>
         ) : (
           <Pressable onPress={() => onOpenPlan(next)} style={s.next} testID="home-next-plan">
