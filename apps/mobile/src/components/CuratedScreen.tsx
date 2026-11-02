@@ -8,9 +8,10 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme
 import { pictureFor } from "../moods";
 import { AgentAvatar, ComingSoon } from "./ui";
 
-// Curated events (the v2 design handoff, screen 6: event → who's coming → review), shown as coming soon (decision
-// D3): there is no event backend yet (events are discovery only, no Book, when they come). This screen says how it
-// will work and never shows a made-up event; "Ask SeatAll now" types a request into the private chat, unsent.
+// Curated events (the v2 design handoff, screen 6: event → who's coming → review). Asking for events already works in
+// chat (the agent's search_events and choose_event, from the events service: discovery only, tickets at the event's
+// link, never booked here). What is coming soon (decision D3) is SeatAll picking them for you unasked, as a feed: this
+// screen says how that will work and never shows a made-up event; "Ask SeatAll now" types a request, unsent.
 
 const STEPS: [React.ComponentProps<typeof Feather>["name"], string, string][] = [
   ["star", "A night picked for you", "A supper club, a show, a tasting: matched to what you and your group like."],
@@ -50,7 +51,7 @@ export default function CuratedScreen({ firstName, onBack, onAsk }: { firstName?
         </View>
         <View style={s.note}>
           <AgentAvatar size={30} />
-          <Text style={s.noteText}>Until then, tell me the mood and when, and I'll find places that can seat you.</Text>
+          <Text style={s.noteText}>You can already ask me: tell me the mood and when, and I'll find events and places for it.</Text>
         </View>
         <Pressable onPress={() => onAsk("Find something fun to do this weekend")} testID="curated-ask"
           style={({ pressed }) => [s.cta, pressed && { backgroundColor: colors.brandSecondary }]}>
