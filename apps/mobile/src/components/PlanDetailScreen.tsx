@@ -4,55 +4,47 @@ import React, { useCallback, useState } from "react";
 import { View, Text, Pressable, ScrollView, Linking, ActivityIndicator } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { cancelPlan, getPlan, remindToVote } from "../services/chatApi";
+import { cancelPlan, getPlan, handOffPlan, remindToVote } from "../services/chatApi";
 import { PlanSummary, PlanView, User } from "../types";
 import { BookPanel, BookingBanner } from "./BookPanel";
 import { RsvpPanel, canAnswer } from "./RsvpPanel";
 import { SuggestionsPanel, canSuggest } from "./SuggestionsPanel";
+import { PlacesCarousel } from "./VotePanel";
 import { linkLabel } from "./EventCard";
 import { VenuePhoto } from "./VenuePhoto";
-import { VotePanel } from "./VotePanel";
-import { Avatar, AvatarStack, Badge, Body, Button, Caption, Card, Display, IconButton, Kicker, SectionLabel, toneFor } from "./ui";
+import { Avatar, Body, Button, Caption, Card, ComingSoon, IconButton, Sheet, toneFor } from "./ui";
 
-// Plan detail (the "Plan Status" mock): when, where, who, the booking, and what you can do.
-// Read from GET /api/plans/{id}; every action calls an existing endpoint. Nothing here talks to the agent.
-// While you still have to answer, it opens as an invitation ("Plan Invite" mock): who asked you, when, where.
+// Plan details (the v2 design handoff, screen 8). Read from GET /api/plans/{id}; every action calls an existing
+// endpoint and nothing here talks to the agent. The organizer sees "Ready to book" under today's rule (at least one
+// vote and the top choice, decision D2; book_option_ids already applies it); guests answer and suggest. A booked plan
+// shows its confirmation (and the day-of card, coming soon); a table the restaurant cancelled shows a banner.
 
 type Props = {
   user: User;
-  summary: PlanSummary;           // from Home: title, venue, the chat the plan lives in
+  summary: PlanSummary;
   onBack: () => void;
   onOpenChat: (plan: PlanSummary) => void;
-  onSuggest: () => void;          // a guest's "Suggest a change"
-  onMoveTime: () => void;         // the organizer's "Change the time"
+  onSuggest: () => void;                              // the change menu
+  onSuggestStep?: (step: "time" | "place") => void;   // straight to the time or place picker
+  onMoveTime: () => void;                             // the organizer's "Change the time"
+  onInviteMore?: () => void;                          // opens the chat with "@SeatAll add " typed
 };
 
-const RSVP: Record<string, { label: string; tone: "green" | "amber" | "sand" }> = {
-  accepted: { label: "Works", tone: "green" },
-  pending: { label: "Pending", tone: "amber" },
-  declined: { label: "Can't make it", tone: "sand" },
+const STATUS: Record<string, [string, string]> = {     // the guest's line: label, glyph
+  accepted: ["Works", "✓"], pending: ["Pending", "◷"], declined: ["Can't make it", "×"],
 };
 
 const fmtWhen = (iso?: string | null, tz?: string) =>
-  iso ? new Date(iso).toLocaleString([], {
-    weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz,
-  }) : null;
+  iso ? new Date(iso).toLocaleString([], { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz }) : null;
 
-const STATUS: Record<string, string> = {
-  draft: "DRAFT", planning: "PLANNING", ready_to_book: "READY TO BOOK", booked: "BOOKED",
-  completed: "DONE", cancelled: "CANCELLED",
-};
-const TONE: Record<string, "green" | "amber" | "sand" | "peach"> = {
-  draft: "sand", planning: "amber", ready_to_book: "amber", booked: "green", completed: "sand", cancelled: "peach",
-};
-
-export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onMoveTime }: Props) {
+export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onSuggestStep, onMoveTime, onInviteMore }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<"cancel" | null>(null);
+  const [handingOff, setHandingOff] = useState(false);
 
   const refresh = useCallback(() => {
     getPlan(user.user_id, summary.id).then((p) => { setPlan(p); setError(null); }).catch((e) => setError(e.message));
@@ -62,7 +54,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setError(null);
-    try { await fn(); setConfirming(null); refresh(); } catch (e: any) { setError(e.message); }
+    try { await fn(); setConfirming(null); setHandingOff(false); refresh(); } catch (e: any) { setError(e.message); }
     setBusy(false);
   };
 
@@ -85,31 +77,33 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const booking = (plan.bookings ?? []).find((b) => b.status === "held" || b.status === "confirmed");
   const placeId = booking?.option_id ?? plan.selected_option_id ?? plan.options?.[0]?.id;
   const place = plan.options?.find((o) => o.id === placeId);
-  const isEvent = place?.kind === "event";
+  const isEvent = place?.kind === "event";      // an event picked from search_events: tickets at its link, never booked here
   const onlyEvents = (plan.options ?? []).length > 0 && (plan.options ?? []).every((o) => o.kind === "event");
   const when = fmtWhen(booking?.start_at ?? plan.start_at, plan.timezone);
   const past = !!plan.is_past;
-  // a past plan is read-only: its Cancel / I'm in / Leave buttons couldn't work (Beste's Oct 15 plan)
   const cancelled = plan.status === "cancelled";
   const closed = cancelled || plan.status === "completed" || past;
-  // the newest booking, when it was cancelled and the plan carries on (B-01, B-02 in the QA plan)
+  // the newest booking, when it was cancelled and the plan carries on (QA B-01, B-02)
   const lastBooking = (plan.bookings ?? [])[(plan.bookings ?? []).length - 1];
   const dropped = !booking && !closed && lastBooking?.status === "cancelled" ? lastBooking : null;
-  const droppedName = plan.options?.find((o) => o.id === dropped?.option_id)?.name ?? "the restaurant";
+  const droppedName = plan.options?.find((o) => o.id === dropped?.option_id)?.name ?? "The restaurant";
   const policy = booking?.cancellation_policy;
   const freeUntil = fmtWhen(policy?.free_cancellation_until, plan.timezone);
   const title = summary.title || place?.name || summary.venue_name || "Your plan";
   const organizer = people.find((p) => p.is_organizer)?.name ?? "The organizer";
   const answering = canAnswer(plan, user.user_id);
-  const invited = answering && plan.my_rsvp === "pending";     // still to answer: open as an invitation
-  const faces = people.map((p) => ({ name: p.name ?? "?", avatar_tone: toneFor(p.name) }));
+  const guestCanSuggest = canSuggest(plan, user.user_id);
+  const kicker = plan.status === "booked" && !past ? "Booked plan" : cancelled ? "Cancelled" : past ? "Past plan" : "Upcoming plan";
+  // the organizer's "Ready to book" head (today's rule: book_option_ids is what can be booked now)
+  const hasOptions = (plan.options?.length ?? 0) > 0;
+  const showReady = isOrganizer && !booking && !closed && hasOptions;
+  const tie = plan.book_option_ids.length > 1;
+  const handOffTo = people.filter((p) => !p.is_organizer && p.user_id && p.response_status === "accepted");
 
-  // asked where the button was tapped: under the cancelled-booking note, or at the bottom
   const cancelBox = (
     <Card style={s.confirm}>
       <Body style={s.body}>
-        Cancel the whole plan{booking ? " and its booking" : ""}? Everyone is told. It moves out of your plans
-        but stays in the history.
+        Cancel the whole plan{booking ? " and its booking" : ""}? Everyone is told. It moves out of your plans but stays in the history.
       </Body>
       <View style={s.rowGap}>
         <Button title="Yes, cancel the plan" variant="danger" small loading={busy}
@@ -121,300 +115,318 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-      <View style={s.topRow}>
+      <View style={s.top}>
         <IconButton icon="arrow-left" onPress={onBack} testID="plan-back" />
-        <Badge label={past ? "PAST" : STATUS[plan.status] ?? plan.status.toUpperCase()} tone={past ? "sand" : TONE[plan.status] ?? "sand"} />
+        <Text style={s.topTitle}>Plan details</Text>
+        <View style={{ width: 40 }} />
       </View>
 
-      {invited ? (
-        // "You're invited": who asked, when, where, who's in; the answer buttons follow right below
-        <View style={s.invite}>
-          <Kicker style={{ color: colors.brandPrimary }}>You're invited</Kicker>
-          <Display style={s.inviteTitle}>{title}</Display>
-          <Body style={s.body}>{organizer} invited you{place ? ` to ${place.name}` : ""}.</Body>
-          <View style={s.inviteFacts}>
-            <Fact icon="calendar" text={when ?? "Time not set yet"} />
-            <Fact icon="map-pin" text={place ? `${place.name}${place.area ? ` · ${place.area}` : ""}` : "Place not chosen yet"} />
-          </View>
-          <View style={s.rowGap}>
-            <AvatarStack people={faces} size={28} />
-            <Caption>{accepted} of {people.length} confirmed</Caption>
-          </View>
+      {showReady ? (
+        <View style={s.readyHead} testID="plan-ready-head">
+          <Text style={[s.readyPill, plan.book_option_ids.length ? s.readyPillOn : null]}>
+            {plan.votes.voted} of {plan.votes.eligible} voted
+          </Text>
+          <Text style={s.readyTitle}>{!plan.book_option_ids.length ? "Almost there" : tie ? "It's a tie" : "Ready to book"}</Text>
+          <Text style={s.readyBody}>
+            {!plan.book_option_ids.length ? "Booking opens once someone votes for a place."
+              : tie ? "The top places are tied. Book any of them, or vote to break it."
+                : `${plan.options?.find((o) => o.id === plan.book_option_ids[0])?.name ?? "The top place"} is the top choice. Book now or wait for the others.`}
+          </Text>
         </View>
       ) : (
-        // the plan's hero: the place's photo (else a dark card) with the name, the place and who's in
-        <View style={[s.hero, !!place?.place_id && s.heroPhoto]}>
-          <VenuePhoto placeId={place?.place_id} width={1000} shade />
-          <Text style={s.heroTitle}>{title}</Text>
-          {place ? <Text style={s.heroSub}>{place.name}{place.area ? ` · ${place.area}` : ""}</Text> : null}
+        <View style={{ gap: spacing.sm }}>
+          <Text style={[s.kicker, cancelled && { color: colors.muted }]}>{kicker}</Text>
+          <Text style={s.title}>{title}</Text>
           {!cancelled && (
-            <View style={[s.rowGap, { marginTop: spacing.sm }]}>
-              <AvatarStack people={faces} size={26} />
-              <Text style={s.heroMeta}>{accepted} of {people.length} {people.length === 1 ? "person" : "people"} confirmed</Text>
+            <View style={s.confirmedPill}>
+              <Feather name="users" size={15} color={colors.bodyWarm} />
+              <Text style={s.confirmedText}>{accepted} of {people.length} {people.length === 1 ? "person" : "people"} confirmed</Text>
             </View>
           )}
         </View>
       )}
 
-      {invited && <RsvpPanel userId={user.user_id} plan={plan} onChanged={refresh} />}
-
       {cancelled && (
-        // a cancelled plan reads as cancelled: no live answers or votes (the design's status label, with the facts)
         <Card style={s.cancelledCard}>
-          <Kicker style={{ color: colors.brandPrimary }}>Cancelled</Kicker>
           <Body style={s.body}>
-            {organizer} cancelled this plan
-            {plan.cancelled_at ? ` on ${fmtWhen(plan.cancelled_at, plan.timezone)}` : ""}. Everyone in it was told.
+            {organizer} cancelled this plan{plan.cancelled_at ? ` on ${fmtWhen(plan.cancelled_at, plan.timezone)}` : ""}. Everyone in it was told.
           </Body>
         </Card>
       )}
 
-      {!invited && (
-        <Card style={{ gap: spacing.md }}>
-          <Fact icon="calendar" label="Time" text={when ?? "Not set yet"} />
-          <View style={s.divider} />
-          <View>
-            <Fact icon={isEvent ? "calendar" : "map-pin"} label={isEvent ? "Event" : "Place"} text={place?.name ?? "Not chosen yet"}
-              sub={isEvent ? [place?.venue, place?.price].filter(Boolean).join(" · ") || undefined : place?.area ?? undefined} />
+      {/* time and place */}
+      <View style={s.facts}>
+        <View style={s.fact}>
+          <View style={s.factIcon}><Feather name="calendar" size={22} color={colors.brandPrimary} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.factLabel}>Time</Text>
+            <Text style={s.factText}>{when ?? "Not set yet"}</Text>
+            {!!booking && <Text style={s.factSub}>Your table's time</Text>}
+          </View>
+        </View>
+        <View style={s.factDivider} />
+        <View style={s.fact}>
+          <View style={s.factIcon}><Feather name={isEvent ? "star" : "map-pin"} size={22} color={colors.brandPrimary} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.factLabel}>{isEvent ? "Event" : "Place"}</Text>
+            <Text style={s.factText}>{place?.name ?? "Not chosen yet"}</Text>
+            {isEvent ? (!!(place?.venue || place?.price) && <Text style={s.factSub}>{[place?.venue, place?.price].filter(Boolean).join(" · ")}</Text>)
+              : !!place?.area && <Text style={s.factSub}>{place.area}</Text>}
             {isEvent && !!place?.link && (
-              <Pressable onPress={() => Linking.openURL(place.link as string)} style={{ marginLeft: 50 }} testID="event-tickets">
+              <Pressable onPress={() => Linking.openURL(place.link as string)} hitSlop={6} testID="event-tickets">
                 <Text style={s.link}>{linkLabel(place?.price === "Free", place?.price)}</Text>
               </Pressable>
             )}
-            {isEvent && place?.confirmed === false && (
-              <Caption style={{ marginLeft: 50 }}>Seen only in a post: check the link before you go.</Caption>
-            )}
+            {isEvent && place?.confirmed === false && <Text style={s.factSub}>Seen only in a post: check the link before you go.</Text>}
             {!!place && (
-              <Pressable onPress={() => Linking.openURL(
-                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${isEvent ? place.venue ?? place.name : place.name} ${isEvent ? "Chicago" : place.area ?? "Chicago"}`)}`)}
-                style={{ marginLeft: 50 }}>
+              <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${isEvent ? place.venue ?? place.name : place.name} ${isEvent ? "Chicago" : place.area ?? "Chicago"}`)}`)} hitSlop={6}>
                 <Text style={s.link}>Open in Maps</Text>
               </Pressable>
             )}
           </View>
-        </Card>
-      )}
+          {!!place && <View style={s.thumb}><VenuePhoto placeId={place.place_id} width={200} /></View>}
+        </View>
+      </View>
 
       {!!booking && (
-        <View style={s.section}>
-          <BookingBanner userId={user.user_id} planId={plan.id} venueName={place?.name ?? "Your table"}
-            when={`${when ?? ""} · party of ${booking.party_size}`} code={booking.confirmation_number}
-            isOrganizer={isOrganizer && !past} onChanged={refresh} calendarUrl={plan.add_to_calendar?.google_url} />
-          <Card style={{ gap: 4 }}>
-            <Kicker>Cancellation</Kicker>
-            {policy ? (
-              <>
-                <Body style={s.body}>
-                  Free to cancel{freeUntil ? ` until ${freeUntil}` : ` up to ${policy.free_cancellation_hours} hours before`}.
-                </Body>
-                <Body style={s.body}>After that: ${(policy.fee_cents / 100).toFixed(0)} fee.</Body>
-              </>
-            ) : (
-              <Body style={s.body}>Free to cancel anytime.</Body>
-            )}
-          </Card>
-        </View>
+        <>
+          <BookingBanner userId={user.user_id} planId={plan.id} venueName={place?.name ?? "Your table"} when={when ?? ""}
+            code={booking.confirmation_number} isOrganizer={isOrganizer && !past} onChanged={refresh}
+            calendarUrl={plan.add_to_calendar?.google_url} partyLine={`Table for ${booking.party_size} · under ${organizer}`}
+            mapsQuery={place ? `${place.name} ${place.area ?? "Chicago"}` : undefined}
+            policyLine={policy ? `Free to cancel ${freeUntil ? `until ${freeUntil}` : `up to ${policy.free_cancellation_hours} hours before`}, then a $${(policy.fee_cents / 100).toFixed(0)} fee.` : "Free to cancel anytime."} />
+          {!past && (
+            <View style={s.dayOf} testID="plan-day-of">
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={s.factLabel}>Day of</Text>
+                <ComingSoon inline />
+              </View>
+              <Text style={s.dayOfTitle}>Arrivals and "running late", on the day.</Text>
+              <View style={s.rowGap}>
+                <View style={[s.dayBtn, { backgroundColor: colors.surfaceTertiary }]}><Text style={s.dayBtnText}>I'm here</Text></View>
+                <View style={[s.dayBtn, { borderWidth: 1, borderColor: colors.border }]}><Text style={s.dayBtnText}>Running late</Text></View>
+              </View>
+            </View>
+          )}
+        </>
       )}
 
       {!!dropped && (
-        <Card style={s.warning}>
-          <View style={s.rowGap}>
-            <Feather name="alert-circle" size={16} color={colors.warning} />
-            <Kicker style={{ color: colors.warning }}>Booking cancelled</Kicker>
-          </View>
+        <View style={s.dropped}>
+          <Text style={[s.factLabel, { color: colors.warning }]}>
+            Booking cancelled{dropped.cancelled_reason === "by_venue" ? " by the restaurant" : ""}
+          </Text>
           <Body style={s.body}>
-            Your table at {droppedName} ({fmtWhen(dropped.start_at, plan.timezone)}) was cancelled
-            {dropped.cancelled_reason === "by_venue" ? " by the restaurant" : ""}. The plan is still on:
-            {isOrganizer ? " book again from the chat, or cancel the whole plan." : ` ${organizer === "The organizer" ? "the organizer" : organizer} can book again.`}
+            {droppedName}'s table ({fmtWhen(dropped.start_at, plan.timezone)}) was cancelled. The plan is still on:
+            {isOrganizer ? " ask @SeatAll in the chat for another table, or cancel the whole plan." : ` ${organizer} can book again.`}
           </Body>
-          {isOrganizer && (confirming === "cancel" ? cancelBox : (
-            <View style={{ alignSelf: "flex-start" }}>
-              <Button title="Cancel this plan" variant="secondary" small onPress={() => setConfirming("cancel")} />
-            </View>
-          ))}
-        </Card>
-      )}
-
-      {!closed && isOrganizer && (
-        <Caption style={s.note}>
-          You're organizing this plan. To leave it, hand it to someone else: ask @SeatAll in the chat.
-        </Caption>
-      )}
-
-      {isOrganizer && !booking && !closed && plan.book_option_ids.length > 0 && (
-        <ReadyToBook plan={plan} userId={user.user_id} onChanged={refresh} />
-      )}
-
-      {answering && !invited && (
-        <View style={s.section}><RsvpPanel userId={user.user_id} plan={plan} onChanged={refresh} /></View>
-      )}
-
-      {!closed && (
-        <SuggestionsPanel userId={user.user_id} plan={plan} isOrganizer={isOrganizer} onChanged={refresh} />
-      )}
-
-      {!booking && !cancelled && (plan.options?.length ?? 0) > 0 && (
-        <View style={s.section}>
-          <SectionLabel>{onlyEvents ? "Events" : "Places"}</SectionLabel>
-          <VotePanel userId={user.user_id} votes={plan.votes} plan={plan} onChanged={refresh} />
+          <View style={s.rowGap}>
+            <Pressable onPress={() => onOpenChat(summary)} style={s.amberBtn}><Text style={s.amberBtnText}>See alternatives</Text></Pressable>
+          </View>
         </View>
       )}
 
-      <View style={s.section}>
-        <SectionLabel>Guests</SectionLabel>
-        <Card style={{ padding: 0 }}>
-          {people.map((p, i) => {
-            const st = RSVP[p.response_status] ?? RSVP.pending;
-            return (
-              <View key={`${p.user_id ?? p.name}-${i}`} style={[s.guest, i > 0 && s.guestDivider]}>
-                <Avatar name={p.name ?? undefined} tone={toneFor(p.name)} size={36} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.guestName}>{p.name ?? "Someone"}{p.user_id === user.user_id ? " (you)" : ""}</Text>
-                  <Caption>{p.is_organizer ? "Host" : p.is_guest ? "Guest" : "Invited"}</Caption>
-                </View>
-                {!cancelled && <Badge label={st.label} tone={st.tone} />}
+      {answering && <RsvpPanel userId={user.user_id} plan={plan} onChanged={refresh} />}
+
+      {!closed && <SuggestionsPanel userId={user.user_id} plan={plan} isOrganizer={isOrganizer} onChanged={refresh} />}
+
+      {!booking && !cancelled && hasOptions && (
+        <View style={{ gap: spacing.md }}>
+          <View style={s.sectionHead}>
+            <Text style={s.section}>{onlyEvents ? "Events" : "Places"}</Text>
+            <Text style={[s.sectionRight, plan.votes.all_voted && { color: colors.success }]}>
+              {plan.votes.voted} of {plan.votes.eligible} voted
+            </Text>
+          </View>
+          {tie && isOrganizer && <Text style={s.tieNote}>It's a tie: your vote decides.</Text>}
+          <PlacesCarousel userId={user.user_id} plan={plan} onChanged={refresh} />
+        </View>
+      )}
+
+      <View style={{ gap: spacing.md }}>
+        <View style={s.sectionHead}>
+          <Text style={s.section}>Guests</Text>
+          {isOrganizer && !closed && !!onInviteMore && (
+            <Pressable onPress={onInviteMore} hitSlop={8} testID="plan-invite-more"><Text style={s.invite}>Invite more</Text></Pressable>
+          )}
+        </View>
+        {people.map((p, i) => {
+          const [label, glyph] = STATUS[p.response_status] ?? STATUS.pending;
+          const declined = p.response_status === "declined";
+          return (
+            <View key={`${p.user_id ?? p.name}-${i}`} style={[s.guest, declined && { opacity: 0.6 }]}>
+              <Avatar name={p.name ?? undefined} tone={toneFor(p.name)} size={52} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.guestName} numberOfLines={1}>{p.name ?? "Someone"}{p.user_id === user.user_id ? " (you)" : ""}</Text>
+                <Text style={s.guestSub}>{p.is_organizer ? "Host" : p.is_guest ? "Guest" : "Invited"}</Text>
               </View>
-            );
-          })}
-        </Card>
+              {!cancelled && (
+                <View style={s.guestStatus}>
+                  <View style={[s.glyph, p.response_status === "accepted" ? s.glyphOk : declined ? s.glyphNo : s.glyphWait]}>
+                    <Text style={[s.glyphText, p.response_status === "accepted" && { color: "#FFFFFF" }]}>{glyph}</Text>
+                  </View>
+                  <Text style={[s.guestLabel, p.response_status === "accepted" ? { color: colors.success } : declined ? { color: colors.muted } : { color: colors.warning }]}>{label}</Text>
+                </View>
+              )}
+            </View>
+          );
+        })}
       </View>
 
       {!!error && <Text style={s.err}>{error}</Text>}
 
       <View style={s.actions}>
-        <Button title="Open chat" icon="message-circle" onPress={() => onOpenChat(summary)} />
-        {canSuggest(plan, user.user_id) && (
-          <Button title="Suggest a change" icon="edit-3" variant="secondary" onPress={onSuggest} testID="plan-suggest-change" />
+        {showReady && <ReadyToBookActions plan={plan} userId={user.user_id} onChanged={refresh} />}
+        {guestCanSuggest && (
+          <>
+            <Pressable onPress={() => (onSuggestStep ? onSuggestStep("time") : onSuggest())} style={s.softBtn} testID="plan-suggest-time">
+              <Feather name="clock" size={17} color={colors.clayInk} /><Text style={s.softBtnText}>Suggest new time</Text>
+            </Pressable>
+            <Pressable onPress={() => (onSuggestStep ? onSuggestStep("place") : onSuggest())} style={s.softBtn} testID="plan-suggest-place">
+              <Feather name="map-pin" size={17} color={colors.clayInk} /><Text style={s.softBtnText}>Suggest new place</Text>
+            </Pressable>
+            <Pressable onPress={onSuggest} hitSlop={6} style={{ alignSelf: "center" }} testID="plan-suggest-change"><Text style={s.link}>Something else</Text></Pressable>
+          </>
         )}
-        {/* a booked plan can't be moved until its table is cancelled (plan_edits.reschedule_in) */}
-        {!closed && isOrganizer && plan.status !== "booked" && (
-          <Button title="Change the time" icon="clock" variant="secondary" onPress={onMoveTime} testID="plan-change-time" />
+        <Pressable onPress={() => onOpenChat(summary)} style={s.outlineBtn} testID="plan-open-chat">
+          <Text style={s.outlineBtnText}>{plan.group_id ? "Open the group chat" : "Open the chat"}</Text>
+        </Pressable>
+        {!closed && isOrganizer && confirming !== "cancel" && (
+          <View style={s.textLinks}>
+            {plan.status !== "booked" && <Pressable onPress={onMoveTime} hitSlop={6} testID="plan-change-time"><Text style={s.linkStrong}>Change the time</Text></Pressable>}
+            {handOffTo.length > 0 && <Pressable onPress={() => setHandingOff(true)} hitSlop={6} testID="plan-hand-off"><Text style={s.linkStrong}>Hand off plan</Text></Pressable>}
+            <Pressable onPress={() => setConfirming("cancel")} hitSlop={6} testID="plan-cancel"><Text style={s.linkMuted}>Cancel plan</Text></Pressable>
+          </View>
         )}
-        {!closed && isOrganizer && !dropped && confirming !== "cancel" && (
-          <Button title="Cancel this plan" variant="outline" onPress={() => setConfirming("cancel")} />
+        {!closed && isOrganizer && (
+          <Caption style={{ textAlign: "center" }}>You're organizing this plan. To leave it, hand it to someone who has said yes.</Caption>
         )}
-        {confirming === "cancel" && !dropped && cancelBox}
-        {closed && <Caption style={{ textAlign: "center" }}>{plan.status === "cancelled" ? "This plan is cancelled." : past ? "This plan has passed." : "This plan is done."}</Caption>}
+        {confirming === "cancel" && cancelBox}
+        {closed && <Caption style={{ textAlign: "center" }}>{cancelled ? "This plan is cancelled." : past ? "This plan has passed." : "This plan is done."}</Caption>}
       </View>
+
+      <Sheet visible={handingOff} onClose={() => setHandingOff(false)} title="Hand off this plan" testID="plan-hand-off-sheet">
+        <Body muted style={{ marginBottom: spacing.md }}>
+          They become the organizer, the only one who can book, move or cancel it. Only people who said yes can take it.
+        </Body>
+        <View style={{ gap: spacing.sm }}>
+          {handOffTo.map((p) => (
+            <Pressable key={p.user_id!} disabled={busy} onPress={() => act(() => handOffPlan(user.user_id, plan.id, p.user_id!, plan.version))}
+              style={s.handRow} testID={`plan-hand-to-${p.user_id}`}>
+              <Avatar name={p.name ?? undefined} tone={toneFor(p.name)} size={36} />
+              <Text style={[s.guestName, { flex: 1, fontSize: 15 }]}>Hand to {p.name}</Text>
+              <Feather name="arrow-right" size={16} color={colors.brandPrimary} />
+            </Pressable>
+          ))}
+        </View>
+        {!!error && <Text style={[s.err, { marginTop: spacing.sm }]}>{error}</Text>}
+      </Sheet>
     </ScrollView>
   );
 }
 
-/** The organizer's "Ready to book" (design: Ready to Book): who's in, who hasn't answered, and Book for the
- * place(s) the server says can be booked now (book_option_ids: the vote rule already applied). Book opens the
- * same preview-then-confirm panel as the chat; "Remind to vote" only while votes are missing. */
-function ReadyToBook({ plan, userId, onChanged }: { plan: PlanView; userId: string; onChanged: () => void }) {
+/** The organizer's Book and Remind (v2: a big Book button per bookable place, "Wait for others · remind"). Book opens
+ * the same preview-then-confirm panel as the chat; Remind only while votes are missing, at most once an hour. */
+function ReadyToBookActions({ plan, userId, onChanged }: { plan: PlanView; userId: string; onChanged: () => void }) {
   const s = useStyles();
   const { colors } = useTheme();
   const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
   const [reminder, setReminder] = useState<string | null>(null);
-  const people = plan.participants ?? [];
-  const confirmed = people.filter((p) => p.response_status === "accepted");
-  const pending = people.filter((p) => p.response_status === "pending");
-  const bookable = plan.book_option_ids
-    .map((id) => ({ id, name: plan.options?.find((o) => o.id === id)?.name ?? "this place" }));
+  // the size that will be booked: the plan's party size, else everyone who hasn't declined (the book preview uses it)
+  const party = plan.party_size ?? (plan.participants ?? []).filter((p) => p.response_status !== "declined").length;
+  const bookable = plan.book_option_ids.map((id) => ({ id, name: plan.options?.find((o) => o.id === id)?.name ?? "this place" }));
   const showRemind = !plan.votes.all_voted && plan.votes.eligible > 1;
   const remind = async () => {
     try {
       const r = await remindToVote(userId, plan.id);
-      setReminder(r.reminded ? `Reminded ${r.reminded} ${r.reminded === 1 ? "person" : "people"} to vote` : "Everyone has voted");
+      setReminder(r.reminded ? "Reminder sent ✓" : "Everyone has voted");
     } catch (e: any) { setReminder(e.message); }
   };
   return (
-    <Card style={s.ready}>
-      <View style={s.rowGap}>
-        <Feather name="check-circle" size={14} color={colors.success} />
-        <Kicker style={{ color: colors.success }}>Ready to book</Kicker>
-      </View>
-      <Body style={s.body}>
-        {pending.length
-          ? `${confirmed.length} confirmed, ${pending.length} still to answer. You can book now or wait for them.`
-          : "Everyone has answered. Book when you're ready."}
-      </Body>
-      <PeopleList label={`Confirmed (${confirmed.length})`} people={confirmed.map((p) => p.name ?? "Someone")} done />
-      {pending.length > 0 && <PeopleList label={`Still pending (${pending.length})`} people={pending.map((p) => p.name ?? "Someone")} />}
-      <View style={s.rowGap}>
-        {bookable.map((o) => (
-          <Button key={o.id} title={`Book ${o.name}`} icon="book-open" small onPress={() => setBooking({ optionId: o.id, name: o.name })} />
-        ))}
-        {showRemind && <Button title="Remind to vote" icon="bell" variant="secondary" small onPress={remind} />}
-      </View>
-      {!!reminder && <Caption>{reminder}</Caption>}
+    <View style={{ gap: spacing.smd }}>
+      {bookable.length === 0 && <Text style={s.disabledWhy}>Book opens once someone votes for a place.</Text>}
+      {bookable.map((o) => (
+        <Pressable key={o.id} onPress={() => setBooking({ optionId: o.id, name: o.name })} style={({ pressed }) => [s.bookBtn, pressed && { backgroundColor: colors.brandSecondary }]} testID={`plan-book-${o.id}`}>
+          <Feather name="check-circle" size={18} color="#FFFFFF" />
+          <Text style={s.bookBtnText}>{bookable.length > 1 ? `Book ${o.name}` : `Book for ${Math.max(party, 1)} ${party === 1 ? "person" : "people"}`}</Text>
+        </Pressable>
+      ))}
+      {showRemind && (
+        <Pressable onPress={remind} disabled={!!reminder} style={s.remindBtn} testID="plan-remind">
+          <Text style={s.remindText}>{reminder ?? "Wait for others · remind"}</Text>
+        </Pressable>
+      )}
       {!!booking && (
         <BookPanel key={booking.optionId} userId={userId} planId={plan.id} optionId={booking.optionId} venueName={booking.name}
           onClose={() => setBooking(null)} onDone={onChanged} />
       )}
-    </Card>
-  );
-}
-
-function PeopleList({ label, people, done }: { label: string; people: string[]; done?: boolean }) {
-  const s = useStyles();
-  const { colors } = useTheme();
-  return (
-    <View style={{ gap: 6 }}>
-      <Kicker>{label}</Kicker>
-      {people.map((name, i) => (
-        <View key={`${name}-${i}`} style={s.rowGap}>
-          <Avatar name={name} tone={toneFor(name)} size={28} />
-          <Text style={[s.guestName, { flex: 1, fontSize: 14 }]}>{name}</Text>
-          <Feather name={done ? "check-circle" : "clock"} size={16} color={done ? colors.success : colors.muted} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function Fact({ icon, label, text, sub }: { icon: React.ComponentProps<typeof Feather>["name"]; label?: string; text: string; sub?: string }) {
-  const s = useStyles();
-  const { colors } = useTheme();
-  return (
-    <View style={s.fact}>
-      <View style={s.iconBox}><Feather name={icon} size={17} color={colors.brandPrimary} /></View>
-      <View style={{ flex: 1 }}>
-        {label ? <Kicker>{label}</Kicker> : null}
-        <Text style={s.value}>{text}</Text>
-        {sub ? <Caption>{sub}</Caption> : null}
-      </View>
     </View>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
-  screen: { flex: 1, backgroundColor: colors.surface },
-  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.md, maxWidth: 720, width: "100%", alignSelf: "center" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface, padding: spacing.lg },
-  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  rowGap: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" },
-
-  hero: { backgroundColor: colors.surfaceInverse, borderRadius: radius.lg, padding: spacing.xl, gap: 4, overflow: "hidden" },
-  heroPhoto: { minHeight: 200, justifyContent: "flex-end" },
-  heroTitle: { fontFamily: fonts.display, fontSize: 32, lineHeight: 36, color: colors.onSurfaceInverse },
-  heroSub: { fontFamily: fonts.medium, fontSize: 14, color: colors.onSurfaceInverse, opacity: 0.85 },
-  heroMeta: { fontFamily: fonts.medium, fontSize: 12, color: colors.onSurfaceInverse, opacity: 0.85 },
-
-  invite: { backgroundColor: colors.surfaceTertiary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.peachDeep, padding: spacing.xl, gap: spacing.sm },
-  inviteTitle: { fontSize: 32, lineHeight: 36 },
-  inviteFacts: { gap: spacing.sm, marginVertical: spacing.xs },
-
-  fact: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start" },
-  iconBox: { width: 38, height: 38, borderRadius: 10, backgroundColor: colors.paperDeep, alignItems: "center", justifyContent: "center" },
-  value: { fontFamily: fonts.semibold, fontSize: 16, color: colors.onSurface, marginTop: 2 },
-  divider: { height: 1, backgroundColor: colors.hairSoft },
-  link: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brandPrimary, marginTop: 6 },
-
-  section: { gap: spacing.sm },
+  screen: { flex: 1, backgroundColor: colors.surfaceDetail },
+  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xlg, maxWidth: 760, width: "100%", alignSelf: "center" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl },
+  top: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  topTitle: { flex: 1, textAlign: "center", fontFamily: fonts.display, fontSize: 20, color: colors.brandPrimary },
+  kicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", color: colors.brandPrimary },
+  title: { fontFamily: fonts.display, fontSize: 42, lineHeight: 43, color: colors.inkDeep },
+  confirmedPill: { alignSelf: "flex-start", height: 40, paddingHorizontal: spacing.lg, borderRadius: radius.pill, backgroundColor: colors.soft, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  confirmedText: { fontFamily: fonts.regular, fontSize: 15, color: colors.bodyWarm },
+  readyHead: { alignItems: "center", gap: spacing.smd, paddingTop: 4 },
+  readyPill: { height: 30, lineHeight: 30, paddingHorizontal: spacing.mdl, borderRadius: radius.pill, overflow: "hidden", backgroundColor: colors.soft, fontFamily: fonts.semibold, fontSize: 13, color: colors.bodyWarm },
+  readyPillOn: { backgroundColor: colors.peachAlt, color: colors.clayInk },
+  readyTitle: { fontFamily: fonts.display, fontSize: 38, lineHeight: 39, color: colors.inkDeep, textAlign: "center" },
+  readyBody: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, color: colors.bodyWarm, textAlign: "center", maxWidth: 320 },
+  facts: { backgroundColor: colors.soft, borderRadius: 22, padding: 18, gap: spacing.lg, borderWidth: 1, borderColor: "rgba(224,192,181,0.3)" },
+  fact: { flexDirection: "row", gap: spacing.mdl, alignItems: "center" },
+  factIcon: { width: 60, height: 60, borderRadius: radius.mdl, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  factLabel: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: colors.bodyWarm },
+  factText: { fontFamily: fonts.regular, fontSize: 18, color: colors.inkDeep, marginTop: 2 },
+  factSub: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.mutedCool, marginTop: 2 },
+  factDivider: { height: 1, backgroundColor: colors.border },
+  thumb: { width: 84, height: 84, borderRadius: radius.mdl - 2, overflow: "hidden", backgroundColor: colors.surfaceInverse },
+  link: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.brandPrimary, marginTop: 4 },
+  linkStrong: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brandPrimary },
+  linkMuted: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted },
   body: { fontSize: 14, lineHeight: 20, color: colors.inkSoft },
-  note: { fontSize: 13 },
-  cancelledCard: { gap: 4, borderColor: colors.brandPrimary },
-  warning: { gap: spacing.sm, backgroundColor: colors.warningSoft, borderColor: colors.warningSoft },
-  confirm: { gap: spacing.md, backgroundColor: colors.paperDeep },
-
-  guest: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md },
-  guestDivider: { borderTopWidth: 1, borderTopColor: colors.hairSoft },
-  guestName: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
-
-  actions: { marginTop: spacing.sm, gap: spacing.sm },
-  ready: { gap: spacing.md, borderWidth: 1.5, borderColor: colors.success },
-  err: { fontFamily: fonts.regular, fontSize: 13, color: colors.error },
+  rowGap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
+  cancelledCard: { gap: 6, backgroundColor: colors.surfaceTertiary, borderWidth: 0 },
+  dayOf: { backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: 20, padding: spacing.lg, gap: spacing.smd },
+  dayOfTitle: { fontFamily: fonts.display, fontSize: 20, lineHeight: 23, color: colors.onSurface },
+  dayBtn: { flex: 1, height: 40, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", opacity: 0.5 },
+  dayBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.clayInk },
+  dropped: { backgroundColor: colors.warningSoft, borderRadius: 18, padding: spacing.mdl, gap: 6 },
+  amberBtn: { height: 38, paddingHorizontal: spacing.mdl, borderRadius: radius.sm, backgroundColor: colors.warning, justifyContent: "center" },
+  amberBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: "#FFFFFF" },
+  sectionHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+  section: { fontFamily: fonts.display, fontSize: 26, color: colors.inkDeep },
+  sectionRight: { fontFamily: fonts.semibold, fontSize: 13, color: colors.muted },
+  tieNote: { backgroundColor: colors.warningSoft, borderRadius: radius.md, paddingVertical: spacing.smd, paddingHorizontal: spacing.md, fontFamily: fonts.regular, fontSize: 13, color: colors.onSurface, overflow: "hidden" },
+  invite: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: colors.brandPrimary },
+  guest: { flexDirection: "row", alignItems: "center", gap: spacing.mdl, paddingVertical: spacing.mdl, paddingHorizontal: spacing.lg, borderRadius: 18, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
+  guestName: { fontFamily: fonts.regular, fontSize: 17, color: colors.inkDeep },
+  guestSub: { fontFamily: fonts.regular, fontSize: 14, color: colors.mutedCool, marginTop: 1 },
+  guestStatus: { flexDirection: "row", alignItems: "center", gap: 6 },
+  glyph: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  glyphOk: { backgroundColor: colors.success, borderColor: colors.success },
+  glyphWait: { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+  glyphNo: { backgroundColor: colors.soft, borderColor: colors.border },
+  glyphText: { fontFamily: fonts.bold, fontSize: 12, color: colors.onSurface },
+  guestLabel: { fontFamily: fonts.semibold, fontSize: 15 },
+  err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  actions: { gap: spacing.smd, marginTop: 4 },
+  bookBtn: { height: 56, borderRadius: radius.mdl, backgroundColor: colors.brandPrimary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
+  bookBtnText: { fontFamily: fonts.semibold, fontSize: 16, color: "#FFFFFF" },
+  remindBtn: { height: 52, borderRadius: radius.mdl, backgroundColor: colors.border, alignItems: "center", justifyContent: "center" },
+  remindText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.clayInk },
+  disabledWhy: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted, textAlign: "center" },
+  softBtn: { height: 52, borderRadius: radius.mdl, backgroundColor: colors.peachAlt, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
+  softBtnText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.clayInk },
+  outlineBtn: { height: 52, borderRadius: radius.mdl, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  outlineBtnText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
+  textLinks: { flexDirection: "row", justifyContent: "center", gap: spacing.xlg, flexWrap: "wrap", paddingVertical: spacing.sm },
+  confirm: { gap: spacing.sm, backgroundColor: colors.surfaceTertiary, borderColor: colors.peachDeep },
+  handRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.mdl, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
 }));

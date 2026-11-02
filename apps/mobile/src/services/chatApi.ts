@@ -95,6 +95,10 @@ export const decideSuggestion = (u: string, planId: string, id: string, accept: 
 export const reschedulePlan = (u: string, planId: string, startAt: string, expectedVersion?: number) =>
   call<{ version: number; start_at: string }>(`/api/plans/${planId}/reschedule`, u,
     post({ start_at: startAt, expected_version: expectedVersion ?? null }));
+// Organizer only: hand the plan to someone who has accepted (they become the organizer).
+export const handOffPlan = (u: string, planId: string, newOrganizerId: string, expectedVersion?: number) =>
+  call<{ organizer_id: string; version: number }>(`/api/plans/${planId}/organizer`, u,
+    post({ new_organizer_id: newOrganizerId, expected_version: expectedVersion ?? null }));
 // Time picker counts (B2): per start time, how many are free; usual times counted apart.
 export type FreeTime = { start: string; end: string; label: string; free: number; of: number; fits_usual_times: number; of_usual: number };
 export const getFreeTimes = (u: string, planId: string, days = 14) =>

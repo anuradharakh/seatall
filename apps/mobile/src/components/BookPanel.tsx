@@ -1,6 +1,6 @@
 import Feather from "@react-native-vector-icons/feather";
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, TextInput, Linking, ActivityIndicator } from "react-native";
+import { View, Text, TextInput, Linking, ActivityIndicator, Pressable } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { BookOverrides, BookResult, bookPlan, calendarFileUrl, cancelBooking, cancelPlan } from "../services/chatApi";
@@ -113,10 +113,14 @@ export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone
   );
 }
 
-/** The booking this plan has, with the organizer's Cancel button (preview the fee, then confirm). */
-export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged, calendarUrl }: {
+/** The booking this plan has (v2 "Booking confirmed" card): the code, the party, Add to calendar and Directions,
+ * the free-cancel window, and the organizer's Cancel booking (preview the fee, then table only or the whole plan). */
+export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged, calendarUrl, partyLine, policyLine, mapsQuery }: {
   userId: string; planId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
   calendarUrl?: string | null;   // the plan's pre-filled Google Calendar link (only for an upcoming booking)
+  partyLine?: string;            // "Table for 3 · under Anu"
+  policyLine?: string;           // "Free to cancel until …, then $30."
+  mapsQuery?: string;            // for Directions
 }) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -145,22 +149,41 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
   };
 
   return (
-    <Card style={s.banner}>
+    <View style={s.banner} testID="booking-confirmed">
       <View style={s.row}>
-        <Feather name="check-circle" size={16} color={colors.success} />
-        <Kicker style={{ color: colors.success }}>Booked</Kicker>
+        <View style={s.okDot}><Feather name="check" size={15} color="#FFFFFF" /></View>
+        <Text style={s.okKicker}>Booking confirmed</Text>
       </View>
       <Title style={s.venue}>{venueName}</Title>
-      <Body style={s.body}>{when}{code ? ` · ${code}` : ""}</Body>
-      {!!calendarUrl && (
-        <View style={s.row}>
-          <Button title="Add to Google Calendar" icon="calendar" variant="outline" small onPress={() => Linking.openURL(calendarUrl)} />
-          <Button title="Apple / Outlook (.ics)" icon="download" variant="outline" small onPress={() => Linking.openURL(calendarFileUrl(userId, planId))} />
+      <Body style={s.body}>{when}</Body>
+      {!!code && (
+        <View style={s.codeBox}>
+          <Text style={s.codeLabel}>Confirmation code</Text>
+          <Text style={s.code}>{code}</Text>
         </View>
       )}
+      {!!partyLine && <Body style={s.body}>{partyLine}</Body>}
+      <View style={s.pair}>
+        {!!calendarUrl && (
+          <Pressable style={s.pairBtn} onPress={() => Linking.openURL(calendarUrl)} testID="booking-calendar">
+            <Feather name="calendar" size={14} color={colors.onSurface} /><Text style={s.pairText}>Add to calendar</Text>
+          </Pressable>
+        )}
+        {!!mapsQuery && (
+          <Pressable style={s.pairBtn} onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`)}>
+            <Feather name="navigation" size={14} color={colors.onSurface} /><Text style={s.pairText}>Directions</Text>
+          </Pressable>
+        )}
+      </View>
+      {!!calendarUrl && (
+        <Pressable onPress={() => Linking.openURL(calendarFileUrl(userId, planId))} hitSlop={6}>
+          <Text style={s.link}>Apple / Outlook calendar (.ics)</Text>
+        </Pressable>
+      )}
+      {!!policyLine && <Text style={s.policy}>{policyLine}</Text>}
       {!!error && <Text style={s.err}>{error}</Text>}
       {isOrganizer && !asking && (
-        <View style={s.row}><Button title="Cancel booking" variant="secondary" small loading={busy} onPress={preview} /></View>
+        <View style={s.row}><Button title="Cancel booking…" variant="secondary" small loading={busy} onPress={preview} /></View>
       )}
       {!!asking && (
         <View style={s.ask}>
@@ -175,13 +198,23 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
           </View>
         </View>
       )}
-    </Card>
+    </View>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
   panel: { marginTop: spacing.sm, gap: spacing.sm, backgroundColor: colors.paperDeep, borderColor: colors.border },
-  banner: { marginTop: spacing.sm, gap: spacing.sm, borderWidth: 1.5, borderColor: colors.success },
+  banner: { marginTop: spacing.sm, gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1.5, borderColor: colors.success, borderRadius: 22, padding: 18 },
+  okDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.success, alignItems: "center", justifyContent: "center" },
+  okKicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", color: colors.success },
+  codeBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: colors.soft, borderRadius: radius.mdl - 2, paddingVertical: spacing.md, paddingHorizontal: spacing.mdl },
+  codeLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.bodyWarm },
+  code: { fontFamily: fonts.display, fontSize: 24, letterSpacing: 2, color: colors.inkDeep },
+  pair: { flexDirection: "row", gap: spacing.sm },
+  pairBtn: { flex: 1, height: 42, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  pairText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.onSurface },
+  link: { fontFamily: fonts.medium, fontSize: 12.5, color: colors.brandPrimary },
+  policy: { fontFamily: fonts.regular, fontSize: 12.5, lineHeight: 19, color: colors.muted },
   venue: { fontFamily: fonts.display, fontSize: 22, lineHeight: 26 },
   body: { fontSize: 14, lineHeight: 20, color: colors.inkSoft },
   bold: { fontFamily: fonts.semibold, color: colors.onSurface },
