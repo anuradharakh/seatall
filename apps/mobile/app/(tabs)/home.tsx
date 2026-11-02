@@ -20,6 +20,7 @@ export default function Home() {
       onViewAll={() => router.navigate("/plans")}
       onSetUpPrefs={nav.openOnboarding}
       onStartPlan={startPlan.open}
+      onOpenCurated={() => router.push("/curated")}
     />
   );
 }

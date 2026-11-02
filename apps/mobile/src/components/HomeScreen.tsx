@@ -25,6 +25,7 @@ type Props = {
   onViewAll?: () => void;           // the Plans tab
   onSetUpPrefs?: () => void;        // onboarding, offered to someone who has answered nothing (B4b)
   onStartPlan?: () => void;         // "Who's this plan with?" (V5); else straight to the private chat
+  onOpenCurated?: () => void;       // how curated events will work (V6, coming soon)
 };
 
 // The "Set up your preferences" card: only for someone who has answered nothing yet, until they tap Not now
@@ -58,7 +59,7 @@ const STATUS: Record<string, [string, string, string]> = {         // label, bac
   draft: ["Draft", "#EBDDC4", "#3F362E"],
 };
 
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated }: Props) {
   const startPlan = onStartPlan ?? (() => onStartChat());
   const setUp = useSetUpOffer(userId);
   const s = useStyles();
@@ -128,7 +129,8 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
       {/* Curated discovery: coming soon */}
       <View style={s.section}>
         <View style={s.sectionHead}><Feather name="star" size={12} color={colors.muted} /><Text style={s.kicker}>SeatAll curated discovery</Text></View>
-        <View style={s.curated} testID="home-curated">
+        <Pressable style={s.curated} testID="home-curated" onPress={onOpenCurated} disabled={!onOpenCurated}
+          accessibilityRole={onOpenCurated ? "button" : undefined}>
           <View style={s.curatedGlow} />
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <View style={s.curatedPill}><View style={s.curatedDot} /><Text style={s.curatedPillText}>Curated matches</Text></View>
@@ -136,7 +138,8 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
           </View>
           <Text style={s.curatedTitle}>Hand-picked nights out in Chicago, matched to your group.</Text>
           <Text style={s.curatedSub}>Events you can say yes to together. Not live yet.</Text>
-        </View>
+          {!!onOpenCurated && <Text style={s.curatedLink}>See how it will work ›</Text>}
+        </Pressable>
       </View>
 
       {/* Quick ideas */}
@@ -227,6 +230,7 @@ const useStyles = makeStyles((colors) => ({
   noticedTitle: { fontFamily: fonts.display, fontSize: 24, lineHeight: 27, color: colors.onSurface },
   noticedBody: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.inkSoft },
   curated: { padding: spacing.lg, borderRadius: radius.xl, overflow: "hidden", backgroundColor: "#1C1917", gap: spacing.md, borderWidth: 1, borderColor: "rgba(67,20,7,0.4)" },
+  curatedLink: { fontFamily: fonts.semibold, fontSize: 14, color: "#F1C6A8" },
   curatedGlow: { position: "absolute", right: -40, top: -47, width: 160, height: 160, borderRadius: 80, backgroundColor: "rgba(126,40,0,0.3)" },
   curatedPill: { flexDirection: "row", alignItems: "center", gap: 6, height: 25, paddingHorizontal: spacing.smd, borderRadius: radius.pill, backgroundColor: "rgba(255,219,207,0.2)", borderWidth: 1, borderColor: "rgba(255,219,207,0.3)" },
   curatedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#FFDBCF" },
