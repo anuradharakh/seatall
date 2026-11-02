@@ -59,7 +59,9 @@ export function useNav() {
 
   // Friends: find someone by @handle or email, or make a group (UX refresh step 11).
   const openAddFriend = useCallback(() => router.push("/friends/add"), [router]);
-  const openNewGroup = useCallback(() => router.push("/group/new"), [router]);
+  // With friend ids (the Friends tab's Select): Create group opens with them already picked.
+  const openNewGroup = useCallback((withIds?: string[]) => router.push(withIds?.length
+    ? { pathname: "/group/new", params: { with: withIds.join(",") } } : "/group/new"), [router]);
   // A group just made: its chat replaces the Create group screen, optionally with text ready to send.
   const openNewGroupChat = useCallback((g: MyGroup, prefill?: string) => {
     if (g.conversation_id) router.replace({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, ...(prefill ? { prefill } : {}) } });

@@ -85,8 +85,8 @@ export function AddFriendScreen({ user, onBack }: { user: User; onBack: () => vo
 }
 
 /** Create group in three steps: a name, then friends, then done (you're the admin). */
-export function NewGroupScreen({ user, onBack, onOpenChat }: {
-  user: User; onBack: () => void; onOpenChat: (g: MyGroup, prefill?: string) => void;
+export function NewGroupScreen({ user, preselected, onBack, onOpenChat }: {
+  user: User; preselected?: string[]; onBack: () => void; onOpenChat: (g: MyGroup, prefill?: string) => void;
 }) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -99,7 +99,12 @@ export function NewGroupScreen({ user, onBack, onOpenChat }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { getFriends(user.user_id).then(setFriends).catch((e) => setError(e.message)); }, [user.user_id]);
+  useEffect(() => {
+    getFriends(user.user_id).then((f) => {
+      setFriends(f);
+      if (preselected?.length) setPicked(f.filter((x) => preselected.includes(x.id)));
+    }).catch((e) => setError(e.message));
+  }, [user.user_id]);
 
   const list = (friends ?? []).filter((f) => !q || f.display_name.toLowerCase().includes(q.toLowerCase()) || f.handle.includes(q.toLowerCase().replace("@", "")));
   const toggle = (f: FriendPerson) => setPicked((p) => (p.some((x) => x.id === f.id) ? p.filter((x) => x.id !== f.id) : [...p, f]));
