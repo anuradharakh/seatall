@@ -8,5 +8,5 @@ export default function Landing() {
   const { users, user, ready, signIn } = useSession();
   const router = useRouter();
   if (ready && user) return <Redirect href="/home" />;
-  return <UserSelectScreen users={users} onSelectUser={(u) => { signIn(u); router.replace("/home"); }} />;
+  return <UserSelectScreen users={users} onSelectUser={(u) => { signIn(u); router.replace("/home"); }} onFindFriends={() => router.push("/find-friends")} />;
 }

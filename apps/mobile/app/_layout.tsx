@@ -47,9 +47,10 @@ function Shell() {
   const { user, ready } = useSession();
   const pathname = usePathname();
   const router = useRouter();
-  const onLanding = pathname === "/";
+  // the screens that work before sign-in: the landing screen and the optional Find friends step
+  const onLanding = pathname === "/" || pathname === "/find-friends";
 
-  // Only the landing screen works without someone signed in.
+  // Only those work without someone signed in.
   useEffect(() => {
     if (ready && !user && !onLanding) router.replace("/");
   }, [ready, user, onLanding, router]);
