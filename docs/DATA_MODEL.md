@@ -287,6 +287,7 @@ Membership changes (UX v2 / B-V6, decided 2026-11-02; `app/social/service.py`, n
 | `plan_prefs_source` | text | No | | IN (`self`, `stated_by_friend`) | A friend's statement never reaches the friend's profile (edge case #55) | GU-05 |
 | `invited_by` | uuid | No | | FK → `users` | | GU-03 |
 | `last_reminded_at` | timestamptz | No | | | "Jen hasn't responded — remind?" | |
+| `seen_at` | timestamptz | No | | | When this person first opened the plan: its plan screen (`GET /api/plans/{id}`), its plan chat, or the group chat it was started in (`chat/reads.mark_read`). Until then it's an **invitation** on the Plans tab; the organizer is set at creation. Migration `0012` (2026-11-02) filled it for the organizer and anyone who had answered | |
 | `attended` | boolean | No | | | After the event | SYS-08 |
 
 CHECK: exactly one of `user_id`, `guest_id`. UNIQUE `(plan_id, user_id)`, UNIQUE `(plan_id, guest_id)`.

@@ -167,6 +167,8 @@ export type PlanSummary = {
   group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
   is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
+  seen?: boolean;              // you've opened it (or organize it): no longer an invitation on the Plans tab
+  decided?: boolean;           // booked, or an event picked with a time: Upcoming on the Plans tab
 };
 
 export type AppNotification = {

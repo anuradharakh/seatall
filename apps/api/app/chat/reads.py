@@ -53,5 +53,17 @@ def mark_read(user_id: str, conversation_id: str, up_to: int | None = None) -> d
                 index_elements=[ConversationRead.conversation_id, ConversationRead.user_id],
                 set_={"last_read_message_id": func.greatest(ConversationRead.last_read_message_id, target),
                       "updated_at": func.now()}))
+        _opened_its_plans(s, uid, conv)
         return {"conversation_id": str(conv.id), "last_read_message_id": read_up_to(s, uid, conv.id),
                 "unread": unread_counts(s, uid, [conv.id])[conv.id]}
+
+
+def _opened_its_plans(session, uid: uuid.UUID, conv) -> None:
+    """Reading a plan's chat opens that plan; reading a group chat opens the group's current plans (Plans tab: they
+    stop being invitations). The private SeatAll chat opens nothing here."""
+    from app.db.models import Plan
+    from app.persistence.plans import CURRENT, mark_seen
+    if conv.kind == "plan":
+        mark_seen(session, uid, [conv.plan_id])
+    elif conv.kind == "group":
+        mark_seen(session, uid, list(session.scalars(select(Plan.id).where(Plan.group_id == conv.group_id, Plan.status.in_(CURRENT)))))

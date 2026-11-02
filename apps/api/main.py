@@ -130,7 +130,7 @@ def get_plan(plan_id: str, user_id: str):
     """A plan from the database. Only its participants may read it (real login: S12)."""
     from app.services import booking_sync
     booking_sync.reconcile_plan(plan_id)      # picks up a venue-side cancellation (throttled)
-    status, view = plan_store.get_plan_view(plan_id, user_id)
+    status, view = plan_store.get_plan_view(plan_id, user_id, opened=True)
     if status == "not_found":
         raise HTTPException(status_code=404, detail="Plan not found")
     if status == "forbidden":
