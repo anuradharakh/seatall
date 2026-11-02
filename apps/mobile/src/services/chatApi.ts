@@ -141,3 +141,8 @@ export const getSuggestions = (u: string) =>
   call<{ suggestions: Suggestion[] }>("/api/me/suggestions", u).then((r) => r.suggestions);
 export const resolveSuggestion = (u: string, id: string, accept: boolean) =>
   call<Suggestion>(`/api/me/suggestions/${id}/${accept ? "accept" : "dismiss"}`, u, { method: "POST" });
+// What SeatAll remembers about you (long-term notes, only you see them) and forgetting one.
+export type MemoryNote = { key: string; text: string; kind: string | null; last_used_at: string | null };
+export const getMemoryNotes = (u: string) => call<{ notes: MemoryNote[] }>("/api/me/notes", u).then((r) => r.notes);
+export const forgetMemoryNote = (u: string, key: string) =>
+  call<{ deleted: boolean }>(`/api/me/notes/${encodeURIComponent(key)}`, u, { method: "DELETE" });

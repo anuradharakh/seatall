@@ -1,90 +1,139 @@
 import Feather from "@react-native-vector-icons/feather";
-import React, { useEffect, useState } from "react";
+import { Image } from "expo-image";
+import { useFocusEffect } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getMyPlans, getSuggestions, resolveSuggestion } from "../services/chatApi";
+import { Mood, pictureFor } from "../moods";
+import { MemoryNote, forgetMemoryNote, getMe, getMemoryNotes, getMyMoods, getMyPlans, getSuggestions, resolveSuggestion } from "../services/chatApi";
 import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
 import { PlanSummary, Suggestion, User } from "../types";
 import { PreferencesPanel } from "./PreferencesPanel";
-import { Avatar, Badge, Body, Button, Caption, Card, Display, SectionLabel, toneFor } from "./ui";
+import { AgentAvatar, Avatar, Badge, Caption, ComingSoon, toneFor, useToast } from "./ui";
 
-// The Profile (the prototype's look; UX refresh step 11b): who you are, "Save to profile?" suggestions from chat,
-// your preference tiles, the Google Calendar connection (free/busy only) and past plans. Same calls as before.
+// The Profile (the v2 design handoff, screen 18): who you are, your preference tiles, your usual week, your moods,
+// "What SeatAll remembers" (the "Save to profile?" suggestions from chat and the notes it keeps, which you can
+// forget), the Google Calendar connection (free/busy only), past plans, and the account. Notification settings and
+// deleting an account have no backend yet, so they're shown as coming soon (decision D3).
 
 type Props = {
   user: User;
   onSwitchAccount: () => void;
   onLogout: () => void;
   onOpenPlan?: (plan: PlanSummary) => void;
-  onSetUpPrefs?: () => void;        // onboarding (B4b)
+  onSetUpPrefs?: () => void;        // onboarding (B4b): name, @username, tastes, usual times
+  onOpenMoods?: () => void;
+  onOpenMood?: (m: Mood) => void;
 };
 
-// Plans whose time has gone by (they left Home): tap to look back, read-only.
-function PastPlans({ userId, onOpen }: { userId: string; onOpen?: (plan: PlanSummary) => void }) {
+function SectionHead({ title, action, onAction, note, testID }: { title: string; action?: string; onAction?: () => void; note?: string; testID?: string }) {
   const s = useStyles();
-  const { colors } = useTheme();
-  const [plans, setPlans] = useState<PlanSummary[] | null>(null);
-  useEffect(() => { getMyPlans(userId, true).then(setPlans).catch(() => setPlans([])); }, [userId]);
-  if (!plans || plans.length === 0) return null;
   return (
-    <View style={{ gap: spacing.sm }}>
-      <SectionLabel>Past plans</SectionLabel>
-      <Card style={{ padding: 0 }}>
-        {plans.map((p, i) => (
-          <Pressable key={p.id} onPress={() => onOpen?.(p)} style={[s.pastRow, i > 0 && s.divider]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.pastTitle} numberOfLines={1}>{p.venue_name || p.title || "A plan"}</Text>
-              <Caption numberOfLines={1}>
-                {p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: p.timezone }) : ""}
-                {p.group_name ? ` · ${p.group_name}` : ""}
-              </Caption>
-            </View>
-            {p.booked && <Badge label="Booked" tone="green" />}
-            <Feather name="chevron-right" size={16} color={colors.faint} />
-          </Pressable>
-        ))}
-      </Card>
+    <View style={s.sectionHead}>
+      <Text style={s.sectionTitle}>{title}</Text>
+      {action && onAction ? <Pressable onPress={onAction} hitSlop={8} testID={testID}><Text style={s.link}>{action}</Text></Pressable>
+        : note ? <Text style={s.note}>{note}</Text> : null}
     </View>
   );
 }
 
-// "Save to profile?": things you said in chat that SeatAll isn't sure should become permanent.
-function SuggestionsBlock({ userId }: { userId: string }) {
+// Your saved moods, side by side; the Moods tab has the rest.
+function MoodsRow({ userId, onOpen, onAll }: { userId: string; onOpen?: (m: Mood) => void; onAll?: () => void }) {
   const s = useStyles();
-  const [items, setItems] = useState<Suggestion[]>([]);
-  const load = () => getSuggestions(userId).then(setItems).catch(() => {});
-  useEffect(() => { load(); }, [userId]);
-  if (items.length === 0) return null;
-
-  const answer = async (id: string, accept: boolean) => {
-    await resolveSuggestion(userId, id, accept).catch(() => {});
-    load();
-  };
-
+  const [moods, setMoods] = useState<Mood[] | null>(null);
+  useFocusEffect(useCallback(() => { getMyMoods(userId).then(setMoods).catch(() => setMoods([])); }, [userId]));
+  if (!moods) return null;
   return (
-    <Card style={s.suggest}>
-      <Display style={{ fontSize: 22 }}>Save to profile?</Display>
-      {items.map((x, i) => (
-        <View key={x.id} style={[{ gap: 4, paddingTop: spacing.sm }, i > 0 && s.divider]}>
-          <Body muted style={{ fontSize: 13 }}>“{x.quote}”</Body>
-          <Text style={s.what}>{x.field.replace(/_/g, " ")}: {x.value}</Text>
-          <View style={s.row}>
-            <Button title="Save" small onPress={() => answer(x.id, true)} />
-            <Button title="Not now" small variant="outline" onPress={() => answer(x.id, false)} />
-          </View>
-        </View>
-      ))}
-    </Card>
+    <View style={{ gap: spacing.md }}>
+      <SectionHead title="Your moods" action={moods.length ? "View all" : "Create one"} onAction={onAll} testID="profile-moods-all" />
+      {moods.length === 0 ? <Text style={s.empty}>No moods yet. Pick a few pictures and SeatAll turns the feeling into a request.</Text> : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md }}>
+          {moods.map((m) => (
+            <Pressable key={m.id} onPress={() => onOpen?.(m)} style={s.moodCard} testID={`profile-mood-${m.id}`}>
+              <View style={s.moodImg}>
+                {!!pictureFor(m.pictures[0]) && <Image source={pictureFor(m.pictures[0])!.source} style={{ width: "100%", height: "100%" }} contentFit="cover" />}
+              </View>
+              <Text style={s.moodTitle} numberOfLines={1}>{m.title}</Text>
+              <Text style={s.moodSub}>{m.pictures.length} images</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
-function CalendarCard({ userId }: { userId: string }) {
+const NOTE_ICON: Record<string, React.ComponentProps<typeof Feather>["name"]> = { preference: "heart", habit: "clock", venue: "map-pin", norm: "users" };
+const KIND_LABEL: Record<string, string> = { preference: "Preference", habit: "Habit", venue: "A place", norm: "Group habit" };
+
+// "Save to profile?" (things you said in chat SeatAll isn't sure should stay) and the notes it keeps; forget any.
+function Remembers({ userId }: { userId: string }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const toast = useToast();
+  const [items, setItems] = useState<Suggestion[]>([]);
+  const [notes, setNotes] = useState<MemoryNote[] | null>(null);
+  const load = useCallback(() => {
+    getSuggestions(userId).then(setItems).catch(() => {});
+    getMemoryNotes(userId).then(setNotes).catch(() => setNotes([]));
+  }, [userId]);
+  useFocusEffect(load);
+
+  const answer = async (id: string, accept: boolean) => {
+    await resolveSuggestion(userId, id, accept).catch(() => {});
+    if (accept) toast.show("Saved to your profile");
+    load();
+  };
+  const forget = async (key: string) => {
+    try { await forgetMemoryNote(userId, key); setNotes((n) => (n ?? []).filter((x) => x.key !== key)); toast.show("Forgotten"); }
+    catch (e: any) { toast.show(e.message); }
+  };
+
+  return (
+    <View style={{ gap: spacing.md }}>
+      <SectionHead title="What SeatAll remembers" note="Only you see this" />
+      {items.map((x) => (
+        <View key={x.id} style={s.suggest} testID={`profile-suggestion-${x.id}`}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <AgentAvatar size={26} />
+            <Text style={s.suggestKicker}>SAVE TO PROFILE?</Text>
+          </View>
+          <Text style={s.suggestText}>You said "{x.quote}". Remember <Text style={{ fontFamily: fonts.bold }}>{x.field.replace(/_/g, " ")}: {x.value}</Text>?</Text>
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <Pressable onPress={() => answer(x.id, true)} style={[s.smallBtn, { backgroundColor: colors.brandPrimary }]}><Text style={[s.smallBtnText, { color: "#FFFFFF" }]}>Save</Text></Pressable>
+            <Pressable onPress={() => answer(x.id, false)} style={[s.smallBtn, s.smallBtnOutline]}><Text style={s.smallBtnText}>Dismiss</Text></Pressable>
+          </View>
+        </View>
+      ))}
+      {notes?.map((n) => (
+        <View key={n.key} style={s.memory} testID={`profile-note-${n.key}`}>
+          <View style={s.memoryIcon}><Feather name={NOTE_ICON[n.kind ?? ""] ?? "bookmark"} size={16} color={colors.brandPrimary} /></View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.memoryText}>{n.text}</Text>
+            <Text style={s.memoryMeta}>
+              {[KIND_LABEL[n.kind ?? ""], n.last_used_at ? `last used ${new Date(n.last_used_at).toLocaleDateString([], { month: "short", day: "numeric" })}` : null].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+          <Pressable onPress={() => forget(n.key)} style={s.forget} accessibilityLabel={`Forget: ${n.text}`} testID={`profile-forget-${n.key}`}>
+            <Feather name="x" size={16} color={colors.muted} />
+          </Pressable>
+        </View>
+      ))}
+      {notes?.length === 0 && items.length === 0 && (
+        <Text style={[s.empty, { textAlign: "center", paddingVertical: spacing.lg }]}>Nothing saved. SeatAll asks before it remembers anything vague.</Text>
+      )}
+    </View>
+  );
+}
+
+function CalendarRow({ userId }: { userId: string }) {
   const s = useStyles();
   const { colors } = useTheme();
   const [cal, setCal] = useState<CalendarStatus | null>(null);
   const [calError, setCalError] = useState<string>("");
   const [calendars, setCalendars] = useState<GoogleCalendar[]>([]);
+  const [managing, setManaging] = useState(false);
 
   const fetchStatus = () => { getCalendarStatus(userId).then(setCal).catch(() => {}); };
   useEffect(fetchStatus, [userId]);
@@ -100,7 +149,7 @@ function CalendarCard({ userId }: { userId: string }) {
     const problem = await startCalendarConnect(userId);
     if (problem) setCalError(problem);
   };
-  const disconnect = async () => { await disconnectCalendar(userId); fetchStatus(); };
+  const disconnect = async () => { await disconnectCalendar(userId); setManaging(false); fetchStatus(); };
   const toggle = async (id: string) => {
     const next = calendars.map((c) => (c.id === id ? { ...c, selected: !c.selected } : c));
     const chosen = next.filter((c) => c.selected).map((c) => c.id);
@@ -110,21 +159,31 @@ function CalendarCard({ userId }: { userId: string }) {
     try { await selectCalendars(userId, chosen); } catch (e: any) { setCalError(e.message); fetchStatus(); }
   };
 
-  return (
-    <Card style={{ gap: spacing.sm }}>
-      <View style={s.row}>
-        <View style={s.intIcon}><Feather name="calendar" size={18} color={colors.brandPrimary} /></View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.intTitle}>Google Calendar</Text>
-          <Caption style={{ color: cal?.connected ? colors.success : cal?.needs_reconnect ? colors.warning : colors.muted }}>
-            {cal?.connected ? `Connected${cal.email ? ` · ${cal.email}` : ""}` : cal?.needs_reconnect ? "Connection expired" : "Not connected"}
-          </Caption>
-        </View>
-        {cal?.connected && <Button title="Disconnect" small variant="secondary" onPress={disconnect} />}
-      </View>
+  const status = cal?.connected ? `Connected${cal.email ? ` · ${cal.email}` : ""}` : cal?.needs_reconnect ? "Connection expired"
+    : cal?.configured === false ? "Not set up on the server yet" : "Not connected";
+  const statusColor = cal?.connected ? colors.success : cal?.needs_reconnect ? colors.warning : colors.muted;
 
-      {cal?.connected ? (
-        <>
+  return (
+    <View style={s.integration} testID="profile-calendar">
+      <View style={s.intRow}>
+        <View style={s.intIcon}><Feather name="calendar" size={20} color={colors.brandPrimary} /></View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.intTitle}>Google Calendar</Text>
+          <Text style={[s.intStatus, { color: statusColor }]} numberOfLines={1}>{status}</Text>
+        </View>
+        {cal?.connected ? (
+          <Pressable onPress={() => setManaging((m) => !m)} style={[s.pillBtn, { backgroundColor: "#EAE7E7" }]} testID="profile-calendar-manage">
+            <Text style={s.pillText}>{managing ? "Done" : "Manage"}</Text>
+          </Pressable>
+        ) : (
+          <Pressable onPress={connect} disabled={cal?.configured === false} testID="profile-calendar-connect"
+            style={[s.pillBtn, { backgroundColor: colors.brandPrimary }, cal?.configured === false && { opacity: 0.45 }]}>
+            <Text style={[s.pillText, { color: "#FFFFFF" }]}>{cal?.needs_reconnect ? "Reconnect" : "Connect"}</Text>
+          </Pressable>
+        )}
+      </View>
+      {cal?.connected && managing && (
+        <View style={{ gap: 4 }}>
           <Caption>SeatAll only sees when you're busy, never event details. Choose the calendars that count:</Caption>
           {calendars.map((c) => (
             <Pressable key={c.id} onPress={() => toggle(c.id)} style={s.calRow}>
@@ -132,84 +191,166 @@ function CalendarCard({ userId }: { userId: string }) {
               <Text style={s.calName} numberOfLines={1}>{c.summary}{c.primary ? " (primary)" : ""}</Text>
             </Pressable>
           ))}
-        </>
-      ) : cal?.needs_reconnect ? (
-        <>
-          <Caption>Your connection{cal.email ? ` (${cal.email})` : ""} expired, so SeatAll can't see when you're free.</Caption>
-          <View style={s.row}>
-            <Button title="Reconnect Google Calendar" small onPress={connect} />
-            <Button title="I've reconnected, refresh" small variant="ghost" onPress={fetchStatus} />
-          </View>
-        </>
-      ) : (
-        <>
-          <Caption>
-            {cal?.configured === false
-              ? "Calendar sync isn't configured on the server yet."
-              : "Connect your calendar so SeatAll can find times that actually work, for you or your whole group."}
-          </Caption>
-          <View style={s.row}>
-            <Button title="Connect Google Calendar" small disabled={cal?.configured === false} onPress={connect} />
-            <Button title="I've connected, refresh" small variant="ghost" onPress={fetchStatus} />
-          </View>
-        </>
+          <Pressable onPress={disconnect} hitSlop={6} style={{ alignSelf: "flex-start", marginTop: 4 }}><Text style={[s.link, { color: colors.error }]}>Disconnect</Text></Pressable>
+        </View>
+      )}
+      {!cal?.connected && cal?.configured !== false && (
+        <Pressable onPress={fetchStatus} hitSlop={6} style={{ alignSelf: "flex-start" }}>
+          <Text style={s.refresh}>{cal?.needs_reconnect ? "I've reconnected, refresh" : "I've connected, refresh"}</Text>
+        </Pressable>
       )}
       {!!calError && <Text style={s.err}>{calError}</Text>}
-    </Card>
+    </View>
   );
 }
 
-export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan, onSetUpPrefs }: Props) {
+// Plans whose time has gone by (they left Home): tap to look back, read-only.
+function PastPlans({ userId, onOpen }: { userId: string; onOpen?: (plan: PlanSummary) => void }) {
   const s = useStyles();
-  const full = [user.name, user.last_name].filter(Boolean).join(" ");
+  const { colors } = useTheme();
+  const [plans, setPlans] = useState<PlanSummary[] | null>(null);
+  useEffect(() => { getMyPlans(userId, true).then(setPlans).catch(() => setPlans([])); }, [userId]);
+  if (!plans || plans.length === 0) return null;
+  return (
+    <View style={{ gap: spacing.md }}>
+      <SectionHead title="Past plans" />
+      <View style={s.list}>
+        {plans.map((p, i) => (
+          <Pressable key={p.id} onPress={() => onOpen?.(p)} style={[s.pastRow, i > 0 && s.divider]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.pastTitle} numberOfLines={1}>{p.venue_name || p.title || "A plan"}</Text>
+              <Caption numberOfLines={1}>
+                {p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: p.timezone }) : ""}
+                {p.group_name ? ` · ${p.group_name}` : ""}
+              </Caption>
+            </View>
+            {p.booked && <Badge label="Booked" tone="green" />}
+            <Feather name="chevron-right" size={16} color={colors.faint} />
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan, onSetUpPrefs, onOpenMoods, onOpenMood }: Props) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const [handle, setHandle] = useState<string | null>(null);
+  const [fullName, setFullName] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    getMe(user.user_id).then((m) => { setHandle(m.handle); setFullName(m.full_name || null); }).catch(() => {});
+  }, [user.user_id]));
+  const full = fullName || [user.name, user.last_name].filter(Boolean).join(" ");
+
   return (
     <ScrollView style={s.root} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} testID="profile-screen">
       <View style={s.head}>
-        <View style={s.ring}><Avatar name={full} tone={toneFor(user.name)} size={96} /></View>
-        <Display style={{ fontSize: 30, marginTop: spacing.sm }}>{full}</Display>
-        {!!user.email && <Caption>{user.email}</Caption>}
-        <View style={{ alignSelf: "center", marginTop: 4 }}>
-          <Badge label={user.account_label || user.member_type.replace(/_/g, " ")} tone="peach" />
+        <View>
+          <View style={s.ring}><Avatar name={full} tone={toneFor(user.name)} size={104} /></View>
+          {!!onSetUpPrefs && (
+            <Pressable onPress={onSetUpPrefs} style={s.editBadge} accessibilityLabel="Edit profile">
+              <Feather name="edit-2" size={14} color="#FFFFFF" />
+            </Pressable>
+          )}
         </View>
+        <Text style={s.name}>{full}</Text>
+        <Text style={s.handle}>{[handle ? `@${handle}` : null, "Chicago"].filter(Boolean).join(" · ")}</Text>
+        {!!onSetUpPrefs && <Pressable onPress={onSetUpPrefs} hitSlop={6} testID="profile-edit"><Text style={[s.link, { fontSize: 15 }]}>Edit profile</Text></Pressable>}
       </View>
-
-      <SuggestionsBlock userId={user.user_id} />
 
       <PreferencesPanel userId={user.user_id} onSetUp={onSetUpPrefs} />
 
-      <View style={{ gap: spacing.sm }}>
-        <SectionLabel>Integrations</SectionLabel>
-        <CalendarCard userId={user.user_id} />
+      <MoodsRow userId={user.user_id} onOpen={onOpenMood} onAll={onOpenMoods} />
+
+      <Remembers userId={user.user_id} />
+
+      <View style={{ gap: spacing.md }}>
+        <SectionHead title="Integrations" />
+        <CalendarRow userId={user.user_id} />
+      </View>
+
+      <View style={{ gap: 4 }}>
+        <View style={[s.sectionHead, { marginBottom: spacing.sm }]}>
+          <Text style={s.sectionTitle}>Notifications</Text>
+          <ComingSoon inline />
+        </View>
+        {[["Plan updates", "Get notified when a group plan changes"], ["Invite responses", "When friends accept or decline your plans"]].map(([title, sub], i) => (
+          <View key={title} style={[s.notif, i > 0 && s.divider]} accessibilityState={{ disabled: true }}>
+            <View style={{ flex: 1, opacity: 0.6 }}>
+              <Text style={s.notifTitle}>{title}</Text>
+              <Text style={s.notifSub}>{sub}</Text>
+            </View>
+            <View style={s.toggle}><View style={s.knob} /></View>
+          </View>
+        ))}
+        <Caption>For now you get every alert in the bell.</Caption>
       </View>
 
       <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
 
       <View style={s.actions}>
-        <Button title="Switch account" icon="users" variant="secondary" onPress={onSwitchAccount} />
-        <Pressable onPress={onLogout} hitSlop={8} accessibilityRole="button"><Text style={s.logout}>Log out</Text></Pressable>
+        <Pressable onPress={onSwitchAccount} hitSlop={8} accessibilityRole="button" testID="profile-switch"><Text style={s.action}>Switch account</Text></Pressable>
+        <Pressable onPress={onLogout} hitSlop={8} accessibilityRole="button" testID="profile-logout"><Text style={s.action}>Log out</Text></Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }} accessibilityState={{ disabled: true }}>
+          <Text style={[s.action, { color: "#C96A6A", opacity: 0.6, fontSize: 15 }]}>Delete account</Text>
+          <ComingSoon inline />
+        </View>
       </View>
     </ScrollView>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
-  root: { flex: 1, backgroundColor: colors.surface },
-  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xl, maxWidth: 760, width: "100%", alignSelf: "center" },
-  head: { alignItems: "center", gap: 4 },
-  ring: { padding: 4, borderRadius: 56, borderWidth: 2, borderColor: colors.peachDeep },
-  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
-  divider: { borderTopWidth: 1, borderTopColor: colors.hairSoft },
-  suggest: { gap: spacing.sm, backgroundColor: colors.surfaceTertiary, borderColor: colors.peachDeep },
-  what: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
-  intIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
-  intTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
+  root: { flex: 1, backgroundColor: colors.surfaceDetail },
+  content: { padding: spacing.lg, paddingTop: 20, paddingBottom: spacing["3xl"], gap: 26, maxWidth: 760, width: "100%", alignSelf: "center" },
+  head: { alignItems: "center", gap: 6 },
+  ring: { padding: 3, borderRadius: 60, borderWidth: 2, borderColor: "#F3DFCE" },
+  editBadge: { position: "absolute", right: -2, bottom: -2, width: 34, height: 34, borderRadius: 17, borderWidth: 3, borderColor: colors.surfaceDetail, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
+  name: { fontFamily: fonts.display, fontSize: 30, lineHeight: 33, color: colors.onSurface, marginTop: spacing.smd, textAlign: "center" },
+  handle: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted },
+  sectionHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm },
+  sectionTitle: { flexShrink: 1, fontFamily: fonts.display, fontSize: 26, color: colors.onSurface },
+  link: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brandPrimary },
+  note: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.faint },
+  empty: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, color: colors.muted },
+  moodCard: { width: 180, gap: spacing.sm },
+  moodImg: { width: 180, height: 180, borderRadius: radius.mdl, overflow: "hidden", backgroundColor: colors.surfaceInverse },
+  moodTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
+  moodSub: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.muted, marginTop: -6 },
+  suggest: { backgroundColor: "#FFF9F2", borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.brandPrimary, borderRadius: 18, padding: 14, gap: spacing.sm },
+  suggestKicker: { fontFamily: fonts.bold, fontSize: 10.5, letterSpacing: 1.2, color: colors.brandPrimary },
+  suggestText: { fontFamily: fonts.regular, fontSize: 14.5, lineHeight: 21, color: colors.onSurface },
+  smallBtn: { height: 38, paddingHorizontal: spacing.lg, borderRadius: 10, justifyContent: "center" },
+  smallBtnOutline: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
+  smallBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.inkSoft },
+  memory: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.mdl, paddingVertical: spacing.md, paddingHorizontal: 14 },
+  memoryIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  memoryText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.onSurface },
+  memoryMeta: { fontFamily: fonts.regular, fontSize: 11.5, color: colors.faint, marginTop: 2 },
+  forget: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#F6F3F2", alignItems: "center", justifyContent: "center" },
+  integration: { backgroundColor: "#F6F3F2", borderRadius: radius.lg, borderWidth: 1, borderColor: "rgba(224,192,181,0.3)", paddingVertical: 14, paddingHorizontal: spacing.lg, gap: spacing.smd },
+  intRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  intIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  intTitle: { fontFamily: fonts.regular, fontSize: 16, color: colors.onSurface },
+  intStatus: { fontFamily: fonts.regular, fontSize: 13 },
+  pillBtn: { height: 40, paddingHorizontal: spacing.lg, borderRadius: radius.pill, justifyContent: "center" },
+  pillText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
+  refresh: { fontFamily: fonts.medium, fontSize: 12.5, color: colors.muted },
   calRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: 6 },
   calBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   calBoxOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   calName: { flex: 1, fontFamily: fonts.regular, fontSize: 13.5, color: colors.onSurface },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  notif: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 14 },
+  notifTitle: { fontFamily: fonts.regular, fontSize: 16, color: colors.onSurface },
+  notifSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
+  toggle: { width: 52, height: 32, borderRadius: 16, backgroundColor: colors.border, opacity: 0.6 },
+  knob: { position: "absolute", top: 3, left: 3, width: 26, height: 26, borderRadius: 13, backgroundColor: "#FFFFFF" },
+  divider: { borderTopWidth: 1, borderTopColor: colors.hairSoft },
+  list: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.hairSoft, overflow: "hidden" },
   pastRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
   pastTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
-  actions: { gap: spacing.lg, alignItems: "center" },
-  logout: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brandSecondary },
+  actions: { gap: spacing.md, alignItems: "center", paddingTop: spacing.sm },
+  action: { fontFamily: fonts.regular, fontSize: 16, color: colors.inkSoft },
 }));
