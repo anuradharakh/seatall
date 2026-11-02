@@ -29,7 +29,7 @@ Delete account, "Invite" someone not on SeatAll.
 | Step | What | Why | Schema |
 |---|---|---|---|
 | B-V1 | `PUT /api/me` for full name and @username (format, unique, case-insensitive). **Built**: the first name shown follows the full name's first word; a taken @username is 409; `seatall`, `everyone`, `admin` and a few others are reserved ("@SeatAll" calls the agent); `GET /api/me` gains `full_name` | Onboarding step 1, Profile edit | none (users columns exist) |
-| B-V2 | `activity_interests` in `GET/PUT /api/me/preferences`, values from `outings.yaml` activities | "What do you love to do?" tiles | none (column exists, unused) |
+| B-V2 | `activity_interests` in `GET/PUT /api/me/preferences`, values from `outings.yaml` activities. **Built**: ids checked against the sheet, `choices.activities` lists them; the 21 tiles map to ids in V3. The agent doesn't read it yet (a later agent step) | "What do you love to do?" tiles | none (column exists, unused) |
 | B-V3 | The weekly grid (Mon–Sun × morning / afternoon / evening) | Onboarding step 4, Profile week strip | **decision for Anu**: finer than `preferred_times` (6 values). Options: day-level values in `preferred_times` (CHECK and `plan_availability._from_preferred` change) or a new column |
 | B-V4 | `trigger_kind` on chat messages a nudge posted (join `agent_triggers.message_id`) | Dashed "spoke up · everyone voted" bubbles | none |
 | B-V5 | 1:1 chats between people (a new conversation kind) | Friend profile Message, Messages "Direct" filter | new kind + CHECK, Anu |
