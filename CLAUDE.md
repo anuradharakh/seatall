@@ -56,6 +56,7 @@ make eval-validate  # check the agent scenarios in apps/api/evals/scenarios (no 
 make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
 make demo         # a demo-ready machine: db-up, migrate, reset-demo (asks), seed-events; then make api / booking / web
 make seed-events  # ~24 made-up demo events dated from today (local only, no API calls)
+make e2e          # browser end-to-end tests (Playwright, apps/mobile/e2e) against the running api + web; makes and removes "E2E …" data
 ```
 
 Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `seatall-postgres`.

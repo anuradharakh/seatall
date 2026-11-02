@@ -116,6 +116,9 @@ reset-demo: ## DELETE all local plans, chats and groups, then reload the 4 demo 
 	@read -p "This deletes ALL local plans, chats and groups (people and calendars are kept). Type 'yes' to continue: " ans; [ "$$ans" = "yes" ] || { echo "Cancelled"; exit 1; }
 	@cd $(API_DIR) && $(VPY) -m scripts.reset_demo
 
+e2e: ## Browser end-to-end tests (Playwright, headless): start make api, make booking and make web first; makes and removes its own "E2E …" data
+	@cd apps/mobile && npx playwright test $(ARGS)
+
 demo: ## A demo-ready machine: start Postgres, migrate, reset the demo data (asks first), load demo events; then start api, booking and web
 	@$(MAKE) --no-print-directory db-up
 	@$(MAKE) --no-print-directory migrate

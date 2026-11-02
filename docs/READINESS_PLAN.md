@@ -62,12 +62,12 @@ two columns in C8 and C9.
 
 | # | Gap | Fix | Owner |
 |---|---|---|---|
-| D1 | The events table is empty locally, so events features find nothing | A **demo events seed**: `make seed-events` loads a fixed JSON of ~40 real-looking Chicago events (no API calls, no cost), and the live `make ingest` stays for real data | us + Anu |
-| D2 | Local booking venues only have dinner seatings (17:00–21:30), though master supports brunch/lunch | Re-seed the booking service from master's slot templates (`make migrate` + its seed) and add it to `make fresh` | Alberto |
+| D1 | **Built (P1):** `make seed-events` (apps/events/scripts/seed_demo.py): 24 made-up events dated from today, labelled "SeatAll demo data", local only, each run replacing the last. Was: the events table is empty locally, so events features find nothing | A **demo events seed**: `make seed-events` loads a fixed JSON of ~40 real-looking Chicago events (no API calls, no cost), and the live `make ingest` stays for real data | us + Anu |
+| D2 | **Settled (P1), no code:** a venue's seatings are picked once, when it's first registered, so old local venues kept dinner only; `make demo` (its reset) empties the booking service's venues, and they register again with brunch and lunch. Was: local booking venues only have dinner seatings (17:00–21:30), though master supports brunch/lunch | Re-seed the booking service from master's slot templates (`make migrate` + its seed) and add it to `make fresh` | Alberto |
 | D3 | `test_book_endpoint::…offers_other_times_when_full` fails on master (11 am now has a table) | **Done (P0):** the test asks for 03:00, which no venue serves | us |
 | D4 | Old test plans clutter local data and never expire | **Rule decided and built (P0, Beste 2026-11-02):** no time, no booking and no message or change for 14 days → folded away on the Plans tab ("Show older plans"), left off Home, never cancelled. `make reset-demo` still clears local test data (run it yourself: it deletes every local plan) | done; reset by hand |
 | D4b | Too many old drafts and chats to wade through | **Built (P0):** the organizer deletes a draft from its card, or all their older drafts at once; it's cancelled for everyone and its chats leave Messages (cancelled plans' chats are hidden there). The Plans tab now loads up to 200 plans | done |
-| D5 | One command to a demo-ready machine | `make demo` = db-up, migrate, reset-demo, seed-events, booking seed, start api + booking + web | us |
+| D5 | **Built (P1):** `make demo` (Postgres, migrate, reset (asks), demo events). One command to a demo-ready machine | `make demo` = db-up, migrate, reset-demo, seed-events, booking seed, start api + booking + web | us |
 
 ---
 
@@ -87,7 +87,7 @@ We test in four layers; each edge case lives in the cheapest layer that can catc
 Every case is a **who × plan state × action**. Who: organizer, invitee (not opened / opened), group admin, member,
 someone who left, someone who declined. Plan state: draft (no time, no place), planning (options), ready to book,
 booked, venue-cancelled, event plan, cancelled, past. Below are the cases we will write down and cover (IDs go into
-`docs/QA_TEST_PLAN.md` §8, with the layer that covers each).
+`docs/QA_TEST_PLAN.md` §5d, with the layer that covers each).
 
 **Invitations and the Plans tab** (PR #46)
 - E1 Invited in a group chat, never opened → Invitations; opening the group chat → Drafts (L1 ✓, L3)
@@ -133,7 +133,7 @@ booked, venue-cancelled, event plan, cancelled, past. Below are the cases we wil
 - E29 Sign out and in as someone else → no data from the last person on screen
 - E30 A URL to someone else's plan → 403, a friendly "not your plan"
 
-### 4.2 The new end-to-end tests (L3)
+### 4.2 The new end-to-end tests (L3) — first three built in P1 (`make e2e`; QA_TEST_PLAN §5d)
 
 Playwright against `make demo` data, in `apps/mobile/e2e/`, `make e2e`. The agent is replaced by recorded replies
 (the same replay idea as the scenarios), so they run without Gemini, fast and free. First set, one test each:
@@ -148,7 +148,7 @@ preference edit; the events card → Get tickets (E17).
 | Phase | Steps | Needs first |
 |---|---|---|
 | **P0 Clean base** (1–2 days) | D3 test fix; D4 reset + stale-plan decision; A8 docs; C10 Message → "Plan with" and remove C3, C4, rhythm/online | the drop verdicts |
-| **P1 Test harness** (2–3 days) | D1 events seed; D2 booking seed; D5 `make demo`; L3 Playwright set-up with the first 3 flows; write §4.1 cases into QA_TEST_PLAN §8 | — |
+| **P1 Test harness** (2–3 days) | D1 events seed; D2 booking seed; D5 `make demo`; L3 Playwright set-up with the first 3 flows; write §4.1 cases into QA_TEST_PLAN §5d | — |
 | **P2 Cheap real features** (2–3 days) | C1, C7, C11, C13, A6, A7 (no schema) | — |
 | **P3 Agent** (3–4 days) | A1, A2 (+ E22), A5; run `make eval-scenarios` 3× and record | Gemini access |
 | **P4 Schema features** (2 days) | C8 mute, C9 notification settings | Anu's review |

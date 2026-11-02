@@ -346,6 +346,50 @@ Design: `SeatAll UX Design/Plans Tab - Overview.png`. Every current plan (not ca
 
 ---
 
+## 5d. Edge cases and where they're tested (docs/READINESS_PLAN.md §4)
+
+Every case is a **who × plan state × action**, tested in the cheapest layer that catches it: **L1** code tests
+(`make test`), **L2** agent scenarios (`make eval-scenarios`, real Gemini), **L3** browser end-to-end tests
+(`make e2e`, Playwright, needs `make api`, `make booking`, `make web` running), **L4** the team's two-browser run.
+"✓" = an automated test covers it today; "Partly" = some of it; "To do" = no test yet.
+
+| ID | Case | Layer | Covered by | Status |
+|---|---|---|---|---|
+| E1 | Invited in a group chat, never opened → Invitations; reading the group chat → Drafts | L1, L3 | `test_plans_tab_sections::…group_chat_opens…` | ✓ L1; L3 to do |
+| E2 | Invited from a private chat → `invited` alert + Invitations; opening → Drafts, not answered | L1, L3 | `test_plans_tab_sections`, `e2e/invitation.spec.ts` (E2E-02) | ✓ (the alert's tap: to do) |
+| E3 | Invited, then removed by the organizer before opening → gone from the tab | L1 | — | To do |
+| E4 | Opened, then the time moves (answers reset) → stays in Drafts; "Are you in?" asks again | L1, L3 | — | To do |
+| E5 | Two plans in one group → two cards; reading the group chat opens both | L1 | `test_plans_tab_sections` (one plan) | Partly |
+| E6 | A booked plan the invitee never opened → still an invitation; opening shows the booking | L3 | — | To do |
+| E7 | The admin tries to leave → told to hand on admin; hands on, then leaves | L1, L3 | `test_group_membership`, `e2e/group-info.spec.ts` (E2E-03) | ✓ |
+| E8 | The organizer of an open group plan leaves → refused until handed off | L1 | `test_group_membership` | ✓ |
+| E9 | A member with a vote leaves → vote removed, organizer told | L1 | `test_group_membership` (the decline) | Partly (vote) |
+| E10 | Someone who left is added back → in the chat again | L1 | `test_group_membership` | ✓ |
+| E11 | The last member leaves → group archived, gone from lists | L1 | `test_group_membership` | ✓ |
+| E12 | A tie at the top → either may be booked (today's rule) | L1 | vote rule tests (`plan_status.vote_refusal`) | ✓ |
+| E13 | The organizer books while a guest changes their vote → re-checked at the yes | L1 | `test_booking_warnings` | ✓ |
+| E14 | The booking service is down → a clear message, nothing saved as booked | L2, L1 | scenario `scout_booking_service_down` | ✓ L2; the Book button: to do |
+| E15 | The venue cancels a booked plan → back to planning, the group told | L1 | `test_booking_sync` | ✓ |
+| E16 | People drop out of a booked plan → the organizer's alert says the table size no longer fits | L1 | RSVP rule tests (§5b) | ✓ |
+| E17 | An event plan → no Book button, "Get tickets", votes work | L3, L2 | — | To do (needs `make seed-events`) |
+| E18 | A plan in another time zone or a DST week | L2 | scenario `pacific_friday_at_8` | Partly |
+| E19 | A brunch request → only venues with brunch seatings | L2 | — | To do (after `make demo` re-registers venues) |
+| E20 | Nobody has a calendar or usual times → availability says so, invents nothing | L1 | `test_availability` | ✓ |
+| E21 | A search finds nothing → says so, invents nothing | L2 | scenario `search_fails_nothing_invented` | ✓ |
+| E22 | The events list is empty → says so, offers places | L2 | — | To do |
+| E23 | Someone's dietary need is never named in a group chat | L2, L4 | privacy scenarios (6) | ✓ L2; human read in L4 |
+| E24 | A non-organizer asks the agent to book or cancel → refused, says who can | L2 | scenarios `non_organizer_cannot_book`, `non_organizer_cancel_keeps_booking` | ✓ |
+| E25 | Gemini or Jev down → "Sorry, I couldn't finish that", the chat still works, Try again | L1, L3 | — | To do |
+| E26 | Two members vote within a second → both counted, both cards update | L4 | — | To do (L4) |
+| E27 | The organizer cancels while a guest has the plan open → the guest sees it cancelled on refresh | L4, L3 | — | To do |
+| E28 | The network drops mid-chat → nothing lost; reconnect replays what was missed | L1, L4 | `test_stream` (replay) | ✓ L1; L4 to do |
+| E29 | Sign out and in as someone else → nothing of the last person on screen | L3 | — | After S12 |
+| E30 | A link to someone else's plan → 403 and a friendly "not your plan" | L1, L3 | plan view tests (403) | Partly (the screen) |
+
+Browser end-to-end tests today (`apps/mobile/e2e/`): **E2E-01** sign in from the landing screen; **E2E-02** an invitation
+opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave. They make and remove their own
+"E2E …" data (`apps/api/scripts/e2e_seed.py`), with no agent.
+
 ## 6. Not in scope — features the team cut
 
 Allergies, age / 21+, accessibility, max travel, transport mode, voting deadlines / automatic booking thresholds, blocked users, favorite venues, mood boards, push notifications, SMS verification (cut in v9; `DATA_MODEL.md` §2.11).
