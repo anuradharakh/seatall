@@ -95,6 +95,29 @@ Hard negatives: `centered_cosine` 3/4, the others 2/4.
 
 In the eval each venue is centered on the mean of the other venues in the run. In the app the reference would be a fixed list of Place IDs (`src/reference.py`: fetched live, averaged in memory, never stored); that list still has to be chosen to resemble the venues being ranked.
 
+## The board's text, and the final board vector (2026-11-01)
+
+The board vector is 60% the mean of the picked images plus 40% the text, both embedded into one space. Ablation with the final method (centered cosine, 5 photos, 40 venues x 5 boards; `eval/experiments.py --text`; the weights were not tuned on the holdout). Mean Spearman over the 5 boards:
+
+| Board text | all 40 | tune | holdout |
+|---|---|---|---|
+| our full sentence, 60/40 (current) | **0.74** | 0.70 | 0.77 |
+| short keywords ("candlelit, intimate, warm low light, wine"), 60/40 | 0.72 | 0.70 | 0.75 |
+| no text (images only) | 0.67 | 0.64 | 0.69 |
+| text only, no images | 0.65 | 0.60 | 0.71 |
+| keywords only, no images | 0.61 | 0.59 | 0.61 |
+| image/text weight 80/20, 40/60, 20/80 | 0.71, 0.71, 0.68 | | |
+| the **wrong** board's sentence (control) | 0.26 | 0.20 | 0.37 |
+
+Decisions:
+- **Keep 60/40.** The curve is flat from 80/20 to 40/60 (differences of 0.03 are noise on 40 venues), and 60/40 is at or near the top.
+- **Short keywords work** almost as well as full sentences, so the app's optional box (up to 200 characters) is fine; no need to ask for sentences.
+- **No text is acceptable:** the images alone score 0.67, still above the old scores (0.61-0.65), but weaker on nightlife (0.46 vs 0.68) and upscale (0.72 vs 0.83) than with text. `scoring.board_embedding` with no text embedding uses the images at full weight. A nudge to add a few words is worth having.
+- **Text-only moods are not built:** text alone gets 0.65 but keywords alone are unstable (romantic 0.29), and images add about 0.09.
+- **The text steers strongly:** text that contradicts the pictures wrecks the ranking (control: 0.26, casual -0.27). A mood whose text mixes vibes simply gets the blend; the app should show people that their words shape the match.
+
+Caveats: 5 boards, 40 venues, the keyword versions were written by us (not real users), and the app's 10 bundled pictures are not the eval images.
+
 ## What is unfinished or unclear
 
 - **No venue side.** No venue photos, no venue embeddings, no user-to-venue score. This is the core missing piece. `VENUE_CATEGORIES` in the notebook is unused.

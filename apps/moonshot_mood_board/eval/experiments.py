@@ -33,10 +33,10 @@ def read_venues():
     return rows
 
 
-def venue_photo_embeddings(venues):
+def venue_photo_embeddings(venues, n=MAX_PHOTOS):
     """{venue_id: (n, dim) array}, photos fetched live and dropped right after embedding."""
     def one(v):
-        photos = fetch_photos(v["place_id"], n=MAX_PHOTOS)
+        photos = fetch_photos(v["place_id"], n=n)
         vecs = [emb.embed_image_bytes(p.data, p.mime_type) for p in photos]
         del photos
         return v["venue_id"], np.array(vecs)
@@ -122,6 +122,70 @@ def ceiling_and_random(ratings, keep, trials=500):
     return ceil, rand
 
 
+# What someone might type instead of our sentences (written before looking at any result).
+KEYWORDS = {
+    "romantic": "candlelit, intimate, warm low light, wine",
+    "nightlife": "packed, loud music, high energy, drinks",
+    "casual": "easygoing, relaxed, comfy seating, neighborhood spot",
+    "upscale": "white tablecloths, elegant, formal, special occasion",
+    "outdoor": "patio, rooftop, greenery, open-air",
+}
+
+
+def text_ablation(ratings, k=5):
+    """How much the board's text matters for the final method (centered cosine, fixed reference, 5 photos).
+
+    Variants: our full sentence at several image weights, no text (images only), text only, short keywords,
+    and the WRONG board's sentence (a negative control: it should hurt). Each venue is centered on the mean
+    of the other venues, as in score_venues. Reported on all 40 venues and on tune / holdout separately."""
+    venues = read_venues()
+    photos = venue_photo_embeddings(venues, n=k)
+    vv = venue_vectors(photos, k, False, None)
+    ids = sorted(vv)
+    ref = {v: scoring.reference_vector([vv[o] for o in ids if o != v]) for v in ids}
+    boards = [b for n in ("boards.json", "boards_round2.json") for b in json.loads((config.EVAL_DIR / n).read_text())]
+    names = [b["board_id"] for b in boards]
+    imgs = {b["board_id"]: [emb.mood_image_embedding(f) for f in b["images"]] for b in boards}
+    full = {b["board_id"]: b["text"] for b in boards}
+    wrong = {n: full[names[(i + 1) % len(names)]] for i, n in enumerate(names)}
+    embed = {}
+    def vec(text):
+        if text not in embed:
+            embed[text] = emb.embed_text(text)
+        return embed[text]
+
+    variants = {
+        "full text, 60/40 (current)": (full, 0.6),
+        "images only (no text)":      (full, 1.0),
+        "full text, 80/20":           (full, 0.8),
+        "full text, 40/60":           (full, 0.4),
+        "full text, 20/80":           (full, 0.2),
+        "text only (no images)":      (full, 0.0),
+        "keywords, 60/40":            (KEYWORDS, 0.6),
+        "keywords, 80/20":            (KEYWORDS, 0.8),
+        "keywords only (no images)":  (KEYWORDS, 0.0),
+        "WRONG board's text, 60/40":  (wrong, 0.6),
+    }
+    subsets = {"all": None, "tune": split_venues("tune"), "holdout": split_venues("holdout")}
+    print("\ncentered cosine, 5 photos; mean Spearman over the 5 boards vs the human mean")
+    print(f"{'variant':30}" + "".join(f"{n[:8]:>9}" for n in names) + f"{'ALL':>7}{'tune':>7}{'holdout':>9}{'p@5':>6}")
+    for name, (texts, w_img) in variants.items():
+        res = {}
+        for sub, keep in subsets.items():
+            per = []
+            for b in names:
+                bemb = scoring.board_embedding(imgs[b], vec(texts[b]), w_img, 1 - w_img)
+                sc = {v: scoring.centered_cosine(bemb, vv[v], ref[v]) for v in ids}
+                vs = sorted(v for v in ratings[b] if (keep is None or v in keep) and v in sc)
+                t = [np.mean(list(ratings[b][v].values())) for v in vs]
+                p = [sc[v] for v in vs]
+                per.append((spearman(t, p), precision_at_k(t, p)))
+            res[sub] = per
+        print(f"{name:30}" + "".join(f"{x[0]:9.2f}" for x in res["all"])
+              + f"{np.mean([x[0] for x in res['all']]):7.2f}{np.mean([x[0] for x in res['tune']]):7.2f}"
+              f"{np.mean([x[0] for x in res['holdout']]):9.2f}{np.mean([x[1] for x in res['all']]):6.2f}")
+
+
 def small_pools(ratings, k=5, sizes=(5, 8, 12), trials=300):
     """Robustness check of centering when the candidate pool is small, over all venues.
 
@@ -162,8 +226,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--subset", choices=("tune", "holdout", "all"), default="tune")
     ap.add_argument("--only", help="comma-separated variant names")
+    ap.add_argument("--text", action="store_true", help="board text ablation for the final method (all venues)")
     ap.add_argument("--pools", action="store_true", help="small-pool robustness check of centering (all venues)")
     args = ap.parse_args()
+    if args.text:
+        return text_ablation(load_ratings())
     if args.pools:
         return small_pools(load_ratings())
     keep = split_venues(args.subset)
