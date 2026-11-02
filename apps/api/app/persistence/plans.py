@@ -10,7 +10,7 @@ import logging
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.db.models import Booking, Conversation, Group, GroupMember, Guest, Plan, PlanOption, PlanParticipant, PlanVote, User
 from app.db.session import session_scope
@@ -96,7 +96,7 @@ def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = No
         session.add(plan)
         session.flush()
         session.add(PlanParticipant(
-            plan_id=plan.id, user_id=organizer, is_organizer=True, response_status="accepted",
+            plan_id=plan.id, user_id=organizer, is_organizer=True, response_status="accepted", seen_at=func.now(),
         ))
     gid = _uuid(group_id)
     if gid and plan.group_id != gid and session.get(Group, gid) is not None:
@@ -459,8 +459,18 @@ def plan_view(session, plan: Plan, viewer: uuid.UUID | None = None) -> dict:
     return view
 
 
-def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
-    """('ok', view) | ('not_found', None) | ('forbidden', None) for a participant check."""
+def mark_seen(session, user_id: uuid.UUID, plan_ids) -> None:
+    """This person has opened these plans (their screen, their plan chat or the group chat they live in): from now on
+    they are drafts or upcoming on the Plans tab, no longer invitations. Only the first time is kept."""
+    ids = [p for p in plan_ids if p]
+    if ids:
+        session.execute(update(PlanParticipant).where(PlanParticipant.plan_id.in_(ids), PlanParticipant.user_id == user_id,
+                                                      PlanParticipant.seen_at.is_(None)).values(seen_at=func.now()))
+
+
+def get_plan_view(plan_id: str, user_id: str, opened: bool = False) -> tuple[str, dict | None]:
+    """('ok', view) | ('not_found', None) | ('forbidden', None) for a participant check.
+    `opened`: the person is looking at the plan screen, so it stops being an invitation for them."""
     pid, uid = _uuid(plan_id), _uuid(user_id)
     if not pid:
         return "not_found", None
@@ -473,6 +483,8 @@ def get_plan_view(plan_id: str, user_id: str) -> tuple[str, dict | None]:
         )
         if not member:
             return "forbidden", None
+        if opened:
+            mark_seen(s, uid, [pid])
         return "ok", plan_view(s, plan, uid)
 
 
@@ -527,5 +539,10 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False) -> list[dict]:
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
                 "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
                 "is_past": is_past(plan),
+                # the Plans tab (decided 2026-11-02): an invitation until you open the plan, then a draft until it's
+                # decided: the table is booked, or an event was picked and the plan has a time
+                "seen": bool(me and (me.is_organizer or me.seen_at is not None)),
+                "decided": booking is not None or (plan.start_at is not None and s.scalar(select(PlanOption.id).where(
+                    PlanOption.plan_id == plan.id, PlanOption.source == "events").limit(1)) is not None),
             })
         return out

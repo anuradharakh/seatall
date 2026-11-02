@@ -127,6 +127,8 @@ class PlanParticipant(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     last_reminded_at: Mapped[datetime | None] = mapped_column(TS)
+    # first opened the plan (its screen, its plan chat or the group chat it lives in): until then it's an invitation
+    seen_at: Mapped[datetime | None] = mapped_column(TS)
     attended: Mapped[bool | None] = mapped_column(Boolean)
     created_at: Mapped[datetime] = created_at()
     updated_at: Mapped[datetime] = updated_at()

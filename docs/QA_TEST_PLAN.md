@@ -322,17 +322,17 @@ Status: **OK** = already right; **Fixed** = fixed with the RSVP screens. The thr
 
 ## 5c. The Plans tab, "My Plans" (every case)
 
-Design: `SeatAll UX Design/Plans Tab - Overview.png`. Every current plan (not cancelled, not over) is in exactly one section, decided by the person's own answer and the plan's facts. Past plans stay on the Profile.
+Design: `SeatAll UX Design/Plans Tab - Overview.png`. Every current plan (not cancelled, not over) is in exactly one section. Past plans stay on the Profile. **Rule changed 2026-11-02 (Beste):** a plan someone else put you in is an invitation until you *open* it (its plan screen, its plan chat, or the group chat it was started in: `plan_participants.seen_at`, migration `0012`), then a draft until it's *decided* (booked, or an event picked with a time), then upcoming. Nobody answers on this tab any more: "I'm in" / "can't make it" is in the chat's "Are you in?" card and on the plan screen.
 
 | ID | Case | Section and what it shows |
 |---|---|---|
-| P-01 | Invited (not the organizer), hasn't answered | **Invitations**: title or place, date, "Invited by X", **Accept** / **Decline**; NEW if it was created in the last day |
+| P-01 | Put in someone else's plan, not opened yet | **Invitations**: title or place, date, "Invited by X" (and the group), "Open to see the plan ›"; NEW if it was created in the last day. No Accept / Decline: tapping it opens the plan |
 | P-02 | Invited and declined | **You can't make it**: at the bottom, with "Change" (opens the plan) so they can rejoin |
-| P-03 | Accepted, or the organizer, with a time and a place (booked, chosen or top option) | **Upcoming plans**: CONFIRMED when booked, else PLANNING; title, place · time, people's initials, "N of M confirmed"; soonest first |
-| P-04 | Accepted, or the organizer, with no time or no place yet | **Drafts & pending**: "Time not set" / "Place to be decided" |
-| P-05 | Accept on an invitation | Saved; the card moves to Upcoming (or Drafts) without leaving the tab |
-| P-06 | Decline on an invitation | Asks first, with the same facts as the plan screen (who carries on, a vote removed, a booked table stays); then moves to "You can't make it" |
-| P-07 | A time move resets answers | The plan comes back under Invitations (they're asked again, rule R-09) |
+| P-03 | Opened (or the organizer), decided: the table is booked, or an event was picked and the plan has a time | **Upcoming plans**: the first as a photo card (status, faces, who's confirmed), the rest as smaller cards; soonest first |
+| P-04 | Opened (or the organizer), not decided yet (even with a time and places to vote on) | **Drafts & pending**: "You're organizing" or "Still being planned", plus "Your answer needed" while you haven't said whether you're in |
+| P-05 | Open an invitation (tap it, open its plan chat, or open the group chat it lives in) | It moves to Drafts (or Upcoming if already decided); opening is not answering |
+| P-06 | Answer in the chat or on the plan screen | "I'm in": stays where it is, the chip goes; "Can't make it": moves to "You can't make it" |
+| P-07 | A time move resets answers | Stays in Drafts (it's been opened); the chat's "Are you in?" card asks again (rule R-09) |
 | P-08 | Cancelled or over | Not listed (past plans: Profile) |
 | P-09 | No plans at all | "No plans yet" and Start a plan |
 | P-10 | Start a plan (button or +) | Opens the private chat with SeatAll in this tab, with a way back to My Plans |
