@@ -129,5 +129,5 @@ The sheet's numbers are the team's estimates: they only ever appear as "typical"
 
 **What a run costs (S24b2).** Every agent run logs Gemini's own token counts in the decision log (`point = usage`): model calls, input (and cached) tokens, output tokens and thinking tokens (Gemini 2.5 thinks; billed as output, not in `output_tokens`), the total, the routing mode and the sections. `scripts/usage_report.py` sums them by routing mode; `scripts/prompt_sizes.py` estimates the prompt and tool definitions per kind of outing.
 
-Not built yet: the event tools behind "ticket for a date" (`search_events`: SeatGeek, Luma, Bucket Listers, a demo feed; SeatAll never buys tickets, it gives a link), the bring-list, and the check that "dinner at Lou's" is at home only when Lou is in the group.
+Events are built (PR #40, `docs/events/`): `search_events` reads the events service's deduplicated `events.seatall_events` (SeatGeek, Choose Chicago, Grok/X, Luma, Muse) by dates, category, area or a mood, and `choose_event` puts one on the plan as an option with votes (the organizer's pick sets the time); SeatAll never buys tickets, it gives the event's link. Not built yet: the bring-list, and the check that "dinner at Lou's" is at home only when Lou is in the group.
 

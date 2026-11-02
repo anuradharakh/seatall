@@ -18,7 +18,9 @@ see `scripts/eval_yes.py`. Needs `JEV_API`.
 ## Agent scenarios: `scenarios/*.yaml` → `make eval-validate`
 
 One short chat per file, named after its `id`. `make eval-validate` checks every file without Gemini, Jev or a
-database (it runs in the test suite too). The runner that replays them through the real agent is the next step.
+database (it runs in the test suite too). `make eval-scenarios` plays them through the real agent (real Gemini, the
+test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 26 scenarios
+(2026-11-02); none covers the events tools yet (docs/READINESS_PLAN.md A2).
 
 ```yaml
 id: non_organizer_cannot_book          # = the file name
