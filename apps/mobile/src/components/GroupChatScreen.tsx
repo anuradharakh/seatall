@@ -26,6 +26,7 @@ type Props = {
   onOpenPlan?: (planId: string) => void;
   initialText?: string;            // filled into the box, never sent by itself (a new group's "plan your first gathering")
   onSuggestChange?: (planId: string) => void;   // the pinned card's "Suggest a change" (guests)
+  onOpenInfo?: () => void;         // a group chat's title opens Group info (V16)
 };
 
 // SeatAll's reply when a turn fails (/chat, the conversation API): its bubble offers Try again (v2)
@@ -40,7 +41,7 @@ const QUICK = [
   "@SeatAll who hasn't voted yet?",
 ];
 
-export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText, onSuggestChange }: Props) {
+export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText, onSuggestChange, onOpenInfo }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [messages, setMessages] = useState<ConvMessage[]>([]);
@@ -169,12 +170,13 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
     <View style={s.screen}>
       <View style={s.header}>
         <IconButton icon="arrow-left" onPress={onBack} testID="chat-back" />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title} numberOfLines={1}>{title}</Text>
+        <Pressable style={{ flex: 1, minHeight: 44, justifyContent: "center" }} onPress={onOpenInfo} disabled={!onOpenInfo}
+          accessibilityRole={onOpenInfo ? "button" : undefined} accessibilityLabel={onOpenInfo ? `${title}, group info` : undefined} testID="chat-title">
+          <Text style={s.title} numberOfLines={1}>{title}{!!onOpenInfo && <Text style={s.infoTag}>  info ›</Text>}</Text>
           <Caption numberOfLines={1}>
             {group ? group.members.map((m) => m.display_name).join(", ") : "Tag @SeatAll to plan"}
           </Caption>
-        </View>
+        </Pressable>
         {members.length > 1 ? <AvatarStack people={members} size={26} max={3} /> : null}
       </View>
 
@@ -539,6 +541,7 @@ const useStyles = makeStyles((colors) => ({
     borderBottomWidth: 1, borderBottomColor: colors.hairSoft,
   },
   title: { fontFamily: fonts.display, fontSize: 22, lineHeight: 26, color: colors.onSurface },
+  infoTag: { fontFamily: fonts.semibold, fontSize: 11, color: colors.brandPrimary },
   planBar: {
     flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm,
     backgroundColor: colors.paperDeep, borderBottomWidth: 1, borderBottomColor: colors.hairSoft,

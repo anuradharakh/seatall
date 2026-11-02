@@ -25,6 +25,7 @@ export default function Chat() {
       onOpenPlan={nav.openPlanId}
       initialText={prefill}
       onSuggestChange={(planId) => nav.openPlanStep(planId, "change")}
+      onOpenInfo={group ? () => nav.openGroupInfo(group.id) : undefined}
     />
   );
 }

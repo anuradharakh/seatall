@@ -75,6 +75,9 @@ export function useNav() {
     if (g.conversation_id) openChat(g.conversation_id, g.name, g.id);
   }, [openChat]);
 
+  // Group info (UX v2 / V16): members, open plan, add / make admin / leave.
+  const openGroupInfo = useCallback((groupId: string) => router.push({ pathname: "/group/[id]", params: { id: groupId } }), [router]);
+
   const findGroup = useCallback(async (groupId?: string | null) =>
     groupId ? (await getGroups(uid).catch(() => [] as MyGroup[])).find((g) => g.id === groupId) : undefined, [uid]);
 
@@ -106,6 +109,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo]);
 }

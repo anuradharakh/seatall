@@ -36,6 +36,14 @@ export const getGroups = (u: string) => call<{ groups: MyGroup[] }>("/api/me/gro
 export const searchUsers = (u: string, q: string) =>
   call<{ users: Person[] }>("/api/users/search", u, undefined, { q }).then((r) => r.users);
 export const addFriend = (u: string, handle: string) => call<Person>("/api/me/friends", u, post({ handle }));
+// After a group is made (B-V6): any member adds a friend; the admin hands the role on; anyone leaves (409 with the
+// reason when the admin or an open plan's organizer tries).
+export const addGroupMember = (u: string, groupId: string, memberId: string) =>
+  call<MyGroup>(`/api/groups/${groupId}/members`, u, post({ user_id: memberId }));
+export const makeGroupAdmin = (u: string, groupId: string, memberId: string) =>
+  call<MyGroup>(`/api/groups/${groupId}/admin`, u, post({ user_id: memberId }));
+export const leaveGroup = (u: string, groupId: string) =>
+  call<{ left: boolean; declined_plans: string[] }>(`/api/groups/${groupId}/leave`, u, { method: "POST" });
 export const createGroup = (u: string, name: string, memberIds: string[]) =>
   call<MyGroup>("/api/groups", u, post({ name, member_ids: memberIds }));
 
