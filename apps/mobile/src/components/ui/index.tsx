@@ -44,7 +44,8 @@ export function Button({ title, onPress, variant = "primary", icon, loading, dis
       testID={testID}
       onPress={onPress}
       disabled={disabled || loading}
-      style={({ pressed }) => [s.btn, small && s.btnSmall, { backgroundColor: bg[variant], opacity: disabled ? 0.5 : pressed ? 0.85 : 1 }, variant === "outline" && { borderWidth: 1, borderColor: colors.border }, style]}
+      hitSlop={small ? 6 : undefined}
+      style={({ pressed }) => [s.btn, small && s.btnSmall, { backgroundColor: pressed && variant === "primary" ? colors.brandSecondary : bg[variant], opacity: disabled ? 0.45 : pressed && variant !== "primary" ? 0.85 : 1 }, variant === "outline" && { borderWidth: 1, borderColor: colors.border }, style]}
     >
       {loading ? <ActivityIndicator color={fg[variant]} /> : (
         <>
@@ -207,7 +208,7 @@ export function Badge({ label, tone = "peach", testID }: { label: string; tone?:
   }[tone];
   return (
     <View testID={testID} style={{ backgroundColor: map.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, alignSelf: "flex-start" }}>
-      <Text style={{ fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: map.fg }}>{label}</Text>
+      <Text style={{ fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8, textTransform: "uppercase", color: map.fg }}>{label}</Text>
     </View>
   );
 }
@@ -283,7 +284,7 @@ const useStyles = makeStyles((colors) => ({
   muted: { color: colors.muted },
   caption: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, color: colors.muted },
   btn: { minHeight: 50, borderRadius: radius.md, paddingHorizontal: spacing.xl, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
-  btnSmall: { minHeight: 38, paddingHorizontal: spacing.lg, borderRadius: radius.sm + 4 },
+  btnSmall: { minHeight: 38, paddingHorizontal: spacing.lg, borderRadius: radius.sm },
   btnText: { fontFamily: fonts.semibold, fontSize: 15, letterSpacing: -0.1 },
   btnTextSmall: { fontSize: 13 },
   chip: { height: 36, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },

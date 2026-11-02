@@ -19,6 +19,19 @@ export const COLORS = {
   clayInk: "#5A1A04", // text-on-peach
   hairSoft: "#F0E1CB", // softer border for dividers
 
+  // UX v2 (the design handoff's tokens, 2026-11-01)
+  paperLight: "#FCF9F8", // ground of detail screens (tabs keep bg)
+  soft: "#F6F3F2", // soft grey fill
+  peachAlt: "#F3DFCE", // second peach fill
+  borderCool: "#EAE7E7", // grey border on light screens
+  primaryDeep: "#7E2800", // deepest rust (headlines on peach)
+  inkDeep: "#1C1B1B",
+  bodyWarm: "#58423A", // body text on detail screens
+  mutedCool: "#78716C",
+  faintCool: "#A8A29E",
+  heroTop: "#241F1B", // dark hero gradient
+  heroBottom: "#1C1512",
+
   // Status
   good: "#2F7A4D",
   goodSoft: "#DDECE0",

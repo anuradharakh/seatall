@@ -100,5 +100,6 @@ apps/api/evals/traces/
 # Design inputs kept local: Figma exports, Office lock files
 SeatAll UX Design/
 SeatAll UX Design.zip
+design_handoff_seatall_mobile/
 docs/~$*
 docs/*.xlsx
