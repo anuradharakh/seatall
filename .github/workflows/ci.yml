@@ -1,0 +1,129 @@
+# CI: runs the tests on every pull request and on master. It needs nothing from GCP: no keys, no secrets, no network calls to Google
+# (the tests use fakes; the database is a throwaway pgvector Postgres started by the job). See docs/DEPLOYMENT_PLAN.md section 5.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PGPASSWORD: seatall
+
+jobs:
+  events:
+    name: Events service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: seatall, POSTGRES_PASSWORD: seatall, POSTGRES_DB: seatall }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U seatall -d seatall" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: apps/events/requirements-dev.txt }
+      - name: Create the test database
+        run: psql -h localhost -U seatall -d seatall -c "CREATE DATABASE seatall_test OWNER seatall"
+      - run: pip install -r requirements-dev.txt
+        working-directory: apps/events
+      - run: python -m pytest -q
+        working-directory: apps/events
+
+  api:
+    name: API tests (unit, database and agent)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: seatall, POSTGRES_PASSWORD: seatall, POSTGRES_DB: seatall }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U seatall -d seatall" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # The app database (migrated and seeded below, as `make migrate` and `make seed` do locally) and the throwaway test database
+      DATABASE_URL: postgresql+psycopg://seatall:seatall@localhost:5432/seatall
+      TEST_DATABASE_URL: postgresql+psycopg://seatall:seatall@localhost:5432/seatall_test
+      # No Google account in CI: the agent's model is built at import time and wants credentials to exist. A placeholder file
+      # satisfies that; the tests never call Google (they use fakes), and a real call would fail.
+      GCP_PROJECT_ID: ci-test-project
+      GCP_LOCATION: us-central1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: "apps/api/requirements.txt\napps/fake_booking/requirements-dev.txt\napps/events/requirements-dev.txt" }
+      - name: Create the test database
+        run: psql -h localhost -U seatall -d seatall -c "CREATE DATABASE seatall_test OWNER seatall"
+      # the database tests start the booking service from its own virtualenv, as `make booking` creates it locally
+      - name: Booking service virtualenv
+        run: python -m venv .venv && .venv/bin/pip install -q -r requirements-dev.txt
+        working-directory: apps/fake_booking
+      - name: Placeholder Google credentials
+        run: |
+          echo '{"type":"authorized_user","client_id":"ci","client_secret":"ci","refresh_token":"ci"}' > "$RUNNER_TEMP/adc.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/adc.json" >> "$GITHUB_ENV"
+      - name: API dependencies
+        run: pip install -r requirements.txt pytest
+        working-directory: apps/api
+      - name: Migrate and seed the app database
+        run: |
+          cp seed/accounts.local.example.json seed/accounts.local.json
+          python -m alembic upgrade head
+          python -m scripts.setup_langgraph
+          python -m scripts.seed
+        working-directory: apps/api
+      # the events schema in seatall_test lets the tests that read events run instead of skipping
+      - name: Events schema in the test database
+        run: pip install -q -r requirements-dev.txt && python -m pytest -q tests/test_schema.py
+        working-directory: apps/events
+      - name: Agent scenarios are well formed
+        run: python scripts/eval_validate.py
+        working-directory: apps/api
+      - run: python -m pytest -q
+        working-directory: apps/api
+
+  booking:
+    name: Booking service tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: seatall, POSTGRES_PASSWORD: seatall, POSTGRES_DB: seatall }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U seatall -d seatall" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: apps/fake_booking/requirements-dev.txt }
+      - name: Create the test database
+        run: psql -h localhost -U seatall -d seatall -c "CREATE DATABASE seatall_test OWNER seatall"
+      - run: pip install -r requirements-dev.txt
+        working-directory: apps/fake_booking
+      - run: python -m pytest -q
+        working-directory: apps/fake_booking
+
+  web:
+    name: Web type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
+      - run: npm ci
+        working-directory: apps/mobile
+      - run: npx tsc --noEmit
+        working-directory: apps/mobile

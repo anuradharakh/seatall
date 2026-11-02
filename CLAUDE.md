@@ -63,6 +63,8 @@ Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `sea
 Prod plan: Cloud SQL instance `seatall-db`, database `seatall`, user `seatall_app`.
 Gemini needs `gcloud auth application-default login` on the Mac (Anu does this herself).
 
+CI: `.github/workflows/ci.yml` runs the tests on every PR (events, API, booking, web type check). Container files: `apps/*/Dockerfile`. Deployment plan: `docs/DEPLOYMENT_PLAN.md` (nothing is deployed).
+
 ## Code map (data + memory + booking)
 
 - `apps/api/app/registry/outings.yaml` + `outings.py` — the team's slim outing sheet (`docs/SeatAll_Outings_Slim.xlsx`, kept out of git; regenerate with `python3 scripts/build_outings.py`): 32 activities in 5 categories, each with where, how it's booked and the words Jev reads, plus 16 occasions in 7 rule groups. Estimates: hints only. Used by `app/agents/routing.py` (S24b: Jev answers What / Where / Occasion in one call, `SEATALL_ROUTING=on` by default since S24c batch 7).
