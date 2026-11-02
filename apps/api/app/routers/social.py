@@ -7,7 +7,7 @@ from app.social import service
 from app.social.service import SocialError
 
 router = APIRouter(prefix="/api", tags=["social"])
-_STATUS = {"not_found": 404, "forbidden": 403, "invalid": 422}
+_STATUS = {"not_found": 404, "forbidden": 403, "invalid": 422, "conflict": 409}
 
 
 def _call(fn, *args, **kwargs):
@@ -15,6 +15,11 @@ def _call(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except SocialError as exc:
         raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
+
+
+class MeChange(BaseModel):
+    full_name: str | None = None
+    handle: str | None = None          # with or without "@"
 
 
 class NewFriend(BaseModel):
@@ -47,6 +52,12 @@ class NewGroup(BaseModel):
 @router.get("/me")
 def get_me(user_id: str):
     return _call(service.me, user_id)
+
+
+@router.put("/me")
+def put_me(body: MeChange, user_id: str):
+    """Change your own full name and/or @username (UX v2 / B-V1)."""
+    return _call(service.update_me, user_id, body.full_name, body.handle)
 
 
 @router.get("/users/search")

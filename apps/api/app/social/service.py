@@ -4,6 +4,7 @@ Friends are one-sided adds (no request/accept). Friends shown = `friends` rows p
 everyone the user shares an active group with. An admin creates a group from friends.
 """
 
+import re
 import uuid
 
 from sqlalchemy import func, select
@@ -15,10 +16,13 @@ from app.db.session import session_scope
 from app.persistence.messages import _uuid
 
 MAX_GROUP_NAME = 100
+HANDLE = re.compile(r"^[a-z0-9_]{3,30}$")          # users.handle_format
+# "@SeatAll" in a chat calls the agent, so nobody may be called that (or sound like everyone / staff)
+RESERVED_HANDLES = {"seatall", "seat_all", "everyone", "here", "admin", "support", "help"}
 
 
 class SocialError(Exception):
-    """`kind` is one of: not_found, forbidden, invalid."""
+    """`kind` is one of: not_found, forbidden, invalid, conflict."""
 
     def __init__(self, kind: str, message: str):
         super().__init__(message)
@@ -54,7 +58,38 @@ def me(user_id: str) -> dict:
     with session_scope() as s:
         user = _me(s, user_id)
         assistant = s.scalar(select(Conversation.id).where(Conversation.kind == "assistant", Conversation.owner_user_id == user.id))
-        return {**_person(user), "assistant_conversation_id": str(assistant) if assistant else None}
+        return {**_person(user), "full_name": user.full_name, "assistant_conversation_id": str(assistant) if assistant else None}
+
+
+def update_me(user_id: str, full_name: str | None = None, handle: str | None = None) -> dict:
+    """Change your full name and/or @username (UX v2 onboarding step 1 and the Profile). The first name everyone sees
+    follows the full name's first word, as the seed people's do. A @username is lower case, 3-30 letters, digits or _,
+    unique whatever the case, and never one of RESERVED_HANDLES."""
+    if full_name is None and handle is None:
+        raise SocialError("invalid", "Nothing to change")
+    with session_scope() as s:
+        user = _me(s, user_id)
+        if full_name is not None:
+            name = re.sub(r"\s+", " ", full_name).strip()
+            if not 1 <= len(name) <= 100:
+                raise SocialError("invalid", "Your name needs 1-100 characters")
+            first = name.split(" ")[0]
+            if len(first) > 50:
+                raise SocialError("invalid", "Your first name can have at most 50 characters")
+            user.full_name, user.display_name = name, first
+        if handle is not None:
+            h = handle.strip().lstrip("@").lower()
+            if not HANDLE.match(h):
+                raise SocialError("invalid", "A @username has 3-30 lower-case letters, digits or _")
+            if h in RESERVED_HANDLES:
+                raise SocialError("invalid", f"@{h} is reserved")
+            taken = s.scalar(select(User.id).where(User.handle == h, User.id != user.id))
+            if taken is not None:
+                raise SocialError("conflict", "That @username is taken")
+            user.handle = h
+        s.flush()
+    directory.refresh()              # the agent finds people by name and @username through the directory
+    return me(user_id)
 
 
 def search_users(user_id: str, q: str) -> list[dict]:
