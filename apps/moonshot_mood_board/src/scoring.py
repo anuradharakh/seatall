@@ -47,8 +47,12 @@ def board_profile(image_embeddings, text_embedding, ontology_anchors: dict,
     return image_weight * img + text_weight * vibe_profile(text_embedding, ontology_anchors)
 
 
-def board_embedding(image_embeddings, text_embedding,
+def board_embedding(image_embeddings, text_embedding=None,
                     image_weight: float = IMAGE_WEIGHT, text_weight: float = TEXT_WEIGHT) -> np.ndarray:
+    """The board as one vector: its images blended with its text. With no text (the person skipped the box)
+    the images stand alone at full weight, not at 60% of a vector with nothing to blend."""
+    if text_embedding is None:
+        return mean_embedding(image_embeddings)
     return l2_normalize(image_weight * mean_embedding(image_embeddings)
                         + text_weight * l2_normalize(text_embedding))
 

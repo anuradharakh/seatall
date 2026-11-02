@@ -71,3 +71,11 @@ def test_centered_cosine_removes_the_shared_component():
     assert scoring.cosine(board, b) > 0.8                       # raw cosines crowd together
     assert scoring.centered_cosine(board, a, ref) == pytest.approx(1.0)
     assert scoring.centered_cosine(board, b, ref) < 0.3         # but centered, B is clearly worse
+
+
+def test_board_embedding_without_text_is_the_images_alone():
+    imgs = [unit(1, 0, 0), unit(0, 1, 0)]
+    alone = scoring.board_embedding(imgs)
+    assert alone == pytest.approx(scoring.mean_embedding(imgs))
+    blended = scoring.board_embedding(imgs, unit(0, 0, 1))
+    assert blended[2] > 0 and alone[2] == 0
