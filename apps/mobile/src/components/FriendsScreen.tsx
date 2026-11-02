@@ -14,8 +14,8 @@ import { Avatar, AvatarStack, Body, Button, Caption, Card, ComingSoon, EmptyStat
 // a group with; anyone becomes a friend by @handle or exact email; a group is made from your friends and you're its
 // admin. Two dismissible cards on top: Sync Contacts (coming soon, S16c) and Connect Calendar (only when it isn't
 // connected). Groups as a bento with a Create group tile; friends as cards. Select picks friends and "Start a group
-// chat" opens Create group with them already picked. Tapping a friend opens your private SeatAll chat with a plan for
-// the two of you ready to send (nothing is sent) until the friend profile exists (V14). The design's "rhythm" pill and
+// chat" opens Create group with them already picked. Tapping a friend opens their profile (V14); the Plan pill opens
+// your private SeatAll chat with a plan for the two of you ready to send (nothing is sent). The design's "rhythm" pill and
 // online dot have no data behind them, so they're left out. Nobody's preferences are shown here.
 
 type Props = {
@@ -25,13 +25,14 @@ type Props = {
   onNewGroup: (withIds?: string[]) => void;
   onMessages: () => void;
   onPlanWith: (friend: FriendPerson) => void;
+  onOpenFriend: (friend: FriendPerson) => void;
 };
 
 const GROUPS_SHOWN = 3;      // with the Create group tile, two rows of the bento; See all shows the rest
 const DISMISS = (uid: string, card: string) => `seatall.friends.${card}.dismissed.${uid}`;
 const store = typeof localStorage !== "undefined" ? localStorage : null;
 
-export default function FriendsScreen({ user, onOpenGroup, onAddFriend, onNewGroup, onPlanWith }: Props) {
+export default function FriendsScreen({ user, onOpenGroup, onAddFriend, onNewGroup, onPlanWith, onOpenFriend }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [groups, setGroups] = useState<MyGroup[] | null>(null);
@@ -138,27 +139,30 @@ export default function FriendsScreen({ user, onOpenGroup, onAddFriend, onNewGro
               {(friends ?? []).map((f) => {
                 const on = picked.includes(f.id);
                 return (
-                  <Pressable key={f.id} onPress={() => (selecting ? toggle(f.id) : onPlanWith(f))}
-                    style={({ pressed }) => [s.friend, on && s.friendOn, pressed && { opacity: 0.9 }]} testID={`friend-row-${f.id}`}
-                    accessibilityRole={selecting ? "checkbox" : "button"} accessibilityState={selecting ? { checked: on } : undefined}>
-                    {selecting && (
-                      <View style={[s.box, on && s.boxOn]}>{on && <Feather name="check" size={14} color={colors.onBrandPrimary} />}</View>
-                    )}
-                    <View style={s.face}>
-                      <Avatar name={f.display_name} tone={toneFor(f.display_name)} size={56} />
-                      {!!f.photo_url && <Image source={{ uri: f.photo_url }} style={s.photo} contentFit="cover" />}
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={s.friendName} numberOfLines={1}>{f.display_name}</Text>
-                      <Text style={s.handle} numberOfLines={1}>@{f.handle}{f.via === "group" ? " · from your groups" : ""}</Text>
-                    </View>
+                  <View key={f.id} style={[s.friend, on && s.friendOn]}>
+                    <Pressable onPress={() => (selecting ? toggle(f.id) : onOpenFriend(f))}
+                      style={({ pressed }) => [s.friendMain, pressed && { opacity: 0.85 }]} testID={`friend-row-${f.id}`}
+                      accessibilityRole={selecting ? "checkbox" : "button"} accessibilityState={selecting ? { checked: on } : undefined}>
+                      {selecting && (
+                        <View style={[s.box, on && s.boxOn]}>{on && <Feather name="check" size={14} color={colors.onBrandPrimary} />}</View>
+                      )}
+                      <View style={s.face}>
+                        <Avatar name={f.display_name} tone={toneFor(f.display_name)} size={56} />
+                        {!!f.photo_url && <Image source={{ uri: f.photo_url }} style={s.photo} contentFit="cover" />}
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={s.friendName} numberOfLines={1}>{f.display_name}</Text>
+                        <Text style={s.handle} numberOfLines={1}>@{f.handle}{f.via === "group" ? " · from your groups" : ""}</Text>
+                      </View>
+                    </Pressable>
                     {!selecting && (
-                      <View style={s.planPill} accessibilityLabel={`Plan something with ${f.display_name}`}>
+                      <Pressable onPress={() => onPlanWith(f)} hitSlop={6} style={s.planPill} accessibilityRole="button"
+                        accessibilityLabel={`Plan something with ${f.display_name}`} testID={`friend-plan-${f.id}`}>
                         <Feather name="coffee" size={13} color={colors.brandPrimary} />
                         <Text style={s.planText}>Plan</Text>
-                      </View>
+                      </Pressable>
                     )}
-                  </Pressable>
+                  </View>
                 );
               })}
               {friends?.length === 0 && (
@@ -236,6 +240,7 @@ const useStyles = makeStyles((colors) => ({
   total: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: "#EAE7E7", justifyContent: "center" },
   totalText: { fontFamily: fonts.regular, fontSize: 15, color: colors.inkSoft },
   friend: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.hairSoft, padding: spacing.lg },
+  friendMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 14 },
   friendOn: { backgroundColor: colors.surfaceTertiary, borderColor: colors.peachDeep },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   boxOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },

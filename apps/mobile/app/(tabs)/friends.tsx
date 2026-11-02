@@ -8,6 +8,6 @@ export default function Friends() {
   if (!user) return null;
   return (
     <FriendsScreen user={user} onOpenGroup={nav.openGroup} onAddFriend={nav.openAddFriend} onNewGroup={nav.openNewGroup}
-      onMessages={nav.openMessages} onPlanWith={(f) => nav.goToPlan(`Let's plan something with @${f.handle}`)} />
+      onMessages={nav.openMessages} onOpenFriend={(f) => nav.openFriend(f.id)} onPlanWith={(f) => nav.goToPlan(`Let's plan something with @${f.handle}`)} />
   );
 }

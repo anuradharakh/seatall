@@ -62,6 +62,7 @@ export function useNav() {
 
   // Friends: find someone by @handle or email, or make a group (UX refresh step 11).
   const openAddFriend = useCallback(() => router.push("/friends/add"), [router]);
+  const openFriend = useCallback((id: string) => router.push({ pathname: "/friends/[id]", params: { id } }), [router]);
   // With friend ids (the Friends tab's Select): Create group opens with them already picked.
   const openNewGroup = useCallback((withIds?: string[]) => router.push(withIds?.length
     ? { pathname: "/group/new", params: { with: withIds.join(",") } } : "/group/new"), [router]);
@@ -105,6 +106,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
 }
