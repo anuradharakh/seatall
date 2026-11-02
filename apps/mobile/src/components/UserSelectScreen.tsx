@@ -9,13 +9,13 @@ import { User } from "../types";
 import { Avatar, AvatarStack, Badge, Caption, ComingSoon, Sheet, toneFor } from "./ui";
 
 // The landing screen (the v2 design handoff, screen 1). The warm "photo" is drawn: soft glows over a dark gradient,
-// as in the design. Until S12 there is no sign-up: "Continue with Google", the member count and "See which friends
-// are here" are coming soon (decision D3), and "Sign in" opens the list of test people.
+// as in the design. Until S12 there is no sign-up: "Continue with Google" and the member count are coming soon
+// (decision D3), and "Sign in" opens the list of test people. The design's "See which friends are here" (contacts
+// sync) was dropped (docs/READINESS_PLAN.md C3): friends are added by @username or email once you're in.
 
 type Props = {
   users: User[];
   onSelectUser: (user: User) => void;
-  onFindFriends?: () => void;       // the optional Find friends step (V2); coming soon until then
 };
 
 const CREAM = "#FAF0E0", PEACH = "#F1C6A8";
@@ -45,7 +45,7 @@ function WarmBackground() {
   );
 }
 
-export default function UserSelectScreen({ users, onSelectUser, onFindFriends }: Props) {
+export default function UserSelectScreen({ users, onSelectUser }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [picking, setPicking] = useState(false);
@@ -76,10 +76,6 @@ export default function UserSelectScreen({ users, onSelectUser, onFindFriends }:
             <Text style={[s.primaryText, s.textOff]}>Continue with Google</Text>
             <ComingSoon onDark inline />
           </View>
-          <Pressable onPress={onFindFriends} disabled={!onFindFriends} style={[s.outline, !onFindFriends && s.outlineOff]} testID="landing-find-friends">
-            <Text style={[s.outlineText, !onFindFriends && s.textOff]}>See which friends are here</Text>
-            {!onFindFriends && <ComingSoon onDark inline />}
-          </Pressable>
           <Pressable onPress={() => setPicking(true)} hitSlop={8} style={{ alignSelf: "center", paddingVertical: 6 }} testID="landing-sign-in">
             <Text style={s.signIn}>Already have an account? <Text style={{ color: PEACH, fontFamily: fonts.bold }}>Sign in</Text></Text>
           </Pressable>

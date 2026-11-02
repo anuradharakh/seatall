@@ -19,7 +19,7 @@ states, no dietary need tied to a name, nothing sent to the agent without the pe
 ## Coming soon (D3)
 
 Shown disabled with a "Coming soon" label, nothing behind them: landing member count, Continue with Google /
-phone sign-in, SMS verify code, contacts sync (Find friends step, Sync Contacts card), curated events and the
+phone sign-in, curated events and the
 "Who's joining → Review & invite" flow, "What friends are up to", the rhythm pill, online dots, the day-of card,
 people's photos (initials avatars stay), 1:1 Message from a friend's profile (until B-V5), notification toggles,
 Delete account, "Invite" someone not on SeatAll.
@@ -43,7 +43,7 @@ Delete account, "Invite" someone not on SeatAll.
 |---|---|---|---|
 | V0 | Theme tokens from the handoff (`theme.ts`, `colors.ts`), this plan | — | — |
 | V1 | Landing | the warm background drawn (no photo); Sign in opens the test-person sheet until S12; Google, the member count and Find friends coming soon | — |
-| V2 | Find friends (dark, optional) | only the first state, before sign-in (`/find-friends`); Find my friends coming soon, no fake contact search or friend count | — |
+| V2 | Find friends (dark, optional) | **Dropped** (docs/READINESS_PLAN.md C3, 2026-11-02): the screen and the landing's "See which friends are here" are gone; contacts sync needs a Google People permission not worth it now. Friends are added by @username or email | — |
 | V3 | Onboarding (4 steps, Skip after step 1). **Built**: required name and @username (PUT /api/me), photo coming soon, calendar card; 14 cuisine and 21 activity photo tiles (bundled, `assets/onboarding/`, Unsplash licence); spending labels now Casual / Moderate / Special / Premium everywhere; the week grid; each step saves what you touched, untouched stays never answered; no app header on this screen | prefs endpoint, calendar | B-V1, B-V2, B-V3 |
 | V4 | Home | **Built**: photo hero + Start a plan (private chat until V5), Quick ideas (typed, never sent), Coming up (your next plan, its Google photo when it has one); SeatAll noticed, curated discovery and friends' activity coming soon, nothing invented; the v2 header (S mark, round buttons, a dot on the bell). The old prompt box and "Recently planned with" are gone (not in the design) | — |
 | V5 | Start a plan sheet | **Built**: one sheet for every Start a plan (Home, Plans tab); your groups open their chat, Just me opens the private chat (new greeting "Who's it with, when, and what's the mood?"); Pick friends lists your friends and opens the private chat with "Let's plan something with @a and @b" ready to send (B-V6). Rows show members, not "last out" (not tracked) | — |

@@ -8,12 +8,12 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme
 import { CalendarStatus, getCalendarStatus, startCalendarConnect } from "../services/calendarApi";
 import { getFriends, getGroups } from "../services/chatApi";
 import { FriendPerson, MyGroup, User } from "../types";
-import { Avatar, AvatarStack, Body, Button, Caption, Card, ComingSoon, EmptyState, Skeleton, toneFor } from "./ui";
+import { Avatar, AvatarStack, Body, Button, Caption, Card, EmptyState, Skeleton, toneFor } from "./ui";
 
 // The Friends tab (the v2 design handoff, screen 13) on our rules: friends are one-sided adds plus everyone you share
 // a group with; anyone becomes a friend by @handle or exact email; a group is made from your friends and you're its
-// admin. Two dismissible cards on top: Sync Contacts (coming soon, S16c) and Connect Calendar (only when it isn't
-// connected). Groups as a bento with a Create group tile; friends as cards. Select picks friends and "Start a group
+// admin. A dismissible Connect Calendar card on top, only when it isn't connected (the design's Sync Contacts was
+// dropped, docs/READINESS_PLAN.md C3). Groups as a bento with a Create group tile; friends as cards. Select picks friends and "Start a group
 // chat" opens Create group with them already picked. Tapping a friend opens their profile (V14); the Plan pill opens
 // your private SeatAll chat with a plan for the two of you ready to send (nothing is sent). The design's "rhythm" pill and
 // online dot have no data behind them, so they're left out. Nobody's preferences are shown here.
@@ -40,17 +40,17 @@ export default function FriendsScreen({ user, onOpenGroup, onAddFriend, onNewGro
   const [error, setError] = useState<string | null>(null);
   const [cal, setCal] = useState<CalendarStatus | null>(null);
   const [calNote, setCalNote] = useState<string | null>(null);
-  const [hidden, setHidden] = useState<{ sync: boolean; cal: boolean }>({ sync: true, cal: true });
+  const [calHidden, setCalHidden] = useState(true);
   const [allGroups, setAllGroups] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
 
   useEffect(() => {
-    setHidden({ sync: !!store?.getItem(DISMISS(user.user_id, "sync")), cal: !!store?.getItem(DISMISS(user.user_id, "calendar")) });
+    setCalHidden(!!store?.getItem(DISMISS(user.user_id, "calendar")));
   }, [user.user_id]);
-  const dismiss = (card: "sync" | "cal") => {
-    store?.setItem(DISMISS(user.user_id, card === "cal" ? "calendar" : card), "1");
-    setHidden((h) => ({ ...h, [card]: true }));
+  const dismissCal = () => {
+    store?.setItem(DISMISS(user.user_id, "calendar"), "1");
+    setCalHidden(true);
   };
 
   // also on coming back from Add friend / Create group
@@ -64,7 +64,7 @@ export default function FriendsScreen({ user, onOpenGroup, onAddFriend, onNewGro
   useFocusEffect(load);
 
   const loading = !error && (!groups || !friends);
-  const showCal = !!cal?.configured && !cal.connected && !hidden.cal;
+  const showCal = !!cal?.configured && !cal.connected && !calHidden;
   const shownGroups = allGroups ? groups ?? [] : (groups ?? []).slice(0, GROUPS_SHOWN);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const stopSelecting = () => { setSelecting(false); setPicked([]); };
@@ -72,15 +72,11 @@ export default function FriendsScreen({ user, onOpenGroup, onAddFriend, onNewGro
   return (
     <View style={s.root} testID="friends-screen">
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {(!hidden.sync || showCal) && (
+        {showCal && (
           <View style={{ gap: spacing.md }}>
-            {!hidden.sync && (
-              <Prompt icon="users" tint={colors.peachAlt} title="Sync Contacts" sub="Find friends instantly" soon
-                onDismiss={() => dismiss("sync")} testID="friends-sync-card" />
-            )}
-            {showCal && (
+            {(
               <Prompt icon="calendar" tint={colors.surfaceTertiary} title="Connect Calendar" sub="Avoid schedule conflicts"
-                onPress={async () => setCalNote(await startCalendarConnect(user.user_id))} onDismiss={() => dismiss("cal")} testID="friends-calendar-card" />
+                onPress={async () => setCalNote(await startCalendarConnect(user.user_id))} onDismiss={dismissCal} testID="friends-calendar-card" />
             )}
             {!!calNote && <Caption style={{ color: colors.error }}>{calNote}</Caption>}
           </View>
@@ -198,8 +194,8 @@ const pairs = (tiles: React.ReactElement[]) => tiles.reduce<React.ReactElement[]
   return rows;
 }, []);
 
-function Prompt({ icon, tint, title, sub, soon, onPress, onDismiss, testID }: {
-  icon: React.ComponentProps<typeof Feather>["name"]; tint: string; title: string; sub: string; soon?: boolean;
+function Prompt({ icon, tint, title, sub, onPress, onDismiss, testID }: {
+  icon: React.ComponentProps<typeof Feather>["name"]; tint: string; title: string; sub: string;
   onPress?: () => void; onDismiss: () => void; testID?: string;
 }) {
   const s = useStyles();
@@ -208,10 +204,9 @@ function Prompt({ icon, tint, title, sub, soon, onPress, onDismiss, testID }: {
     <View style={s.prompt} testID={testID}>
       <View style={[s.promptIcon, { backgroundColor: tint }]}><Feather name={icon} size={24} color={colors.brandPrimary} /></View>
       <Pressable onPress={onPress} disabled={!onPress} style={{ flex: 1, gap: 2 }} accessibilityRole={onPress ? "button" : undefined}
-        accessibilityState={soon ? { disabled: true } : undefined}>
-        <Text style={[s.promptTitle, soon && { opacity: 0.6 }]}>{title}</Text>
+>
+        <Text style={s.promptTitle}>{title}</Text>
         <Text style={s.promptSub}>{sub}</Text>
-        {soon && <View style={{ alignSelf: "flex-start", marginTop: 4 }}><ComingSoon inline /></View>}
       </Pressable>
       <Pressable onPress={onDismiss} hitSlop={8} style={s.dismiss} accessibilityLabel={`Dismiss ${title}`}>
         <Feather name="x" size={18} color={colors.faint} />

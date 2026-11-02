@@ -4,7 +4,7 @@ import { View, Text, TextInput, Linking, ActivityIndicator, Pressable } from "re
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { BookOverrides, BookResult, bookPlan, calendarFileUrl, cancelBooking, cancelPlan } from "../services/chatApi";
-import { Body, Button, Chip, ComingSoon, Sheet, Title } from "./ui";
+import { Body, Button, Chip, Sheet, Title } from "./ui";
 import { VenuePhoto } from "./VenuePhoto";
 
 const LABEL: Record<string, string> = { phone: "Mobile number", party_size: "Party size", date: "Date (YYYY-MM-DD)", time_of_day: "Time (e.g. 6:30pm)" };
@@ -162,9 +162,6 @@ export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone
                   value={typed.phone ?? ""} onChangeText={(v) => setTyped((x) => ({ ...x, phone: v }))} testID="book-phone-input" />
               </View>
               <Text style={s.help}>We'll only use this for your reservation.</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                <Text style={s.help}>Verify by text</Text><ComingSoon inline />
-              </View>
             </View>
             {missing.filter((k) => k !== "phone").map((k) => (
               <TextInput key={k} style={s.input} placeholder={LABEL[k] || k} placeholderTextColor={colors.faint}
