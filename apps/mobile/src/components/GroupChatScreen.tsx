@@ -375,7 +375,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   const { colors } = useTheme();
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
+  const [booking, setBooking] = useState<{ optionId: string; name: string; placeId?: string } | null>(null);
   const [reminder, setReminder] = useState<string | null>(null);
   const planId = card.plan_id;
   const refresh = useCallback(() => { if (planId) getPlan(me.user_id, planId).then(setPlan).catch(() => {}); }, [planId, me.user_id]);
@@ -421,6 +421,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
     )}
     {!!booking && !!planId && (
       <BookPanel key={booking.optionId} userId={me.user_id} planId={planId} optionId={booking.optionId} venueName={booking.name}
+        placeId={booking.placeId} organizerName={plan?.participants?.find((p) => p.is_organizer)?.name ?? undefined}
         onClose={() => setBooking(null)} onDone={refresh} />
     )}
     {!!plan && !closed && !active && plan.votes.eligible > 0 && (
@@ -483,7 +484,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
                       onPress={() => vote(v.option_id!)}
                     />
                     {canBook && !closed && (
-                      <Button small title="Book" onPress={() => setBooking({ optionId: v.option_id!, name: v.name })} />
+                      <Button small title="Book" onPress={() => setBooking({ optionId: v.option_id!, name: v.name, placeId: v.place_id })} />
                     )}
                   </View>
                 </View>

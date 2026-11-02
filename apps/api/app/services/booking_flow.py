@@ -289,7 +289,9 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                                    input_summary=summary, output={"warnings": [w["key"] for w in warnings]},
                                    route="needs_confirmation" if blocked is not None else "book")
             if blocked is not None:
-                return {"booked": False, "reason": "needs_confirmation", "warnings": [w["code"] for w in warnings], **blocked}
+                # the policy as data too, for the booking sheet's timeline (UX v2 / V9); the summary already says it
+                return {"booked": False, "reason": "needs_confirmation", "warnings": [w["code"] for w in warnings],
+                        "cancellation_policy": policy, **blocked}
             accept_cancellation_policy = True        # the confirmed summary named the fee
         if policy and not accept_cancellation_policy:
             return _fail("cancellation_policy_not_accepted",

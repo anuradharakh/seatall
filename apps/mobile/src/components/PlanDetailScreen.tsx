@@ -358,6 +358,7 @@ function ReadyToBookActions({ plan, userId, onChanged }: { plan: PlanView; userI
       )}
       {!!booking && (
         <BookPanel key={booking.optionId} userId={userId} planId={plan.id} optionId={booking.optionId} venueName={booking.name}
+          placeId={plan.options?.find((o) => o.id === booking.optionId)?.place_id} organizerName={plan.participants?.find((p) => p.is_organizer)?.name ?? undefined}
           onClose={() => setBooking(null)} onDone={onChanged} />
       )}
     </View>
