@@ -42,7 +42,7 @@ Delete account, "Invite" someone not on SeatAll.
 | Step | Screen | On existing APIs | Needs |
 |---|---|---|---|
 | V0 | Theme tokens from the handoff (`theme.ts`, `colors.ts`), this plan | — | — |
-| V1 | Landing | user picker until S12; Google / phone / count coming soon | — |
+| V1 | Landing | the warm background drawn (no photo); Sign in opens the test-person sheet until S12; Google, the member count and Find friends coming soon | — |
 | V2 | Find friends (dark, optional) | coming soon flow | — |
 | V3 | Onboarding (4 steps, Skip after step 1) | prefs endpoint, calendar | B-V1, B-V2, B-V3 |
 | V4 | Home | plans, quick ideas, Coming up; noticed card / discovery / friends feed coming soon until B-V7 | — |

@@ -94,11 +94,11 @@ export function toneFor(name?: string | null) {
 export function initials(name?: string) {
   return (name || "?").split(" ").filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
 }
-export function Avatar({ name, tone, size = 40, ring, testID }: { name?: string; tone?: string; size?: number; ring?: boolean; testID?: string }) {
+export function Avatar({ name, tone, size = 40, ring, ringColor, testID }: { name?: string; tone?: string; size?: number; ring?: boolean; ringColor?: string; testID?: string }) {
   const { colors } = useTheme();
   const c = toneColors(colors, tone);
   return (
-    <View testID={testID} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", borderWidth: ring ? 2 : 0, borderColor: colors.surfaceSecondary }}>
+    <View testID={testID} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", borderWidth: ring ? 2 : 0, borderColor: ringColor ?? colors.surfaceSecondary }}>
       <Text style={{ fontFamily: fonts.semibold, color: c.fg, fontSize: size * 0.38 }}>{initials(name)}</Text>
     </View>
   );
@@ -111,7 +111,7 @@ export function AgentAvatar({ size = 36 }: { size?: number }) {
     </View>
   );
 }
-export function AvatarStack({ people, size = 28, max = 4 }: { people: { name: string; avatar_tone?: string }[]; size?: number; max?: number }) {
+export function AvatarStack({ people, size = 28, max = 4, ringColor }: { people: { name: string; avatar_tone?: string }[]; size?: number; max?: number; ringColor?: string }) {
   const { colors } = useTheme();
   const shown = people.slice(0, max);
   const extra = people.length - shown.length;
@@ -119,11 +119,11 @@ export function AvatarStack({ people, size = 28, max = 4 }: { people: { name: st
     <View style={{ flexDirection: "row" }}>
       {shown.map((p, i) => (
         <View key={i} style={{ marginLeft: i === 0 ? 0 : -size * 0.3 }}>
-          <Avatar name={p.name} tone={p.avatar_tone} size={size} ring />
+          <Avatar name={p.name} tone={p.avatar_tone} size={size} ring ringColor={ringColor} />
         </View>
       ))}
       {extra > 0 ? (
-        <View style={{ marginLeft: -size * 0.3, width: size, height: size, borderRadius: size / 2, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.surfaceSecondary }}>
+        <View style={{ marginLeft: -size * 0.3, width: size, height: size, borderRadius: size / 2, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: ringColor ?? colors.surfaceSecondary }}>
           <Text style={{ fontFamily: fonts.semibold, fontSize: size * 0.36, color: colors.onBrandTertiary }}>+{extra}</Text>
         </View>
       ) : null}
@@ -209,6 +209,19 @@ export function Badge({ label, tone = "peach", testID }: { label: string; tone?:
   return (
     <View testID={testID} style={{ backgroundColor: map.bg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, alignSelf: "flex-start" }}>
       <Text style={{ fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8, textTransform: "uppercase", color: map.fg }}>{label}</Text>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------- coming soon (UX v2, decision D3)
+// For something the design shows but the app can't do yet: always visible, never pretending to work.
+export function ComingSoon({ onDark, inline, testID }: { onDark?: boolean; inline?: boolean; testID?: string }) {
+  const { colors } = useTheme();
+  return (
+    <View testID={testID} style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: inline ? "center" : "flex-start", paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill,
+      backgroundColor: onDark ? "rgba(250,240,224,0.12)" : colors.soft, borderWidth: 1, borderColor: onDark ? "rgba(250,240,224,0.2)" : colors.borderCool }}>
+      <Feather name="clock" size={11} color={onDark ? "#F1C6A8" : colors.mutedCool} />
+      <Text style={{ fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.6, textTransform: "uppercase", color: onDark ? "#F1C6A8" : colors.mutedCool }}>Coming soon</Text>
     </View>
   );
 }
