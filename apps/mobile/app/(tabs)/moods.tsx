@@ -7,5 +7,5 @@ export default function Moods() {
   const { user } = useSession();
   const nav = useNav();
   if (!user) return null;
-  return <MoodsScreen userId={user.user_id} onNew={nav.openMoodCreate} onOpen={(m) => nav.openMood({ id: m.id })} />;
+  return <MoodsScreen userId={user.user_id} onNew={(picture) => nav.openMoodCreate(picture)} onOpen={(m) => nav.openMood({ id: m.id })} />;
 }

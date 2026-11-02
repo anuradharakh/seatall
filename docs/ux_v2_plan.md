@@ -58,7 +58,7 @@ Delete account, "Invite" someone not on SeatAll.
 | V14 | Friend profile | shared groups; stats and "Together" coming soon | B-V5 for Message |
 | V15 | Create group | **Built**: "Create Group" with Step n of 3 and the bar; Name your group (centred field, the v2 suggestions); Who's in {name}? (search, picked faces with ×, Existing SeatAll friends with round checks, "Can't find someone?" → Add friend, and the list re-reads on coming back); Group Created! (name, members, "You're the admin"), Plan something (the group chat with a request ready, not sent) / Maybe later. The design's "Invite them to join SeatAll" became Add friend: there is no invite to send | — |
 | V16 | Group info | members, open plan, Open chat; Add / Leave after B-V6, mute after B-V7 | B-V6, B-V7 |
-| V17 | Moods | as today, v2 look | — |
+| V17 | Moods | **Built**: Mood boards (Create new mood photo card, Your moods as a two-column grid with "n images" and the saved date, Quick add: Date night / Big group / Outdoor / Live music / Cozy open Create mood with a matching picture already picked); Create mood (masonry with ticks and each picture's vibe, at least 3); Add context (vibe chips Quiet / Lively / Romantic / Casual / Upscale / Outdoor, in our words, plus a note); the result (2×2 mosaic, Mood profile, editable title, tags, "Here's what I'll ask for", Find places / Save / Add these vibes to my profile / Delete). The design's sample boards are not shown, only saved ones | — |
 | V18 | Profile | tiles, week strip (B-V3), moods, "What SeatAll remembers" (`/api/memory/notes`), Integrations | B-V3 |
 
 Order: V0 → V1 → V2 → B-V1 → B-V2 → B-V3 → V3 → V4 → V5 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V15 → V17 →

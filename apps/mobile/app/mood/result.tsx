@@ -11,7 +11,7 @@ import { getMyMoods } from "../../src/services/chatApi";
 import { useSession } from "../../src/session";
 
 export default function MoodResult() {
-  const { id, pictures, context } = useLocalSearchParams<{ id?: string; pictures?: string; context?: string }>();
+  const { id, pictures, context, vibes } = useLocalSearchParams<{ id?: string; pictures?: string; context?: string; vibes?: string }>();
   const { user } = useSession();
   const nav = useNav();
   const [saved, setSaved] = useState<Mood | null | undefined>(id ? undefined : null);
@@ -22,6 +22,7 @@ export default function MoodResult() {
   if (saved === undefined) return <View style={{ padding: 24 }}><ActivityIndicator color={COLORS.primary} /></View>;
   return (
     <MoodResultScreen userId={user.user_id} pictures={id ? [] : (pictures ?? "").split(",").filter(Boolean)} context={context ?? ""}
-      saved={saved} onBack={() => nav.back("/moods")} onFindPlaces={(text) => nav.goToPlan(text)} onSaved={nav.toMoods} />
+      chosenVibes={(vibes ?? "").split(",").filter(Boolean)} saved={saved} onBack={() => nav.back("/moods")}
+      onFindPlaces={(text) => nav.goToPlan(text)} onSaved={nav.toMoods} onDone={nav.toMoods} />
   );
 }

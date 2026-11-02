@@ -26,9 +26,12 @@ export function useNav() {
   const openMessages = useCallback(() => router.push("/messages"), [router]);
   const openOnboarding = useCallback(() => router.push("/onboarding"), [router]);
   // Mood boards (B5): a new one, one to look at (new: its pictures and words; saved: its id), and back to the tab.
-  const openMoodCreate = useCallback(() => router.push("/mood/create"), [router]);
-  const openMood = useCallback((m: { id?: string; pictures?: string[]; context?: string }, replace = false) => {
-    const params = m.id ? { id: m.id } : { pictures: (m.pictures ?? []).join(","), context: m.context ?? "" };
+  // With a picture (the Moods tab's Quick add): Create mood opens with it already picked.
+  const openMoodCreate = useCallback((picture?: string) => router.push(picture
+    ? { pathname: "/mood/create", params: { picture } } : "/mood/create"), [router]);
+  const openMood = useCallback((m: { id?: string; pictures?: string[]; context?: string; vibes?: string[] }, replace = false) => {
+    const params = m.id ? { id: m.id }
+      : { pictures: (m.pictures ?? []).join(","), context: m.context ?? "", vibes: (m.vibes ?? []).join(",") };
     (replace ? router.replace : router.push)({ pathname: "/mood/result", params });
   }, [router]);
   const toMoods = useCallback(() => router.dismissTo("/moods"), [router]);     // back to the tab, not a second copy
