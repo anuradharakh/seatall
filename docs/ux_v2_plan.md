@@ -44,7 +44,7 @@ Delete account, "Invite" someone not on SeatAll.
 | V0 | Theme tokens from the handoff (`theme.ts`, `colors.ts`), this plan | — | — |
 | V1 | Landing | the warm background drawn (no photo); Sign in opens the test-person sheet until S12; Google, the member count and Find friends coming soon | — |
 | V2 | Find friends (dark, optional) | only the first state, before sign-in (`/find-friends`); Find my friends coming soon, no fake contact search or friend count | — |
-| V3 | Onboarding (4 steps, Skip after step 1) | prefs endpoint, calendar | B-V1, B-V2, B-V3 |
+| V3 | Onboarding (4 steps, Skip after step 1). **Built**: required name and @username (PUT /api/me), photo coming soon, calendar card; 14 cuisine and 21 activity photo tiles (bundled, `assets/onboarding/`, Unsplash licence); spending labels now Casual / Moderate / Special / Premium everywhere; the week grid; each step saves what you touched, untouched stays never answered; no app header on this screen | prefs endpoint, calendar | B-V1, B-V2, B-V3 |
 | V4 | Home | plans, quick ideas, Coming up; noticed card / discovery / friends feed coming soon until B-V7 | — |
 | V5 | Start a plan sheet | Just me, your groups; Pick friends after B-V6 | B-V6 for Pick friends |
 | V6 | Curated event → joining → review | coming soon screens only | — |

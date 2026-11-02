@@ -57,7 +57,7 @@ function Shell() {
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      {user && !onLanding ? <SignedInChrome pathname={pathname} /> : null}
+      {user && !onLanding && pathname !== "/onboarding" ? <SignedInChrome pathname={pathname} /> : null}
       <View style={styles.body}>
         {!ready ? <View style={[StyleSheet.absoluteFill, styles.splash, { zIndex: 1 }]} /> : null}
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.bg } }} />

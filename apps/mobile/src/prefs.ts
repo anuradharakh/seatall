@@ -29,11 +29,12 @@ export const VIBES = ["cozy", "casual", "lively", "quiet", "upscale", "romantic"
 export const NEIGHBORHOODS = ["West Loop", "Logan Square", "Lincoln Park", "Wicker Park", "River North", "Fulton Market",
   "Lakeview", "Old Town", "Gold Coast", "Pilsen", "Hyde Park", "Bucktown", "South Loop", "The Loop", "Rogers Park",
   "Andersonville", "Uptown", "Evanston"];
+// labels from the v2 design (Casual / Moderate / Special / Premium)
 export const BUDGETS = [
-  { tier: 1, sign: "$", label: "Easygoing", sub: "Under $25 a head" },
-  { tier: 2, sign: "$$", label: "Comfortable", sub: "$25 – $50" },
-  { tier: 3, sign: "$$$", label: "Treat night", sub: "$50 – $100" },
-  { tier: 4, sign: "$$$$", label: "No limits", sub: "Tasting menus and rooftops" },
+  { tier: 1, sign: "$", label: "Casual", sub: "Under $25 a head" },
+  { tier: 2, sign: "$$", label: "Moderate", sub: "$25 – $50" },
+  { tier: 3, sign: "$$$", label: "Special", sub: "$50 – $100" },
+  { tier: 4, sign: "$$$$", label: "Premium", sub: "Tasting menus and rooftops" },
 ];
 
 const DIETARY_LABEL: Record<string, string> = { gluten_free: "Gluten-free", dairy_free: "Dairy-free" };

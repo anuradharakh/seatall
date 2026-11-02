@@ -51,6 +51,7 @@ const light = {
   clayInk: COLORS.clayInk,
   hairSoft: COLORS.hairSoft,
   surfaceDetail: COLORS.paperLight,
+  cream: COLORS.cream,
   soft: COLORS.soft,
   peachAlt: COLORS.peachAlt,
   borderCool: COLORS.borderCool,

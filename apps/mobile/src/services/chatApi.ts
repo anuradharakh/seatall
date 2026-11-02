@@ -19,7 +19,10 @@ async function call<T>(path: string, userId: string, init?: RequestInit, params:
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
 export const getMe = (u: string) =>
-  call<Person & { assistant_conversation_id: string | null }>("/api/me", u);
+  call<Person & { full_name?: string; assistant_conversation_id: string | null }>("/api/me", u);
+// Your own full name and/or @username (B-V1): 409 when the @username is taken, 422 for a bad one.
+export const updateMe = (u: string, change: { full_name?: string; handle?: string }) =>
+  call<Person & { full_name: string }>("/api/me", u, { method: "PUT", body: JSON.stringify(change) });
 export const getFriends = (u: string) => call<{ friends: FriendPerson[] }>("/api/me/friends", u).then((r) => r.friends);
 export const getMyPlans = (u: string, past = false, all = false) =>
   call<{ plans: PlanSummary[] }>("/api/me/plans", u, undefined,
