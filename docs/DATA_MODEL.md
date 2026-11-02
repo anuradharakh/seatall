@@ -157,7 +157,7 @@
 | `home_lat`, `home_lng` | numeric(9,6) | No | | Both or neither | Geocoded from address | System | PR-20 |
 | `home_area` | text | No | | | Neighborhood derived from the address; the only location others see | System | PR-07 |
 | `home_city` | text | No | | | Pilot check ("not in your city yet") | System | FC#13 |
-| `preferred_times` | text[] | No | | values IN (`weekday_morning`, `weekday_afternoon`, `weekday_evening`, `weekend_morning`, `weekend_afternoon`, `weekend_evening`) | 6 toggles on Profile | Profile | PR-10 |
+| `preferred_times` | text[] | No | | values IN `monday_morning` … `sunday_evening` (each day × morning / afternoon / evening, 21 values) | Usual times: the onboarding grid and the Profile. Per day since migration `0011` (2026-11-01, UX v2 B-V3), which turned weekday_ / weekend_ values into their days | Onboarding + profile | PR-10 |
 | `declined_fields` | text[] | Yes | `'{}'` | | "Prefer not to say" — never asked again | Onboarding | PR-11 |
 | `field_meta` | jsonb | Yes | `'{}'` | | Per field `{source: onboarding\|profile\|chat\|accepted_suggestion\|inferred, updated_at}` — for "is this stale?" | System | PR-12 |
 

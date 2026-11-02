@@ -3,7 +3,7 @@
 Each person is covered by the best source we have, in this order:
     1. their calendar (free/busy; details are never kept or shown),
     2. free times they entered for this plan (members without a calendar, and guests),
-    3. the preferred times on their profile (weekday/weekend x morning/afternoon/evening),
+    3. the usual times on their profile (each day x morning/afternoon/evening, e.g. "wednesday_evening"),
     4. nothing: they have no say yet.
 Free times are intersected across everyone covered. If someone is not covered, or there is no
 overlap, the answer also carries 2-3 concrete proposed times for the group to pick from.
@@ -17,6 +17,8 @@ work for them), names only, never why one person in particular.
 
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+from app.db.models.people import WEEKDAYS
 
 DAY_START, DAY_END = 9, 22
 MIN_WINDOW = timedelta(minutes=60)
@@ -86,12 +88,13 @@ def _subtract(bounds, busy):
 
 
 def _from_preferred(prefs: list[str], bounds, tz: ZoneInfo):
+    """Usual times ("wednesday_evening") as windows in the days ahead."""
     out = []
     for bs, be in bounds:
-        weekend = bs.astimezone(tz).weekday() >= 5
+        day = WEEKDAYS[bs.astimezone(tz).weekday()]
         for pref in prefs:
-            kind, part = pref.split("_", 1)
-            if (kind == "weekend") != weekend or part not in PART_OF_DAY:
+            d, _, part = pref.partition("_")
+            if d != day or part not in PART_OF_DAY:
                 continue
             h0, h1 = PART_OF_DAY[part]
             lo = max(bs, datetime.combine(bs.date(), time(h0), tzinfo=tz))

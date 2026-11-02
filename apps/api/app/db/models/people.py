@@ -33,10 +33,11 @@ from app.db.models._common import (
 DIETARY_VALUES = [
     "vegetarian", "vegan", "gluten_free", "halal", "kosher", "dairy_free", "pescatarian",
 ]
-PREFERRED_TIME_VALUES = [
-    "weekday_morning", "weekday_afternoon", "weekday_evening",
-    "weekend_morning", "weekend_afternoon", "weekend_evening",
-]
+# Usual times: one value per day and part of day, "monday_morning" … "sunday_evening" (21; UX v2 B-V3, 2026-11-01).
+# They replaced weekday_/weekend_ values (migration 0011 turned each into its days).
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+PARTS_OF_DAY = ("morning", "afternoon", "evening")
+PREFERRED_TIME_VALUES = [f"{d}_{p}" for d in WEEKDAYS for p in PARTS_OF_DAY]
 
 
 class User(Base):

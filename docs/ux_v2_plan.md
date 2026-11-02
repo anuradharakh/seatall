@@ -30,7 +30,7 @@ Delete account, "Invite" someone not on SeatAll.
 |---|---|---|---|
 | B-V1 | `PUT /api/me` for full name and @username (format, unique, case-insensitive). **Built**: the first name shown follows the full name's first word; a taken @username is 409; `seatall`, `everyone`, `admin` and a few others are reserved ("@SeatAll" calls the agent); `GET /api/me` gains `full_name` | Onboarding step 1, Profile edit | none (users columns exist) |
 | B-V2 | `activity_interests` in `GET/PUT /api/me/preferences`, values from `outings.yaml` activities. **Built**: ids checked against the sheet, `choices.activities` lists them; the 21 tiles map to ids in V3. The agent doesn't read it yet (a later agent step) | "What do you love to do?" tiles | none (column exists, unused) |
-| B-V3 | The weekly grid (Mon–Sun × morning / afternoon / evening) | Onboarding step 4, Profile week strip | **decision for Anu**: finer than `preferred_times` (6 values). Options: day-level values in `preferred_times` (CHECK and `plan_availability._from_preferred` change) or a new column |
+| B-V3 | The weekly grid (Mon–Sun × morning / afternoon / evening). **Built** (Beste, 2026-11-01): `preferred_times` holds only per-day values, `monday_morning` … `sunday_evening`; migration `0011` (renumbered after master's `0010_event_options`) turned old answers into their days | Onboarding step 4, Profile week strip | migration `0011` (CHECK + data), Anu to review |
 | B-V4 | `trigger_kind` on chat messages a nudge posted (join `agent_triggers.message_id`) | Dashed "spoke up · everyone voted" bubbles | none |
 | B-V5 | 1:1 chats between people (a new conversation kind) | Friend profile Message, Messages "Direct" filter | new kind + CHECK, Anu |
 | B-V6 | Groups: create from a friend selection, add a member (any member), leave | Start a plan "Pick friends", Group info | none (`group_members.status` exists) |
@@ -63,3 +63,19 @@ Delete account, "Invite" someone not on SeatAll.
 
 Order: V0 → V1 → V2 → B-V1 → B-V2 → B-V3 → V3 → V4 → V5 → V7 → V8 → V9 → V10 → V11 → V12 → V13 → V15 → V17 →
 V18 → B-V4 → B-V6 → V14 → V16 → V6. B-V5, B-V7 and B-V8 wait for Anu or the team.
+
+## B-V3: where the weekly grid lives
+
+**Decided (Beste, 2026-11-01): replace the 6 values with 21 per-day values** in `preferred_times` (a stricter form of option A: old values are converted, not kept). Anu to review the migration.
+
+The design's grid is 7 days × morning / afternoon / evening (21 cells, with "Weekday evenings", "Weekends" and
+"Clear" shortcuts). Today `user_preferences.preferred_times` holds 6 values (weekday / weekend × part of day), checked
+by a CHECK constraint. It is read in five places: the CHECK, `plan_availability._from_preferred` (turns it into free
+windows for the time picker and the agent's availability check), `directory` (the agent's view), `resolution` and
+`tools` (count and label it as "usual times"), and `privacy.PRIVATE_KEYS` (never said to others).
+
+| Option | What changes | For | Against |
+|---|---|---|---|
+| **A. Day-level values in `preferred_times`** (recommended) | Migration `0010`: the CHECK also allows `mon_morning` … `sun_evening` (21 more values); `_from_preferred` reads a day as well as weekday / weekend. The grid saves day values; old values keep working and show as their rows (weekday_evening = Mon–Fri evenings) | One field, one meaning: every reader (agent, privacy, time picker) keeps working with no other change; seeds and chat stay valid | The field mixes two granularities; the grid has to show old values as rows |
+| B. A new column (`usual_slots`, 21 values) | Migration `0010` adds it; availability, directory and `PRIVATE_KEYS` read it too | The grid's own field, nothing mixed | Two fields for the same idea; a missed reader could leak private times or ignore them |
+| C. No schema change | The grid saves the closest of the 6 values (Mon–Fri evenings ticked → weekday_evening) | Nothing to migrate | Loses detail: tick only Tuesday evening and it comes back as every weekday evening |

@@ -35,7 +35,7 @@ def test_each_field_says_whether_it_was_answered_left_open_or_declined(client):
     assert read(client, SAM)["dietary"]["state"] == "unanswered"                               # brand new
     assert read(client, TOM)["budget_tier"]["state"] == "declined"                             # prefers not to say
     choices = client.get("/api/me/preferences", params={"user_id": BESTE}).json()["choices"]
-    assert "gluten_free" in choices["dietary"] and "weekend_evening" in choices["preferred_times"]
+    assert "gluten_free" in choices["dietary"] and "wednesday_evening" in choices["preferred_times"] and len(choices["preferred_times"]) == 21
 
 
 def test_an_edit_replaces_the_answer_and_records_where_it_came_from(client):
