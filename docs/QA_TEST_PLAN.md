@@ -334,6 +334,8 @@ Design: `SeatAll UX Design/Plans Tab - Overview.png`. Every current plan (not ca
 | P-06 | Answer in the chat or on the plan screen | "I'm in": stays where it is, the chip goes; "Can't make it": moves to "You can't make it" |
 | P-07 | A time move resets answers | Stays in Drafts (it's been opened); the chat's "Are you in?" card asks again (rule R-09) |
 | P-08 | Cancelled or over | Not listed (past plans: Profile) |
+| P-08c | The organizer deletes a draft (trash on the card, or "Delete my older drafts (n)" in the folded-away section) | Asks once on the card; then the plan is cancelled for everyone in it ("Beste deleted this draft." in its chat), it leaves every Plans tab, and its plan chat and private SeatAll chat leave Messages. Others see no delete: they only open it. A booked plan is cancelled from its plan screen (the booking first) |
+| P-08b | No time, no booking, no message or change for 14 days (decided 2026-11-02) | Folded away: "Show older plans (n)" at the end of the tab brings them back; left off Home; never cancelled. A new message, a time or a booking brings it back by itself (`plans._stale_clause`) |
 | P-09 | No plans at all | "No plans yet" and Start a plan |
 | P-10 | Start a plan (button or +) | Opens the private chat with SeatAll in this tab, with a way back to My Plans |
 | P-11 | "Ask SeatAll" on Home, "New chat" or a past private chat in Chats | Opens the private chat in this tab, as before |

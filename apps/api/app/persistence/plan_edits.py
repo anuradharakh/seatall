@@ -160,8 +160,9 @@ def cancel_plan(plan_id: str, user_id: str, with_booking: bool = False, expected
         # cancel_booking keeps the plan (it is back to planning); ending the whole plan is done below
     with session_scope() as s:
         plan = locked_plan(s, plan_id, user_id, None, statuses=OPEN + ("booked",))
+        draft = not live and plan.start_at is None          # no time, no table: it's deleted, not called off
         plan.status, plan.cancelled_at, plan.version = "cancelled", func.now(), plan.version + 1
-        line = f"{s.get(User, uid).display_name} cancelled the plan."
+        line = f"{s.get(User, uid).display_name} {'deleted this draft' if draft else 'cancelled the plan'}."
         plan_chat.notify(s, plan, "plan_cancelled", line, actor=uid)
         conv = plan_chat.conversation_id(s, plan)
     plan_chat.announce(conv, user_id, line, plan_id)
