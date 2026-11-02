@@ -127,6 +127,27 @@ def post_group(body: NewGroup, user_id: str):
     return _call(service.create_group, user_id, body.name, body.member_ids)
 
 
+class MemberIn(BaseModel):
+    user_id: str
+
+
+@router.post("/groups/{group_id}/members")
+def post_member(group_id: str, body: MemberIn, user_id: str):
+    """Any member adds one of their friends (UX v2 / B-V6)."""
+    return _call(service.add_member, user_id, group_id, body.user_id)
+
+
+@router.post("/groups/{group_id}/admin")
+def post_admin(group_id: str, body: MemberIn, user_id: str):
+    """The admin hands the role to another member."""
+    return _call(service.make_admin, user_id, group_id, body.user_id)
+
+
+@router.post("/groups/{group_id}/leave")
+def post_leave(group_id: str, user_id: str):
+    return _call(service.leave_group, user_id, group_id)
+
+
 @router.get("/me/preferences")
 def get_my_preferences(user_id: str):
     """Your own preferences, each with its state: answered, unanswered or declined (UX refresh B4)."""

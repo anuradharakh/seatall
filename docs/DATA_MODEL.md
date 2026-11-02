@@ -230,6 +230,12 @@ Group type, icon and last-active are not in scope (v9 GR-04, GR-19, GR-20). `ali
 
 Allowing several admins later = drop the partial unique index.
 
+Membership changes (UX v2 / B-V6, decided 2026-11-02; `app/social/service.py`, no schema change):
+- **Add** (`POST /api/groups/{id}/members`): any active member adds one of their friends (friends rows ∪ group mates). Someone who `left` comes back as `active` `member`. Already active = 409.
+- **Hand on admin** (`POST /api/groups/{id}/admin`): only the admin, to another active member; the old admin steps down first (one-admin index). `is_admin` in the API is read from `role`, not `groups.created_by`.
+- **Leave** (`POST /api/groups/{id}/leave`): `status = 'left'`, `left_at` set. Refused for the admin while others remain (hand on admin first) and for the organizer of one of the group's open plans (hand it off or cancel it). On the group's other open plans the person answers "can't make it" (vote dropped, organizer told, as any decline). The last one out sets `groups.status = 'archived'`.
+- Each change is a system line in the group chat ("Beste added Sam.", "Sam left the group.", "Sam is now the group admin."). The person added gets no bell alert (no alert type for it).
+
 ---
 
 ## 2.3 Plans
