@@ -313,6 +313,12 @@ function PinnedRsvp({ me, planId, tick, onSuggest }: { me: User; planId: string;
   );
 }
 
+// Why SeatAll spoke up on its own (agent_triggers kinds, app/agents/triggers.py), for the "spoke up · …" tag.
+const NUDGE_WHY: Record<string, string> = {
+  all_responded: "everyone answered", vote_tie: "it's a tie", vote_winner: "a place is ahead",
+  pending_too_long: "waiting on answers", start_approaching: "it's coming up", weather_risk: "the weather",
+};
+
 function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions, onAsk, onSendNow, onRetry, onAskDifferently }: {
   message: ConvMessage; prev?: ConvMessage; me: User; voteTick: number; isLatestVote: boolean; isLatestOptions: boolean;
   onAsk: (t: string) => void; onSendNow: (t: string) => void; onRetry?: () => void; onAskDifferently?: () => void;
@@ -320,6 +326,7 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
   const s = useStyles();
   const mine = message.sender_user_id === me.user_id;
   const isAgent = message.sender_type === "agent";
+  const nudge = isAgent && !!message.trigger_kind;     // dashed: SeatAll spoke up on its own, nobody asked
   // a run of messages from the same person shows their name and face once
   const sameSender = !!prev && prev.sender_type === message.sender_type && prev.sender_user_id === message.sender_user_id;
 
@@ -337,8 +344,13 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
       <View style={{ marginTop: sameSender ? 4 : spacing.md, gap: spacing.sm }}>
         <View style={s.agentRow}>
           {!sameSender ? <AgentAvatar size={30} /> : <View style={{ width: 30 }} />}
-          <View style={s.agentBubble}>
-            {!sameSender ? <Text style={s.agentName}>@SeatAll</Text> : null}
+          <View style={[s.agentBubble, nudge && s.nudgeBubble]} testID={nudge ? `chat-nudge-${message.id}` : undefined}>
+            {!sameSender || nudge ? (
+              <View style={s.agentHead}>
+                <Text style={[s.agentName, { marginBottom: 0 }]}>@SeatAll</Text>
+                {nudge && <Text style={s.nudgeTag}>spoke up · {NUDGE_WHY[message.trigger_kind!] ?? "on its own"}</Text>}
+              </View>
+            ) : null}
             {!!message.text && <RichText text={message.text} style={s.bubbleText} />}
             {!!onRetry && (
               <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 6, flexWrap: "wrap" }}>
@@ -549,6 +561,9 @@ const useStyles = makeStyles((colors) => ({
     borderRadius: radius.lg, borderBottomLeftRadius: 6, padding: spacing.md,
   },
   agentName: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.6, color: colors.brandPrimary, marginBottom: 4 },
+  agentHead: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginBottom: 4 },
+  nudgeBubble: { borderStyle: "dashed", backgroundColor: "#FFF9F2" },
+  nudgeTag: { fontFamily: fonts.regular, fontSize: 10.5, color: colors.muted, backgroundColor: colors.surfaceTertiary, paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill, overflow: "hidden" },
   thinking: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted },
   dotThink: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.brandPrimary, opacity: 0.6 },
   safeLine: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },

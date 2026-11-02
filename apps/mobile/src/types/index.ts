@@ -106,6 +106,7 @@ export type ConvMessage = {
   mentions_agent: boolean;
   client_msg_id: string | null;
   created_at: string;
+  trigger_kind?: string | null;    // SeatAll spoke up on its own (an event-driven nudge), which event (B-V4)
 };
 
 export type Person = { id: string; handle: string; display_name: string; photo_url?: string | null };

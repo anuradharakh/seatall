@@ -62,12 +62,21 @@ def message_dict(msg: Message, names: dict) -> dict:
         "mentions_agent": msg.mentions_agent,
         "client_msg_id": str(msg.client_msg_id) if msg.client_msg_id else None,
         "created_at": msg.created_at.isoformat(),
+        # SeatAll spoke up on its own (an event-driven nudge, app/agents/triggers.py): which event, else None (B-V4)
+        "trigger_kind": names.get(("trigger", msg.id)),
     }
 
 
 def _names(session, msgs: list[Message]) -> dict:
+    """Sender names by user id, plus ("trigger", message id) -> trigger kind for SeatAll's nudges among `msgs`."""
     ids = {m.sender_user_id for m in msgs if m.sender_user_id}
-    return {u.id: u.display_name for u in session.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
+    out: dict = {u.id: u.display_name for u in session.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
+    agent_ids = [m.id for m in msgs if m.sender_type == "agent"]
+    if agent_ids:
+        from app.db.models import AgentTrigger
+        out.update({("trigger", mid): kind for mid, kind in session.execute(
+            select(AgentTrigger.message_id, AgentTrigger.kind).where(AgentTrigger.message_id.in_(agent_ids)))})
+    return out
 
 
 def post_message(user_id: str, conversation_id: str, text: str, client_msg_id: str | None = None) -> tuple[dict, bool, str]:

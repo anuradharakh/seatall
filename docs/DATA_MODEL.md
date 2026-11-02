@@ -409,7 +409,7 @@ Added in migration `0006` (S21e, 2026-10-12). A background job (`scripts/run_age
 | `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`, `weather_risk`) | The rule that fired (`weather_risk` added in migration `0007`, S24e) |
 | `fingerprint` | text | Yes | | | The state it fired on (the winning option, the tied options, who is silent, the start time): the same state never fires twice |
 | `fired_at` | timestamptz | Yes | | | From `clock.utc_now()` (fast-forwardable for demos and tests); drives the cooldown |
-| `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted |
+| `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted. Set in the same transaction as the message (`save_message(trigger_id=)`); the chat API reads it back as each message's `trigger_kind`, so the app draws nudges dashed (UX v2 / B-V4, no schema change) |
 
 Unique `(plan_id, kind, fingerprint)` (a second scanner can't post the same nudge); index `(plan_id, fired_at)`. Limits: a cooldown between two nudges in a plan (`SEATALL_TRIGGER_COOLDOWN_MINUTES`, 120) and a cap per plan (`SEATALL_TRIGGER_MAX_PER_PLAN`, 4). Fires and skips are logged as `agent_decision` events (`point = trigger`).
 

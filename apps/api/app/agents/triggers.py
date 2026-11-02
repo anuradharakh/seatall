@@ -328,10 +328,9 @@ def _scan_plan(plan_id, now: datetime, cfg: dict, writer: Callable | None) -> di
 
     with decisions.timed() as t:
         text, model = compose(info, fire, writer)
-    message_id = save_message(info["conversation_id"], info["organizer_id"], text, sender_type="agent", plan_id=info["plan_id"])
+    message_id = save_message(info["conversation_id"], info["organizer_id"], text, sender_type="agent", plan_id=info["plan_id"],
+                              trigger_id=str(trigger_id))
     with session_scope() as s:
-        row = s.get(AgentTrigger, trigger_id)
-        row.message_id = message_id
         only = {"organizer": [organizer], "pending": pending_ids, "everyone": None}[fire.notify]
         plan_chat.notify(s, s.get(Plan, plan_id), fire.alert, text, only=only)
     decisions.log_decision("trigger", plan_id=info["plan_id"], conversation_id=info["conversation_id"],

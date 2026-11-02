@@ -52,10 +52,13 @@ def save_message(
     card: dict | None = None,
     card_type: str | None = None,
     reply_to_id: int | None = None,
+    trigger_id: str | None = None,
 ) -> int | None:
     """Store one message; returns its id, or None if it could not be saved.
 
     sender_type "user" is attributed to `user_id`; "agent" and "system" have no sender row.
+    `trigger_id`: the agent_triggers row this nudge answers; it is linked in the same transaction, so the live
+    event already shows the message as a nudge (UX v2 / B-V4).
     """
     try:
         with session_scope() as s:
@@ -80,6 +83,9 @@ def save_message(
                 .where(Conversation.id == conv_id)
                 .values(last_message_id=msg.id, updated_at=func.now())
             )
+            if trigger_id:
+                from app.db.models import AgentTrigger
+                s.execute(update(AgentTrigger).where(AgentTrigger.id == _uuid(trigger_id)).values(message_id=msg.id))
             notify_message(s, conv_id, msg.id)
             return msg.id
     except Exception:
