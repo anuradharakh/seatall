@@ -10,5 +10,5 @@ export default function NewGroup() {
   const nav = useNav();
   const params = useLocalSearchParams<{ with?: string }>();
   if (!user) return null;
-  return <NewGroupScreen user={user} preselected={params.with ? params.with.split(",") : undefined} onBack={() => nav.back("/friends")} onOpenChat={nav.openNewGroupChat} />;
+  return <NewGroupScreen user={user} preselected={params.with ? params.with.split(",") : undefined} onBack={() => nav.back("/friends")} onAddFriend={nav.openAddFriend} onOpenChat={nav.openNewGroupChat} />;
 }
