@@ -27,7 +27,8 @@ DIMENSIONS = 768
 CATEGORIES = {"music", "comedy_theatre", "food_drink", "festival_celebration", "arts_culture", "sports", "social", "family", "other"}
 CONFIDENCE_RANK = {"unconfirmed": 0, "corroborated": 1, "official": 2}
 CONFIDENCE_SCORE = {"official": 1.0, "corroborated": 0.7, "unconfirmed": 0.3}
-SOURCE_LABELS = {"seatgeek": "SeatGeek", "choose_chicago": "Choose Chicago", "grok": "a post on X", "luma": "Luma", "muse": "a friend's saved post"}
+SOURCE_LABELS = {"seatgeek": "SeatGeek", "choose_chicago": "Choose Chicago", "grok": "a post on X", "luma": "Luma", "muse": "a friend's saved post",
+                 "demo": "SeatAll demo data"}       # apps/events/scripts/seed_demo.py, local machines only
 MAX_PER_VENUE = 2
 LONG_RUN = timedelta(days=7)
 LONG_RUN_PENALTY = 0.15

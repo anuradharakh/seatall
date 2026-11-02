@@ -54,6 +54,8 @@ make test-db      # DB tests on seatall_test (needs db-up);  make test = all API
 make api          # :8080      make web   # Expo web http://localhost:19006 (Expo SDK 58 / React 19, Metro)     make booking  # :8090
 make eval-validate  # check the agent scenarios in apps/api/evals/scenarios (no Gemini)   make eval-routing  # the routing label set through real Jev   make eval-yes  # the booking yes check (rules + Jev)
 make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
+make demo         # a demo-ready machine: db-up, migrate, reset-demo (asks), seed-events; then make api / booking / web
+make seed-events  # ~24 made-up demo events dated from today (local only, no API calls)
 ```
 
 Local DBs: `seatall` (dev) and `seatall_test` (wiped by tests) in container `seatall-postgres`.

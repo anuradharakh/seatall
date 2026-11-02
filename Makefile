@@ -116,6 +116,15 @@ reset-demo: ## DELETE all local plans, chats and groups, then reload the 4 demo 
 	@read -p "This deletes ALL local plans, chats and groups (people and calendars are kept). Type 'yes' to continue: " ans; [ "$$ans" = "yes" ] || { echo "Cancelled"; exit 1; }
 	@cd $(API_DIR) && $(VPY) -m scripts.reset_demo
 
+demo: ## A demo-ready machine: start Postgres, migrate, reset the demo data (asks first), load demo events; then start api, booking and web
+	@$(MAKE) --no-print-directory db-up
+	@$(MAKE) --no-print-directory migrate
+	@curl -sf -o /dev/null http://localhost:8090/health || echo "Note: the booking service isn't running, so its venues keep their old seatings. Start it (make booking) and run make demo again for brunch and lunch tables."
+	@$(MAKE) --no-print-directory reset-demo
+	@$(MAKE) --no-print-directory seed-events
+	@echo ""
+	@echo "Ready. In three terminals: make api   make booking   make web   (then open http://localhost:19006)"
+
 fresh: ## Rebuild the local schema from scratch and seed it (local only)
 	@$(MAKE) --no-print-directory migrate-redo
 	@$(MAKE) --no-print-directory seed
@@ -133,6 +142,9 @@ test-booking: booking-venv ## Booking service tests (needs db-up)
 
 ingest: events-venv ## Fill the events table from a provider:  make ingest SOURCE=grok ARGS="--months 2"
 	@cd $(EVENTS_DIR) && $(EPY) -m app.ingest --source $(SOURCE) $(ARGS)
+
+seed-events: events-venv ## Load ~24 made-up demo events dated from today (local only, no API calls; replaces the last demo set)
+	@cd $(EVENTS_DIR) && $(EPY) -m scripts.seed_demo
 
 compile: events-venv ## Rebuild seatall_events from the source tables (free: nothing is fetched)
 	@cd $(EVENTS_DIR) && $(EPY) -m app.compile
