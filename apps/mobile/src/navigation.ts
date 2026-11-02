@@ -26,9 +26,12 @@ export function useNav() {
   const openMessages = useCallback(() => router.push("/messages"), [router]);
   const openOnboarding = useCallback(() => router.push("/onboarding"), [router]);
   // Mood boards (B5): a new one, one to look at (new: its pictures and words; saved: its id), and back to the tab.
-  const openMoodCreate = useCallback(() => router.push("/mood/create"), [router]);
-  const openMood = useCallback((m: { id?: string; pictures?: string[]; context?: string }, replace = false) => {
-    const params = m.id ? { id: m.id } : { pictures: (m.pictures ?? []).join(","), context: m.context ?? "" };
+  // With a picture (the Moods tab's Quick add): Create mood opens with it already picked.
+  const openMoodCreate = useCallback((picture?: string) => router.push(picture
+    ? { pathname: "/mood/create", params: { picture } } : "/mood/create"), [router]);
+  const openMood = useCallback((m: { id?: string; pictures?: string[]; context?: string; vibes?: string[] }, replace = false) => {
+    const params = m.id ? { id: m.id }
+      : { pictures: (m.pictures ?? []).join(","), context: m.context ?? "", vibes: (m.vibes ?? []).join(",") };
     (replace ? router.replace : router.push)({ pathname: "/mood/result", params });
   }, [router]);
   const toMoods = useCallback(() => router.dismissTo("/moods"), [router]);     // back to the tab, not a second copy
@@ -59,7 +62,10 @@ export function useNav() {
 
   // Friends: find someone by @handle or email, or make a group (UX refresh step 11).
   const openAddFriend = useCallback(() => router.push("/friends/add"), [router]);
-  const openNewGroup = useCallback(() => router.push("/group/new"), [router]);
+  const openFriend = useCallback((id: string) => router.push({ pathname: "/friends/[id]", params: { id } }), [router]);
+  // With friend ids (the Friends tab's Select): Create group opens with them already picked.
+  const openNewGroup = useCallback((withIds?: string[]) => router.push(withIds?.length
+    ? { pathname: "/group/new", params: { with: withIds.join(",") } } : "/group/new"), [router]);
   // A group just made: its chat replaces the Create group screen, optionally with text ready to send.
   const openNewGroupChat = useCallback((g: MyGroup, prefill?: string) => {
     if (g.conversation_id) router.replace({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, ...(prefill ? { prefill } : {}) } });
@@ -68,6 +74,9 @@ export function useNav() {
   const openGroup = useCallback((g: MyGroup) => {
     if (g.conversation_id) openChat(g.conversation_id, g.name, g.id);
   }, [openChat]);
+
+  // Group info (UX v2 / V16): members, open plan, add / make admin / leave.
+  const openGroupInfo = useCallback((groupId: string) => router.push({ pathname: "/group/[id]", params: { id: groupId } }), [router]);
 
   const findGroup = useCallback(async (groupId?: string | null) =>
     groupId ? (await getGroups(uid).catch(() => [] as MyGroup[])).find((g) => g.id === groupId) : undefined, [uid]);
@@ -100,6 +109,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup }),
-    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo]);
 }

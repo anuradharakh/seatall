@@ -255,7 +255,7 @@ def test_no_one_persons_usual_times_reach_the_model(seeded):
     out = tools.resolve_participants.func(person_names=["Minhae", "Anu"], config=cfg("usual-2", BESTE, said="dinner friday"))
     pref = out["scheduling"]["use_preferred_times"]
     assert all(isinstance(p, str) for p in pref)                                    # names only
-    assert "weekday_evening" not in str(out["scheduling"]) and "weekend_morning" not in str(out["scheduling"])
+    assert "monday_evening" not in str(out["scheduling"]) and "saturday_morning" not in str(out["scheduling"])
 
 
 def test_usual_times_are_never_handed_over_as_free_windows(seeded):

@@ -1,11 +1,12 @@
 import Feather from "@react-native-vector-icons/feather";
-import React, { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { addFriend, createGroup, getFriends, searchUsers } from "../services/chatApi";
 import { FriendPerson, MyGroup, Person, User } from "../types";
-import { Avatar, AvatarStack, Body, Button, Caption, Card, Display, Header, Kicker, toneFor, useToast } from "./ui";
+import { Avatar, AvatarStack, Body, Button, Caption, Card, Header, Kicker, toneFor, useToast } from "./ui";
 
 // Find friends and Create group (the prototype's screens) on our rules (UX refresh step 11):
 // - search is an exact @handle or exact email, never browsing names (social.service.search_users);
@@ -13,7 +14,7 @@ import { Avatar, AvatarStack, Body, Button, Caption, Card, Display, Header, Kick
 // - a group is made from your friends only, and you are its admin (social.service.create_group).
 
 const MAX_GROUP_NAME = 100;       // social.service.MAX_GROUP_NAME
-const IDEAS = ["Wine Thursday", "Brunch Club", "Foodie Explorers", "Game Night Crew"];
+const IDEAS = ["Weekend Explorers", "Brunch Crew", "Wine Wednesday", "Game Night Gang"];   // the v2 suggestions
 
 /** Find someone by @handle or exact email and add them. */
 export function AddFriendScreen({ user, onBack }: { user: User; onBack: () => void }) {
@@ -84,11 +85,13 @@ export function AddFriendScreen({ user, onBack }: { user: User; onBack: () => vo
   );
 }
 
-/** Create group in three steps: a name, then friends, then done (you're the admin). */
-export function NewGroupScreen({ user, onBack, onOpenChat }: {
-  user: User; onBack: () => void; onOpenChat: (g: MyGroup, prefill?: string) => void;
+/** Create group in three steps (the v2 design handoff, screen 15): a name, then friends, then done (you're the admin).
+ *  Only friends and group mates can be picked (social.service.create_group); "Add friend" brings someone in first and
+ *  the list re-reads on coming back. Done offers "Plan something" (the group chat with a request ready, not sent). */
+export function NewGroupScreen({ user, preselected, onBack, onAddFriend, onOpenChat }: {
+  user: User; preselected?: string[]; onBack: () => void; onAddFriend?: () => void; onOpenChat: (g: MyGroup, prefill?: string) => void;
 }) {
-  const s = useStyles();
+  const s = useGroupStyles();
   const { colors } = useTheme();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState("");
@@ -98,111 +101,190 @@ export function NewGroupScreen({ user, onBack, onOpenChat }: {
   const [created, setCreated] = useState<MyGroup | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seeded = useRef(false);
 
-  useEffect(() => { getFriends(user.user_id).then(setFriends).catch((e) => setError(e.message)); }, [user.user_id]);
+  // also on coming back from Add friend
+  useFocusEffect(useCallback(() => {
+    getFriends(user.user_id).then((f) => {
+      setFriends(f);
+      if (!seeded.current && preselected?.length) setPicked(f.filter((x) => preselected.includes(x.id)));
+      seeded.current = true;
+    }).catch((e) => setError(e.message));
+  }, [user.user_id]));
 
   const list = (friends ?? []).filter((f) => !q || f.display_name.toLowerCase().includes(q.toLowerCase()) || f.handle.includes(q.toLowerCase().replace("@", "")));
   const toggle = (f: FriendPerson) => setPicked((p) => (p.some((x) => x.id === f.id) ? p.filter((x) => x.id !== f.id) : [...p, f]));
-  const faces = picked.map((p) => ({ name: p.display_name, avatar_tone: toneFor(p.display_name) }));
   const create = async () => {
     setBusy(true); setError(null);
     try { setCreated(await createGroup(user.user_id, name.trim(), picked.map((p) => p.id))); setStep(3); }
     catch (e: any) { setError(e.message); }
     setBusy(false);
   };
-
-  if (step === 3 && created) {
-    const n = created.members.length;
-    return (
-      <View style={s.root} testID="group-created-screen">
-        <ScrollView contentContainerStyle={[s.content, { alignItems: "center", paddingTop: spacing["3xl"] }]}>
-          <View style={s.doneIcon}><Feather name="check" size={34} color={colors.onBrandPrimary} /></View>
-          <Kicker style={{ color: colors.brandPrimary }}>Group created</Kicker>
-          <Display style={{ fontSize: 38, textAlign: "center" }}>{created.name} is ready</Display>
-          <Body muted style={{ textAlign: "center" }}>You're the admin. Everyone can chat here and tag @SeatAll to plan together.</Body>
-          <View style={[s.preview, { alignSelf: "stretch" }]}>
-            <AvatarStack people={created.members.map((m) => ({ name: m.display_name, avatar_tone: toneFor(m.display_name) }))} size={40} max={5} />
-            <Text style={s.name}>{n} members</Text>
-            <Caption>{picked.map((p) => p.display_name).join(", ")} and you</Caption>
-          </View>
-        </ScrollView>
-        <View style={s.footer}>
-          <Button title="Plan your first gathering" icon="coffee" testID="group-plan-first"
-            onPress={() => onOpenChat(created, `@SeatAll dinner this Friday for the ${n} of us`)} />
-          <Button title="Open group chat" icon="message-circle" variant="secondary" onPress={() => onOpenChat(created)} />
-          <Button title="Done" variant="ghost" onPress={onBack} />
-        </View>
-      </View>
-    );
-  }
+  const shownName = name.trim() || "your group";
+  const back = () => (step === 2 ? setStep(1) : onBack());
 
   return (
-    <View style={s.root} testID="new-group-screen">
-      <Header title="Create group" subtitle={`Step ${step} of 3`} onBack={() => (step === 2 ? setStep(1) : onBack())} />
+    <View style={s.root} testID={step === 3 ? "group-created-screen" : "new-group-screen"}>
+      <Header title="Create Group" onBack={step === 3 ? undefined : back}
+        right={<Text style={s.stepLabel}>Step {step} of 3</Text>} />
       <View style={s.progress}><View style={[s.fill, { width: `${(step / 3) * 100}%` }]} /></View>
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 140 }]} keyboardShouldPersistTaps="handled">
-        {step === 1 ? (
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        {step === 1 && (
           <>
-            <Display style={{ fontSize: 34 }}>Name your circle</Display>
-            <Body muted>A name everyone will recognise.</Body>
-            <TextInput style={[s.input, { height: 56, fontSize: 18 }]} placeholder="e.g. Wine Thursday" placeholderTextColor={colors.faint}
-              value={name} onChangeText={setName} maxLength={MAX_GROUP_NAME} autoFocus testID="new-group-name" />
-            <Caption>{name.length}/{MAX_GROUP_NAME}</Caption>
-            <Kicker>Ideas</Kicker>
-            <View style={s.wrap}>
-              {IDEAS.map((i) => <Pressable key={i} onPress={() => setName(i)} style={s.idea}><Text style={s.ideaText}>{i}</Text></Pressable>)}
+            <View style={s.hero}>
+              <View style={[s.heroIcon, { backgroundColor: colors.surfaceTertiary }]}><Feather name="users" size={36} color={colors.brandPrimary} /></View>
+              <Text style={s.heroTitle}>Name your group</Text>
+            </View>
+            <TextInput style={s.nameInput} placeholder="e.g. Weekend Explorers" placeholderTextColor={colors.faint}
+              value={name} onChangeText={setName} maxLength={MAX_GROUP_NAME} autoFocus testID="new-group-name"
+              onSubmitEditing={() => name.trim() && setStep(2)} />
+            <View style={{ gap: spacing.smd }}>
+              <Text style={s.kicker}>Suggestions</Text>
+              <View style={s.wrap}>
+                {IDEAS.map((i) => <Pressable key={i} onPress={() => setName(i)} style={s.idea}><Text style={s.ideaText}>{i}</Text></Pressable>)}
+              </View>
             </View>
           </>
-        ) : (
+        )}
+
+        {step === 2 && (
           <>
-            <View style={s.preview}>
-              {faces.length ? <AvatarStack people={faces} size={34} max={5} /> : null}
-              <Display style={{ fontSize: 24 }}>{name}</Display>
-              <Caption>{picked.length ? `${picked.length + 1} members including you` : "Pick friends below"}</Caption>
-            </View>
+            <Text style={s.title}>Who's in {shownName}?</Text>
             <View style={s.search}>
-              <Feather name="search" size={16} color={colors.muted} />
-              <TextInput style={s.searchInput} placeholder="Search your friends" placeholderTextColor={colors.faint} value={q} onChangeText={setQ} />
+              <Feather name="search" size={16} color={colors.faint} />
+              <TextInput style={s.searchInput} placeholder="Search friends…" placeholderTextColor={colors.faint} value={q} onChangeText={setQ} />
             </View>
             {picked.length > 0 && (
-              <View style={s.wrap}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingVertical: 4, paddingRight: 4 }}>
                 {picked.map((p) => (
-                  <Pressable key={p.id} onPress={() => toggle(p)} style={s.pickChip} accessibilityLabel={`Remove ${p.display_name}`}>
-                    <Avatar name={p.display_name} tone={toneFor(p.display_name)} size={22} />
-                    <Text style={s.ideaText}>{p.display_name}</Text>
-                    <Feather name="x" size={12} color={colors.clayInk} />
+                  <Pressable key={p.id} onPress={() => toggle(p)} style={s.pick} accessibilityLabel={`Remove ${p.display_name}`}>
+                    <View>
+                      <View style={s.pickRing}><Avatar name={p.display_name} tone={toneFor(p.display_name)} size={56} /></View>
+                      <View style={s.pickX}><Feather name="x" size={11} color="#FFFFFF" /></View>
+                    </View>
+                    <Text style={s.pickName} numberOfLines={1}>{p.display_name.split(" ")[0]}</Text>
                   </Pressable>
                 ))}
+              </ScrollView>
+            )}
+            <Text style={s.kicker}>Existing SeatAll friends</Text>
+            <View style={{ gap: spacing.smd }}>
+              {list.map((f) => {
+                const on = picked.some((p) => p.id === f.id);
+                return (
+                  <Pressable key={f.id} onPress={() => toggle(f)} testID={`new-group-member-${f.handle}`}
+                    style={[s.row, on && { borderColor: colors.brandPrimary }]} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                    <Avatar name={f.display_name} tone={toneFor(f.display_name)} size={48} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={s.rowName} numberOfLines={1}>{f.display_name}</Text>
+                      <Text style={s.rowHandle} numberOfLines={1}>@{f.handle}</Text>
+                    </View>
+                    <View style={[s.check, on && { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary }]}>
+                      {on && <Feather name="check" size={14} color={colors.onBrandPrimary} />}
+                    </View>
+                  </Pressable>
+                );
+              })}
+              {friends?.length === 0 && <Body muted>Add friends first: a group is made from your friends.</Body>}
+              {!!friends?.length && !list.length && <Body muted>No friend matches "{q}".</Body>}
+            </View>
+            {!!onAddFriend && (
+              <View style={s.invite}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.inviteTitle}>Can't find someone?</Text>
+                  <Text style={s.inviteSub}>Add them by @handle or email first</Text>
+                </View>
+                <Pressable onPress={onAddFriend} style={s.inviteBtn} testID="new-group-add-friend"><Text style={s.inviteBtnText}>Add friend</Text></Pressable>
               </View>
             )}
-            <Kicker>Your friends · {list.length}</Kicker>
-            {list.map((f) => {
-              const on = picked.some((p) => p.id === f.id);
-              return (
-                <Pressable key={f.id} onPress={() => toggle(f)} testID={`new-group-member-${f.handle}`}
-                  style={[s.row, on && { borderColor: colors.brandPrimary, backgroundColor: colors.surfaceTertiary }]}>
-                  <Avatar name={f.display_name} tone={toneFor(f.display_name)} size={42} />
-                  <View style={{ flex: 1 }}><Text style={s.name}>{f.display_name}</Text><Caption>@{f.handle}</Caption></View>
-                  <View style={[s.check, on && { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary }]}>
-                    {on && <Feather name="check" size={13} color={colors.onBrandPrimary} />}
-                  </View>
-                </Pressable>
-              );
-            })}
-            {friends?.length === 0 && <Body muted>Add friends first: a group is made from your friends.</Body>}
+          </>
+        )}
+
+        {step === 3 && created && (
+          <>
+            <View style={s.hero}>
+              <View style={[s.doneIcon, { backgroundColor: colors.successSoft }]}><Feather name="check" size={42} color={colors.success} /></View>
+              <Text style={[s.kicker, { color: colors.success }]}>Step 3 of 3 · confirmed</Text>
+              <Text style={[s.heroTitle, { fontSize: 36 }]}>Group Created!</Text>
+            </View>
+            <View style={s.card}>
+              <View>
+                <Text style={s.kicker}>Group name</Text>
+                <Text style={s.cardName}>{created.name}</Text>
+              </View>
+              <View style={{ gap: spacing.smd }}>
+                <Text style={s.kicker}>Members ({created.members.length})</Text>
+                <AvatarStack people={created.members.map((m) => ({ name: m.display_name, avatar_tone: toneFor(m.display_name) }))} size={48} max={6} />
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                <View style={s.readyDot} /><Text style={s.ready}>You're the admin · ready for your first plan</Text>
+              </View>
+            </View>
+            <Text style={s.ask}>Plan something with this group?</Text>
           </>
         )}
         {!!error && <Text style={s.err}>{error}</Text>}
       </ScrollView>
+
       <View style={s.footer}>
-        {step === 1
-          ? <Button title="Next: add friends" icon="arrow-right" disabled={!name.trim()} onPress={() => setStep(2)} testID="new-group-next" />
-          : <Button title={`Create group${picked.length ? ` · ${picked.length + 1} people` : ""}`} disabled={!picked.length} loading={busy}
-              onPress={create} testID="new-group-create" />}
+        {step === 1 && <Button title="Continue to Members" disabled={!name.trim()} onPress={() => setStep(2)} testID="new-group-next" />}
+        {step === 2 && (
+          <Button title={`Create group${picked.length ? ` · ${picked.length + 1} members` : ""}`} disabled={!picked.length} loading={busy}
+            onPress={create} testID="new-group-create" />
+        )}
+        {step === 3 && created && (
+          <>
+            <Button title="Plan something" testID="group-plan-first"
+              onPress={() => onOpenChat(created, `@SeatAll dinner this Friday for the ${created.members.length} of us`)} />
+            <Pressable onPress={onBack} style={s.later} testID="group-maybe-later"><Text style={s.laterText}>Maybe later</Text></Pressable>
+          </>
+        )}
       </View>
     </View>
   );
 }
+
+const useGroupStyles = makeStyles((colors) => ({
+  root: { flex: 1, backgroundColor: colors.surfaceDetail },
+  content: { padding: spacing.lg, paddingTop: 20, paddingBottom: 160, gap: 20, maxWidth: 640, width: "100%", alignSelf: "center" },
+  stepLabel: { fontFamily: fonts.medium, fontSize: 12, color: colors.inkSoft },
+  progress: { marginHorizontal: spacing.lg, height: 4, borderRadius: 2, backgroundColor: "#EAE7E7", overflow: "hidden" },
+  fill: { height: 4, borderRadius: 2, backgroundColor: colors.brandDeep },
+  hero: { alignItems: "center", gap: 14, paddingTop: spacing.sm },
+  heroIcon: { width: 88, height: 88, borderRadius: 44, alignItems: "center", justifyContent: "center" },
+  doneIcon: { width: 96, height: 96, borderRadius: 48, alignItems: "center", justifyContent: "center" },
+  heroTitle: { fontFamily: fonts.display, fontSize: 32, lineHeight: 34, color: colors.onSurface, textAlign: "center" },
+  title: { fontFamily: fonts.display, fontSize: 30, lineHeight: 32, color: colors.onSurface },
+  nameInput: { height: 56, borderRadius: radius.mdl, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, paddingHorizontal: 18, fontFamily: fonts.regular, fontSize: 17, color: colors.onSurface, textAlign: "center" },
+  kicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  idea: { height: 38, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
+  ideaText: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkSoft },
+  search: { height: 46, flexDirection: "row", alignItems: "center", gap: spacing.smd, paddingHorizontal: 14, borderRadius: radius.md + 2, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft },
+  searchInput: { flex: 1, fontFamily: fonts.regular, fontSize: 14, color: colors.onSurface, outlineStyle: "none" } as any,
+  pick: { width: 64, alignItems: "center", gap: 6 },
+  pickRing: { borderRadius: 30, borderWidth: 2, borderColor: colors.brandPrimary, padding: 0 },
+  pickX: { position: "absolute", top: -4, right: -4, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.onSurface, borderWidth: 2, borderColor: colors.surfaceDetail, alignItems: "center", justifyContent: "center" },
+  pickName: { maxWidth: 64, fontFamily: fonts.regular, fontSize: 11.5, color: colors.inkSoft },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: 14, borderRadius: radius.mdl, borderWidth: 1.5, borderColor: colors.hairSoft, backgroundColor: colors.surfaceSecondary },
+  rowName: { fontFamily: fonts.regular, fontSize: 16, color: colors.onSurface },
+  rowHandle: { fontFamily: fonts.regular, fontSize: 13.5, color: colors.muted },
+  check: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  invite: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: 14, paddingHorizontal: spacing.lg, borderRadius: radius.mdl, backgroundColor: "#F6F3F2" },
+  inviteTitle: { fontFamily: fonts.regular, fontSize: 15, color: colors.onSurface },
+  inviteSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
+  inviteBtn: { height: 38, paddingHorizontal: spacing.lg, borderRadius: 10, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
+  inviteBtnText: { fontFamily: fonts.semibold, fontSize: 13.5, color: colors.brandPrimary },
+  card: { backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.lg, padding: 18, gap: spacing.lg },
+  cardName: { fontFamily: fonts.display, fontSize: 26, color: colors.onSurface, marginTop: 4 },
+  readyDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#22C55E" },
+  ready: { fontFamily: fonts.regular, fontSize: 14, color: colors.success },
+  ask: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkSoft, textAlign: "center" },
+  err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
+  later: { height: 44, alignItems: "center", justifyContent: "center" },
+  laterText: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted },
+  footer: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: 20, gap: spacing.sm, backgroundColor: colors.surfaceDetail, borderTopWidth: 1, borderTopColor: colors.hairSoft },
+}));
 
 const useStyles = makeStyles((colors) => ({
   root: { flex: 1, backgroundColor: colors.surface },
@@ -213,15 +295,5 @@ const useStyles = makeStyles((colors) => ({
   person: { padding: spacing.md, flexDirection: "row", alignItems: "center", gap: spacing.md },
   name: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
-  progress: { height: 4, backgroundColor: colors.hairSoft },
-  fill: { height: 4, backgroundColor: colors.brandPrimary },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  idea: { paddingHorizontal: spacing.md, height: 34, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary, justifyContent: "center" },
-  ideaText: { fontFamily: fonts.medium, fontSize: 13, color: colors.clayInk },
-  preview: { padding: spacing.lg, borderRadius: radius.lg, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, gap: spacing.sm, alignItems: "center" },
-  pickChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 4, paddingRight: spacing.md, height: 32, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary },
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.hairSoft, backgroundColor: colors.surfaceSecondary },
-  check: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
-  doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
   footer: { position: "absolute", left: 0, right: 0, bottom: 0, padding: spacing.lg, paddingTop: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairSoft },
 }));

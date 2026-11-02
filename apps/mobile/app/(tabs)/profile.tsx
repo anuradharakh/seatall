@@ -10,5 +10,6 @@ export default function Profile() {
   const router = useRouter();
   if (!user) return null;
   const leave = () => { signOut(); router.replace("/"); };
-  return <ProfileScreen user={user} onSwitchAccount={leave} onLogout={leave} onOpenPlan={nav.openPlan} onSetUpPrefs={nav.openOnboarding} />;
+  return <ProfileScreen user={user} onSwitchAccount={leave} onLogout={leave} onOpenPlan={nav.openPlan} onSetUpPrefs={nav.openOnboarding}
+    onOpenMoods={() => router.navigate("/moods")} onOpenMood={(m) => nav.openMood({ id: m.id })} />;
 }

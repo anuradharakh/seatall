@@ -78,6 +78,26 @@ def test_everyone_answering_posts_one_agent_message_and_alerts_the_organizer():
     assert scan_for(plan) == []                                   # same state again: never twice
 
 
+def test_a_nudge_is_marked_with_its_trigger_kind_from_the_first_live_event():
+    """UX v2 / B-V4: the chat draws SeatAll's own nudges dashed; the link is made with the message, so even the
+    live event (loaded the moment the NOTIFY arrives) carries it. A plain agent reply has none."""
+    from app.chat import events
+    from app.persistence.messages import save_message
+
+    plan, _ = make_plan("trig-kind")
+    rsvp_store.set_rsvp(plan, BESTE, "accepted")
+    (done,) = scan_for(plan)
+    _, live = events.load_event(done["message_id"])
+    assert live["sender_type"] == "agent" and live["trigger_kind"] == "all_responded"
+
+    with session_scope() as s:
+        conv = str(s.get(Message, done["message_id"]).conversation_id)
+    reply = save_message(conv, ALBERTO, "A plain reply.", sender_type="agent", plan_id=plan)
+    by_id = {m["id"]: m for m in events.messages_after(ALBERTO, done["message_id"] - 1)}
+    assert by_id[done["message_id"]]["trigger_kind"] == "all_responded"
+    assert by_id[reply]["trigger_kind"] is None
+
+
 def test_the_cooldown_holds_a_second_nudge_back_until_it_passes():
     plan, opts = make_plan("trig-2")
     rsvp_store.set_rsvp(plan, BESTE, "accepted")

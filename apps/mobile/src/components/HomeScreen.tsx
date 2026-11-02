@@ -1,28 +1,35 @@
 import Feather from "@react-native-vector-icons/feather";
+import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import React, { useCallback, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { getMyPlans, getMyPreferences } from "../services/chatApi";
-import { GroupMember, PlanSummary } from "../types";
-import { planWhen, PlanCard } from "./cards";
-import { Avatar, Body, Button, Card, Display, Kicker, SectionLabel, Skeleton, toneFor } from "./ui";
+import { PlanSummary } from "../types";
+import { planWhen } from "./cards";
+import { AvatarStack, Body, Button, Card, ComingSoon, Skeleton, toneFor } from "./ui";
+import { VenuePhoto } from "./VenuePhoto";
+
+// Home (the v2 design handoff, screen 4). Real: the hero's Start a plan, Quick ideas (each opens your private chat
+// with the idea typed in, never sent) and Coming up (your next plan). Coming soon (decision D3): "SeatAll noticed"
+// (needs the group_quiet trigger, B-V7), curated discovery and "What friends are up to" (no backend); none invents
+// a group, an event or a friend's activity. The "Set up your preferences" card offers onboarding (B4b).
 
 type Props = {
   userId: string;
   userName?: string;
   onStartChat: (starterText?: string) => void;
   onOpenPlan: (plan: PlanSummary) => void;
-  onViewAll?: () => void;           // the Plans tab, "My Plans" (QA P-15)
+  onViewAll?: () => void;           // the Plans tab
   onSetUpPrefs?: () => void;        // onboarding, offered to someone who has answered nothing (B4b)
+  onStartPlan?: () => void;         // "Who's this plan with?" (V5); else straight to the private chat
+  onOpenCurated?: () => void;       // how curated events will work (V6, coming soon)
 };
 
-type IconName = React.ComponentProps<typeof Feather>["name"];
-
-// The "Set up your preferences" card: only for someone who has answered nothing yet (all seven open, none
-// declined), until they tap Not now (remembered in this browser). Re-checked on coming back to Home.
+// The "Set up your preferences" card: only for someone who has answered nothing yet, until they tap Not now
+// (remembered in this browser). Re-checked on coming back to Home.
 const DISMISS = (u: string) => `seatall.setup_dismissed.${u}`;
 function useSetUpOffer(userId: string) {
   const [show, setShow] = useState(false);
@@ -34,98 +41,59 @@ function useSetUpOffer(userId: string) {
   const dismiss = () => { if (typeof localStorage !== "undefined") localStorage.setItem(DISMISS(userId), "1"); setShow(false); };
   return { show, dismiss };
 }
-type QuickStart = { label: string; icon: IconName; starter: string };
 
-const QUICK_STARTS: QuickStart[] = [
-  { label: "Lunch nearby", icon: "sun", starter: "Find a good lunch spot nearby" },
-  { label: "Drinks tonight", icon: "moon", starter: "Find somewhere for drinks tonight" },
-  { label: "Brunch Sunday", icon: "sunrise", starter: "Plan brunch this Sunday" },
-  { label: "Date night", icon: "heart", starter: "Plan a date night dinner" },
+const HERO = require("../../assets/moods/tapas-wine.jpg");
+// the design's Quick ideas: tapping one types the idea into your private chat (bundled pictures, see CREDITS.md)
+const QUICK_IDEAS: { label: string; bg: string; source: number }[] = [
+  { label: "Dinner this week?", bg: "#5a2e1e", source: require("../../assets/onboarding/french.jpg") },
+  { label: "Drinks tonight", bg: "#2a1f1a", source: require("../../assets/onboarding/bars.jpg") },
+  { label: "Weekend coffee", bg: "#6a5a3a", source: require("../../assets/onboarding/coffee-dessert.jpg") },
+  { label: "Game night in", bg: "#3a2a4a", source: require("../../assets/onboarding/game-nights.jpg") },
+  { label: "Something new", bg: "#2a3a3a", source: require("../../assets/onboarding/concerts.jpg") },
 ];
 
-// Example prompts that cycle through the input placeholder to hint at what you can ask.
-const PLACEHOLDERS = [
-  "Dinner with Beste & Minhae Saturday around 7, somewhere with vegan options",
-  "Cocktail bars for drinks tonight",
-  "Brunch with the SeatAll team this Sunday",
-  "A cozy coffee shop to catch up with Anu",
-  "Casual Japanese dinner for 4, under $40 each",
-  "Date night — somewhere quiet and Italian",
-];
+const STATUS: Record<string, [string, string, string]> = {         // label, background, text
+  booked: ["Booked", "#DDECE0", "#2F7A4D"],
+  ready_to_book: ["Ready to book", "#F4E1C0", "#A36218"],
+  planning: ["Planning", "#F8E3D2", "#5A1A04"],
+  draft: ["Draft", "#EBDDC4", "#3F362E"],
+};
 
-const PLACEHOLDER_INTERVAL = 3500;
-
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated }: Props) {
+  const startPlan = onStartPlan ?? (() => onStartChat());
   const setUp = useSetUpOffer(userId);
   const s = useStyles();
   const { colors } = useTheme();
-  const [draft, setDraft] = useState("");
-  const [placeholderIdx, setPlaceholderIdx] = useState(0);
-  const [recent, setRecent] = useState<GroupMember[]>([]);
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [plansError, setPlansError] = useState(false);
 
-  // Cycle the placeholder while the input is empty; pause once the user types.
-  useEffect(() => {
-    if (draft) return;
-    const id = setInterval(() => {
-      setPlaceholderIdx((i) => (i + 1) % PLACEHOLDERS.length);
-    }, PLACEHOLDER_INTERVAL);
-    return () => clearInterval(id);
-  }, [draft]);
-
-  // Load the people you've most recently planned with (refreshes on each visit).
-  useEffect(() => {
-    let alive = true;
-    fetch(`${API_BASE_URL}/users/${userId}/recent-contacts`)
-      .then((res) => res.json())
-      .then((data: GroupMember[]) => {
-        if (alive) setRecent(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [userId]);
-
-  // The plans this person is in (refreshes on each visit to Home).
+  // your plans, re-read on every visit to Home
   const loadPlans = useCallback(() => {
     let alive = true;
     setPlansError(false);
-    setPlans(null);
     getMyPlans(userId)
       .then((p) => alive && setPlans(p))
       .catch(() => { if (alive) { setPlans([]); setPlansError(true); } });
     return () => { alive = false; };
   }, [userId]);
-  useEffect(() => loadPlans(), [loadPlans]);
+  useFocusEffect(loadPlans);
 
-  const submit = () => onStartChat(draft.trim() || undefined);
   const firstName = userName?.split(" ")[0];
-  const next = plans?.find((p) => p.start_at && !p.is_past);
+  // the next plan: the soonest one with a time, else the newest without one
+  const upcoming = (plans ?? []).filter((p) => !p.is_past);
+  const next = [...upcoming].sort((a, b) => (a.start_at ?? "9999").localeCompare(b.start_at ?? "9999"))[0];
 
   return (
-    <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-      {/* Start a plan: tell SeatAll in your own words */}
-      <View style={s.cta}>
-        <Kicker style={s.ctaKicker}>Welcome back{firstName ? `, ${firstName}` : ""}</Kicker>
-        <Display style={s.ctaTitle}>Ready for a gathering?</Display>
-        <Body style={s.ctaSub}>Tell SeatAll who, when and the mood. It finds the place.</Body>
-        <View style={s.inputWrap}>
-          <TextInput
-            style={s.input}
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={PLACEHOLDERS[placeholderIdx]}
-            placeholderTextColor={colors.faint}
-            multiline
-            textAlignVertical="top"
-            returnKeyType="send"
-            onSubmitEditing={submit}
-            blurOnSubmit
-          />
-          <Pressable style={s.submit} onPress={submit} accessibilityLabel="Start a plan">
-            <Feather name="arrow-right" size={18} color={colors.onBrandPrimary} />
+    <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+      {/* the photo hero */}
+      <View style={s.hero}>
+        <Image source={HERO} style={StyleSheet.absoluteFill} contentFit="cover" />
+        <LinearGradient colors={["rgba(28,21,18,0.05)", "rgba(28,21,18,0.85)"]} locations={[0.2, 1]} style={StyleSheet.absoluteFill} />
+        <View style={{ gap: spacing.md }}>
+          <Text style={s.heroTitle}>Hey{firstName ? ` ${firstName}` : ""},{"\n"}ready for a <Text style={s.heroEm}>gathering?</Text></Text>
+          <Pressable onPress={startPlan} style={({ pressed }) => [s.heroBtn, pressed && { backgroundColor: colors.brandSecondary }]} testID="home-start-plan">
+            <Text style={s.heroBtnText}>Start a plan</Text>
+            <Feather name="arrow-right" size={16} color="#FFFFFF" />
           </Pressable>
         </View>
       </View>
@@ -136,7 +104,7 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
             <Feather name="sliders" size={20} color={colors.brandPrimary} />
             <View style={{ flex: 1 }}>
               <Body weight="semibold">Set up your preferences</Body>
-              <Body muted style={{ fontSize: 13 }}>A few quick questions so SeatAll picks places that suit you. Skip any of them.</Body>
+              <Body muted style={{ fontSize: 13 }}>A few quick questions so SeatAll picks places that suit you.</Body>
             </View>
           </View>
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
@@ -146,87 +114,137 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         </Card>
       )}
 
-      {/* Quick starts */}
-      <View>
-        <SectionLabel>Quick starts</SectionLabel>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md }}>
-          {QUICK_STARTS.map((q) => (
-            <Pressable key={q.label} style={s.quick} onPress={() => onStartChat(q.starter)}>
-              <View style={s.quickIcon}><Feather name={q.icon} size={18} color={colors.brandPrimary} /></View>
-              <Text style={s.quickLabel}>{q.label}</Text>
+      {/* SeatAll noticed: coming soon (needs the group_quiet trigger) */}
+      <View style={s.noticed} testID="home-noticed">
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <View style={s.dashedMark}><Text style={s.dashedMarkText}>S</Text></View>
+          <Text style={[s.kicker, { color: colors.brandPrimary }]}>SeatAll noticed</Text>
+          <View style={{ flex: 1 }} />
+          <ComingSoon inline />
+        </View>
+        <Text style={s.noticedTitle}>When a group goes quiet, SeatAll will say so here.</Text>
+        <Text style={s.noticedBody}>A nudge like "your group hasn't gone out in a while", with one tap to float a plan.</Text>
+      </View>
+
+      {/* Curated discovery: coming soon */}
+      <View style={s.section}>
+        <View style={s.sectionHead}><Feather name="star" size={12} color={colors.muted} /><Text style={s.kicker}>SeatAll curated discovery</Text></View>
+        <Pressable style={s.curated} testID="home-curated" onPress={onOpenCurated} disabled={!onOpenCurated}
+          accessibilityRole={onOpenCurated ? "button" : undefined}>
+          <View style={s.curatedGlow} />
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <View style={s.curatedPill}><View style={s.curatedDot} /><Text style={s.curatedPillText}>Curated matches</Text></View>
+            <ComingSoon onDark inline />
+          </View>
+          <Text style={s.curatedTitle}>Hand-picked nights out in Chicago, matched to your group.</Text>
+          <Text style={s.curatedSub}>Events you can say yes to together. Not live yet.</Text>
+          {!!onOpenCurated && <Text style={s.curatedLink}>See how it will work ›</Text>}
+        </Pressable>
+      </View>
+
+      {/* Quick ideas */}
+      <View style={{ gap: spacing.smd }}>
+        <Text style={[s.kicker, { paddingHorizontal: spacing.lg }]}>Quick ideas</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.smd, paddingHorizontal: spacing.lg }}>
+          {QUICK_IDEAS.map((q) => (
+            <Pressable key={q.label} onPress={() => onStartChat(q.label.replace("?", ""))} style={[s.idea, { backgroundColor: q.bg }]} testID={`home-idea-${q.label}`}
+              accessibilityLabel={`${q.label}: opens your private chat with this typed in`}>
+              <Image source={q.source} style={StyleSheet.absoluteFill} contentFit="cover" />
+              <LinearGradient colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.6)"]} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
+              <Text style={s.ideaText}>{q.label}</Text>
             </Pressable>
           ))}
         </ScrollView>
       </View>
 
-      {/* Your plans: real plans from the database */}
-      <View>
-        <SectionLabel action={onViewAll && plans?.length ? "View all" : undefined} onAction={onViewAll}>
-          {plans && plans.length > 1 ? "In-progress plans" : "Active plan"}
-        </SectionLabel>
-        {plans === null ? (
-          <View style={{ gap: spacing.md }}><Skeleton height={150} /><Skeleton height={150} /></View>
-        ) : plansError ? (
+      {/* Coming up: your next plan */}
+      <View style={s.section}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <Text style={s.kicker}>Coming up</Text>
+          {!!onViewAll && <Pressable onPress={onViewAll} hitSlop={8} style={{ height: 32, justifyContent: "center" }}><Text style={s.link}>All plans</Text></Pressable>}
+        </View>
+        {plans === null ? <Skeleton height={200} /> : plansError ? (
           <Card style={{ alignItems: "center", gap: spacing.sm }}>
             <Body muted style={{ textAlign: "center" }}>Couldn't load your plans.</Body>
             <Button title="Try again" variant="secondary" small onPress={loadPlans} />
           </Card>
-        ) : plans.length === 0 ? (
+        ) : !next ? (
           <Card style={{ alignItems: "center", gap: spacing.md }}>
-            <Body muted style={{ textAlign: "center" }}>No plans yet. Ask SeatAll above, or open a group and type @SeatAll.</Body>
-            <Button title="Start a plan" small icon="arrow-right" onPress={() => onStartChat()} />
+            <Body muted style={{ textAlign: "center" }}>No plans yet. Start one here, or open a group and type @SeatAll.</Body>
+            <Button title="Start a plan" small icon="arrow-right" onPress={startPlan} />
           </Card>
         ) : (
-          <View style={{ gap: spacing.md }}>
-            {plans.slice(0, 3).map((p) => <PlanCard key={p.id} plan={p} onPress={() => onOpenPlan(p)} />)}
-          </View>
+          <Pressable onPress={() => onOpenPlan(next)} style={s.next} testID="home-next-plan">
+            <VenuePhoto placeId={next.venue_place_id} width={900} />
+            <LinearGradient colors={["rgba(28,21,18,0.1)", "rgba(28,21,18,0.88)"]} locations={[0.25, 1]} style={StyleSheet.absoluteFill} />
+            <View style={s.nextPills}>
+              {(() => { const [label, bg, fg] = next.booked ? STATUS.booked : STATUS[next.status] ?? STATUS.planning;
+                return <Text style={[s.pill, { backgroundColor: bg, color: fg }]}>{label}</Text>; })()}
+              {next.my_rsvp === "pending" && <Text style={[s.pill, { backgroundColor: colors.warning, color: "#FFFFFF" }]}>Are you in?</Text>}
+            </View>
+            <View style={{ padding: spacing.lg, gap: 6 }}>
+              <Text style={s.nextWhen}>{planWhen(next)}</Text>
+              <Text style={s.nextTitle} numberOfLines={2}>{next.title || next.venue_name || "Plan in progress"}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, marginTop: 4 }}>
+                <AvatarStack people={(next.people_names ?? []).map((n) => ({ name: n, avatar_tone: toneFor(n) }))} size={26} ringColor="#241F1B" />
+                <Text style={s.nextMeta} numberOfLines={1}>
+                  {[next.title && next.venue_name ? next.venue_name : null, `${next.accepted} of ${next.people} confirmed`].filter(Boolean).join(" · ")}
+                </Text>
+              </View>
+            </View>
+          </Pressable>
         )}
       </View>
 
-      {/* Recently planned with */}
-      <View>
-        <SectionLabel>Recently planned with</SectionLabel>
-        <Card style={{ paddingVertical: spacing.md }}>
-          {recent.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.lg }}>
-              {recent.map((p) => (
-                <Pressable key={p.user_id} style={s.friend} onPress={() => onStartChat(`Plan something with ${p.name}`)}>
-                  <Avatar name={p.name} tone={toneFor(p.name)} size={48} ring />
-                  <Text style={s.friendName} numberOfLines={1}>{p.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          ) : (
-            <Body muted>People you plan with will show up here.</Body>
-          )}
-        </Card>
+      {/* What friends are up to: coming soon */}
+      <View style={s.section}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text style={s.kicker}>What friends are up to</Text>
+          <ComingSoon inline />
+        </View>
+        <View style={s.friendsSoon} testID="home-friends-soon">
+          <Feather name="users" size={18} color={colors.muted} />
+          <Text style={s.friendsSoonText}>Your friends' plans, as they happen. Not live yet.</Text>
+        </View>
       </View>
-
-      {next ? <Kicker style={{ textAlign: "center" }}>Next up · {planWhen(next)}</Kicker> : null}
     </ScrollView>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
-  scroll: { flex: 1 },
-  content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xl },
-  setUp: { gap: spacing.md, borderWidth: 1, borderColor: colors.peachDeep, backgroundColor: colors.surfaceTertiary },
-  cta: { backgroundColor: colors.brandPrimary, borderRadius: radius.lg, padding: spacing.xl, gap: spacing.sm },
-  ctaKicker: { color: colors.onBrandPrimary, opacity: 0.8 },
-  ctaTitle: { color: colors.onBrandPrimary, fontSize: 32, lineHeight: 36 },
-  ctaSub: { color: colors.onBrandPrimary, opacity: 0.85, fontSize: 14 },
-  inputWrap: {
-    marginTop: spacing.sm, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md,
-    flexDirection: "row", alignItems: "flex-end", padding: spacing.sm, gap: spacing.sm,
-  },
-  input: { flex: 1, minHeight: 56, fontFamily: fonts.regular, fontSize: 15, lineHeight: 21, color: colors.onSurface, padding: spacing.sm },
-  submit: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.brandSecondary, alignItems: "center", justifyContent: "center" },
-  quick: {
-    width: 132, backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1,
-    borderColor: colors.hairSoft, padding: spacing.md, gap: spacing.sm,
-  },
-  quickIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceTertiary, alignItems: "center", justifyContent: "center" },
-  quickLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
-  friend: { alignItems: "center", gap: 6, width: 64 },
-  friendName: { fontFamily: fonts.medium, fontSize: 12, color: colors.inkSoft },
+  scroll: { flex: 1, backgroundColor: colors.surface },
+  content: { paddingTop: spacing.mdl, paddingBottom: spacing["3xl"], gap: 22, maxWidth: 760, width: "100%", alignSelf: "center" },
+  section: { gap: spacing.smd, paddingHorizontal: spacing.lg },
+  sectionHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  kicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
+  link: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.brandPrimary },
+  hero: { marginHorizontal: spacing.lg, borderRadius: radius.xl, overflow: "hidden", minHeight: 230, justifyContent: "flex-end", padding: 18, backgroundColor: "#2a1b14" },
+  heroTitle: { fontFamily: fonts.display, fontSize: 34, lineHeight: 35, color: "#FAF0E0" },
+  heroEm: { fontFamily: fonts.displayItalic, color: "#F1C6A8" },
+  heroBtn: { alignSelf: "flex-start", height: 46, paddingHorizontal: spacing.xlg, borderRadius: radius.mdl - 2, backgroundColor: colors.brandPrimary, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  heroBtnText: { fontFamily: fonts.semibold, fontSize: 15, color: "#FFFFFF" },
+  setUp: { marginHorizontal: spacing.lg, gap: spacing.md, borderWidth: 1, borderColor: colors.peachDeep, backgroundColor: colors.surfaceTertiary },
+  noticed: { marginHorizontal: spacing.lg, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.brandPrimary, backgroundColor: colors.paperDeep, borderRadius: 22, padding: spacing.lg, gap: spacing.smd },
+  dashedMark: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderStyle: "dashed", borderColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
+  dashedMarkText: { fontFamily: fonts.displayItalic, fontSize: 18, lineHeight: 20, color: colors.brandPrimary },
+  noticedTitle: { fontFamily: fonts.display, fontSize: 24, lineHeight: 27, color: colors.onSurface },
+  noticedBody: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.inkSoft },
+  curated: { padding: spacing.lg, borderRadius: radius.xl, overflow: "hidden", backgroundColor: "#1C1917", gap: spacing.md, borderWidth: 1, borderColor: "rgba(67,20,7,0.4)" },
+  curatedLink: { fontFamily: fonts.semibold, fontSize: 14, color: "#F1C6A8" },
+  curatedGlow: { position: "absolute", right: -40, top: -47, width: 160, height: 160, borderRadius: 80, backgroundColor: "rgba(126,40,0,0.3)" },
+  curatedPill: { flexDirection: "row", alignItems: "center", gap: 6, height: 25, paddingHorizontal: spacing.smd, borderRadius: radius.pill, backgroundColor: "rgba(255,219,207,0.2)", borderWidth: 1, borderColor: "rgba(255,219,207,0.3)" },
+  curatedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#FFDBCF" },
+  curatedPillText: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.5, textTransform: "uppercase", color: "#FFDBCF" },
+  curatedTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 25, color: "#FFFFFF" },
+  curatedSub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, color: "#D6D3D1" },
+  idea: { width: 150, height: 110, borderRadius: 18, overflow: "hidden", justifyContent: "flex-end", padding: spacing.md },
+  ideaText: { fontFamily: fonts.display, fontSize: 19, lineHeight: 21, color: "#FFFFFF" },
+  next: { borderRadius: 22, overflow: "hidden", minHeight: 200, justifyContent: "flex-end", backgroundColor: "#241F1B" },
+  nextPills: { position: "absolute", top: 14, left: 14, flexDirection: "row", gap: 6 },
+  pill: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8, textTransform: "uppercase", paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, overflow: "hidden" },
+  nextWhen: { fontFamily: fonts.semibold, fontSize: 12, color: "#F1C6A8" },
+  nextTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 30, color: "#FAF0E0" },
+  nextMeta: { flexShrink: 1, fontFamily: fonts.regular, fontSize: 12.5, color: "#FAF0E0", opacity: 0.85 },
+  friendsSoon: { flexDirection: "row", alignItems: "center", gap: spacing.smd, padding: spacing.lg, borderRadius: 20, backgroundColor: colors.paperDeep, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border },
+  friendsSoonText: { flex: 1, fontFamily: fonts.regular, fontSize: 13.5, color: colors.muted },
 }));

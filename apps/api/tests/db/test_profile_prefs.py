@@ -35,7 +35,7 @@ def test_each_field_says_whether_it_was_answered_left_open_or_declined(client):
     assert read(client, SAM)["dietary"]["state"] == "unanswered"                               # brand new
     assert read(client, TOM)["budget_tier"]["state"] == "declined"                             # prefers not to say
     choices = client.get("/api/me/preferences", params={"user_id": BESTE}).json()["choices"]
-    assert "gluten_free" in choices["dietary"] and "weekend_evening" in choices["preferred_times"]
+    assert "gluten_free" in choices["dietary"] and "wednesday_evening" in choices["preferred_times"] and len(choices["preferred_times"]) == 21
 
 
 def test_an_edit_replaces_the_answer_and_records_where_it_came_from(client):
@@ -92,3 +92,20 @@ def test_declining_one_side_clears_the_clash(client):
 def test_only_a_known_person_and_a_known_source(client):
     assert client.get("/api/me/preferences", params={"user_id": "00000000-0000-0000-0000-000000000000"}).status_code == 404
     assert put(client, BESTE, {"vibes": []}, source="chat").status_code == 422
+
+
+def test_what_you_love_to_do_saves_the_outing_sheets_activity_ids(client):
+    choices = client.get("/api/me/preferences", params={"user_id": SAM}).json()["choices"]["activities"]
+    keys = {c["key"] for c in choices}
+    assert {"restaurant_meal", "karaoke", "house_party"} <= keys and all(c["name"] and c["category"] for c in choices)
+
+    f = put(client, SAM, {"activity_interests": ["karaoke", "restaurant_meal", "karaoke"]}, source="onboarding").json()["fields"]
+    assert f["activity_interests"] == {**f["activity_interests"], "value": ["karaoke", "restaurant_meal"], "state": "answered",
+                                       "source": "onboarding"}
+    assert put(client, SAM, {"activity_interests": []}).json()["fields"]["activity_interests"]["value"] == []   # none
+    assert put(client, SAM, {"activity_interests": sorted(keys)}).status_code == 200                           # every tile fits
+
+
+def test_an_activity_the_sheet_doesnt_have_is_refused(client):
+    r = put(client, SAM, {"activity_interests": ["restaurant_meal", "skydiving"]})
+    assert r.status_code == 422 and "skydiving" in r.json()["detail"]

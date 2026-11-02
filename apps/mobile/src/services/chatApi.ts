@@ -19,7 +19,10 @@ async function call<T>(path: string, userId: string, init?: RequestInit, params:
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
 export const getMe = (u: string) =>
-  call<Person & { assistant_conversation_id: string | null }>("/api/me", u);
+  call<Person & { full_name?: string; assistant_conversation_id: string | null }>("/api/me", u);
+// Your own full name and/or @username (B-V1): 409 when the @username is taken, 422 for a bad one.
+export const updateMe = (u: string, change: { full_name?: string; handle?: string }) =>
+  call<Person & { full_name: string }>("/api/me", u, { method: "PUT", body: JSON.stringify(change) });
 export const getFriends = (u: string) => call<{ friends: FriendPerson[] }>("/api/me/friends", u).then((r) => r.friends);
 export const getMyPlans = (u: string, past = false, all = false) =>
   call<{ plans: PlanSummary[] }>("/api/me/plans", u, undefined,
@@ -33,6 +36,14 @@ export const getGroups = (u: string) => call<{ groups: MyGroup[] }>("/api/me/gro
 export const searchUsers = (u: string, q: string) =>
   call<{ users: Person[] }>("/api/users/search", u, undefined, { q }).then((r) => r.users);
 export const addFriend = (u: string, handle: string) => call<Person>("/api/me/friends", u, post({ handle }));
+// After a group is made (B-V6): any member adds a friend; the admin hands the role on; anyone leaves (409 with the
+// reason when the admin or an open plan's organizer tries).
+export const addGroupMember = (u: string, groupId: string, memberId: string) =>
+  call<MyGroup>(`/api/groups/${groupId}/members`, u, post({ user_id: memberId }));
+export const makeGroupAdmin = (u: string, groupId: string, memberId: string) =>
+  call<MyGroup>(`/api/groups/${groupId}/admin`, u, post({ user_id: memberId }));
+export const leaveGroup = (u: string, groupId: string) =>
+  call<{ left: boolean; declined_plans: string[] }>(`/api/groups/${groupId}/leave`, u, { method: "POST" });
 export const createGroup = (u: string, name: string, memberIds: string[]) =>
   call<MyGroup>("/api/groups", u, post({ name, member_ids: memberIds }));
 
@@ -92,6 +103,10 @@ export const decideSuggestion = (u: string, planId: string, id: string, accept: 
 export const reschedulePlan = (u: string, planId: string, startAt: string, expectedVersion?: number) =>
   call<{ version: number; start_at: string }>(`/api/plans/${planId}/reschedule`, u,
     post({ start_at: startAt, expected_version: expectedVersion ?? null }));
+// Organizer only: hand the plan to someone who has accepted (they become the organizer).
+export const handOffPlan = (u: string, planId: string, newOrganizerId: string, expectedVersion?: number) =>
+  call<{ organizer_id: string; version: number }>(`/api/plans/${planId}/organizer`, u,
+    post({ new_organizer_id: newOrganizerId, expected_version: expectedVersion ?? null }));
 // Time picker counts (B2): per start time, how many are free; usual times counted apart.
 export type FreeTime = { start: string; end: string; label: string; free: number; of: number; fits_usual_times: number; of_usual: number };
 export const getFreeTimes = (u: string, planId: string, days = 14) =>
@@ -134,3 +149,8 @@ export const getSuggestions = (u: string) =>
   call<{ suggestions: Suggestion[] }>("/api/me/suggestions", u).then((r) => r.suggestions);
 export const resolveSuggestion = (u: string, id: string, accept: boolean) =>
   call<Suggestion>(`/api/me/suggestions/${id}/${accept ? "accept" : "dismiss"}`, u, { method: "POST" });
+// What SeatAll remembers about you (long-term notes, only you see them) and forgetting one.
+export type MemoryNote = { key: string; text: string; kind: string | null; last_used_at: string | null };
+export const getMemoryNotes = (u: string) => call<{ notes: MemoryNote[] }>("/api/me/notes", u).then((r) => r.notes);
+export const forgetMemoryNote = (u: string, key: string) =>
+  call<{ deleted: boolean }>(`/api/me/notes/${encodeURIComponent(key)}`, u, { method: "DELETE" });

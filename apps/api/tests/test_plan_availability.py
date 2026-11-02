@@ -8,6 +8,9 @@ from app.services import plan_availability as pa
 TZ = "America/Chicago"
 Z = ZoneInfo(TZ)
 NOW = datetime(2026, 10, 12, 8, 0, tzinfo=Z)          # a Monday morning
+# usual times are stored per day (migration 0011)
+WEEKDAY_EVENINGS = [f"{d}_evening" for d in ("monday", "tuesday", "wednesday", "thursday", "friday")]
+WEEKEND_MORNINGS = ["saturday_morning", "sunday_morning"]
 
 
 def at(day: int, hour: int, minute: int = 0):
@@ -21,8 +24,8 @@ def labels(result):
 def test_each_person_is_covered_by_their_best_source_and_the_free_times_intersect():
     people = [
         {"name": "Cal", "busy": [(at(13, 9), at(13, 17))], "slots": None, "preferred": None},                  # Tue busy until 5pm
-        {"name": "Slo", "busy": None, "slots": [(at(13, 13), at(13, 20))], "preferred": ["weekday_evening"]},  # entered times win over preferences
-        {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]},                        # Tue 5-10pm
+        {"name": "Slo", "busy": None, "slots": [(at(13, 13), at(13, 20))], "preferred": WEEKDAY_EVENINGS},  # entered times win over preferences
+        {"name": "Pre", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS},                        # Tue 5-10pm
     ]
     r = pa.compute(people, TZ, NOW)
     assert r["sources"] == {"calendar": ["Cal"], "slots": ["Slo"], "preferred_times": ["Pre"], "none": []}
@@ -31,14 +34,14 @@ def test_each_person_is_covered_by_their_best_source_and_the_free_times_intersec
 
 
 def test_a_calendar_beats_entered_times_even_when_it_is_empty():
-    people = [{"name": "Cal", "busy": [], "slots": [(at(13, 13), at(13, 14))], "preferred": ["weekend_morning"]}]
+    people = [{"name": "Cal", "busy": [], "slots": [(at(13, 13), at(13, 14))], "preferred": WEEKEND_MORNINGS}]
     r = pa.compute(people, TZ, NOW)
     assert r["sources"]["calendar"] == ["Cal"] and r["sources"]["slots"] == []
     assert len(r["windows"]) == pa.DAYS_AHEAD                                      # free all day, each of the 7 days
 
 
 def test_someone_with_no_information_means_proposed_times_are_offered_too():
-    people = [{"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]},
+    people = [{"name": "Pre", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS},
               {"name": "Nobody", "busy": None, "slots": None, "preferred": None}]
     r = pa.compute(people, TZ, NOW)
     assert r["sources"]["none"] == ["Nobody"] and r["windows"]                           # the known people still get windows
@@ -65,7 +68,7 @@ def test_proposals_prefer_friday_saturday_sunday_evenings_when_everyone_is_free(
 def test_short_gaps_are_dropped_and_weekend_preferences_only_apply_to_weekends():
     short = pa.compute([{"name": "A", "busy": None, "slots": [(at(13, 10), at(13, 10, 30))], "preferred": None}], TZ, NOW)
     assert short["windows"] == []                                                       # half an hour is not a window
-    wk = pa.compute([{"name": "B", "busy": None, "slots": None, "preferred": ["weekend_morning"]}], TZ, NOW)
+    wk = pa.compute([{"name": "B", "busy": None, "slots": None, "preferred": WEEKEND_MORNINGS}], TZ, NOW)
     assert labels(wk) == ["Sat Oct 17 · 9:00 AM–12:00 PM CDT", "Sun Oct 18 · 9:00 AM–12:00 PM CDT"]
 
 
@@ -76,7 +79,7 @@ def test_nobody_asked_means_no_windows_and_a_note():
 
 def test_windows_say_what_they_are_based_on():
     cal = {"name": "Cal", "busy": [], "slots": None, "preferred": None}
-    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS}
     assert pa.compute([cal], TZ, NOW)["based_on"] == "calendars"
     assert pa.compute([cal, pre], TZ, NOW)["based_on"] == "calendars and usual times"
     assert pa.compute([pre], TZ, NOW)["based_on"] == "usual times only"
@@ -86,7 +89,7 @@ def test_windows_say_what_they_are_based_on():
 def test_a_time_outside_someones_usual_times_means_asking_them_not_calling_them_busy():
     # test_001 traces: "this Saturday evening" for a group that usually goes out on weekday evenings became "nobody's
     # free Saturday". Usual times are a preference: Saturday isn't busy, it is just not known to work for them.
-    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS}
     cal = {"name": "Cal", "busy": [], "slots": None, "preferred": None}
     nobody = {"name": "Nobody", "busy": None, "slots": None, "preferred": None}
     saturday, tuesday = at(17, 19), at(13, 19)
@@ -96,15 +99,15 @@ def test_a_time_outside_someones_usual_times_means_asking_them_not_calling_them_
 
 
 def test_with_no_time_yet_they_are_asked_only_when_nothing_is_in_common():
-    weekdays = {"name": "Wkd", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
-    weekends = {"name": "Wke", "busy": None, "slots": None, "preferred": ["weekend_morning"]}
+    weekdays = {"name": "Wkd", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS}
+    weekends = {"name": "Wke", "busy": None, "slots": None, "preferred": WEEKEND_MORNINGS}
     assert pa.compute([weekdays, dict(weekdays, name="Wkd2")], TZ, NOW)["check_with"] == []
     assert sorted(pa.compute([weekdays, weekends], TZ, NOW)["check_with"]) == ["Wkd", "Wke"]   # nothing in common
 
 
 def test_entered_times_are_named_as_such_and_usual_times_never_as_free():
     entered = {"name": "Slo", "busy": None, "slots": [(at(13, 17), at(13, 20))], "preferred": None}
-    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]}
+    pre = {"name": "Pre", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS}
     assert pa.compute([entered], TZ, NOW)["based_on"] == "entered times"
     usual_only = pa.compute([pre], TZ, NOW)
     assert "free" not in usual_only["note"].split(":")[0] and "says nothing about whether anyone is free" in usual_only["note"]
@@ -149,7 +152,7 @@ def test_counts_say_how_many_are_free_at_each_start_time_from_calendars_and_ente
 
 def test_usual_times_are_counted_apart_and_people_with_nothing_are_unknown():
     people = [
-        {"name": "Pre", "busy": None, "slots": None, "preferred": ["weekday_evening"]},
+        {"name": "Pre", "busy": None, "slots": None, "preferred": WEEKDAY_EVENINGS},
         {"name": "Nob", "busy": None, "slots": None, "preferred": None},
     ]
     t = slot(pa.counts(people, TZ, NOW, days=2), "Tue Oct 13 · 7:00 PM")
@@ -172,7 +175,7 @@ def people_for_event():
         {"name": "Cal", "busy": [(at(13, 18), at(13, 20))], "slots": None, "preferred": None},          # busy 6-8pm Tuesday
         {"name": "Free", "busy": [], "slots": None, "preferred": None},                                    # calendar, nothing booked
         {"name": "Slo", "busy": None, "slots": [(at(13, 17), at(13, 23))], "preferred": None},            # entered 5-11pm
-        {"name": "Usu", "busy": None, "slots": None, "preferred": ["weekday_evening"]},                    # usually free weekday evenings
+        {"name": "Usu", "busy": None, "slots": None, "preferred": ["tuesday_evening"]},                    # usually free Tuesday evenings
         {"name": "Nobody", "busy": None, "slots": None, "preferred": None},                                # nothing known
     ]
 
@@ -212,3 +215,9 @@ def test_an_event_with_no_listed_time_is_scored_on_the_best_usual_start_that_day
     assert pa.fit([free, cal], TZ, day, None, NOW)["score"] == 100                                     # without the flag only 00:00-02:00 was checked
     only_free = pa.fit([free], TZ, day, None, NOW, all_day=True)
     assert only_free["free"] == 1 and only_free["score"] == 100
+
+
+def test_a_single_day_is_only_that_day():
+    # Monday 12th: Wednesday evening only, not every weekday evening
+    out = pa.compute([{"name": "Wed", "busy": None, "slots": None, "preferred": ["wednesday_evening"]}], TZ, NOW)
+    assert out["windows"] and all(datetime.fromisoformat(w["start"]).astimezone(Z).weekday() == 2 for w in out["windows"])

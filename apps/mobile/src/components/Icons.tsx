@@ -115,13 +115,3 @@ export const SendIcon = ({ color = "#fff", size = 18 }: IconProps) => (
       fill={color} fillOpacity={0.15} />
   </Svg>
 );
-
-// Wordmark glyph — two heads over two shoulders inside the clay tile.
-export const SeatallGlyph = ({ size = 13 }: { size?: number }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Circle cx="8" cy="9" r="3" fill="#fff" />
-    <Circle cx="16" cy="9" r="3" fill="#fff" opacity={0.85} />
-    <Path d="M3 19c0-2.5 2.2-4 5-4s5 1.5 5 4M11 19c0-2.5 2.2-4 5-4s5 1.5 5 4"
-      stroke="#fff" strokeWidth={1.8} strokeLinecap="round" fill="none" />
-  </Svg>
-);

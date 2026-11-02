@@ -3,11 +3,13 @@ import { useRouter } from "expo-router";
 import HomeScreen from "../../src/components/HomeScreen";
 import { useNav } from "../../src/navigation";
 import { useSession } from "../../src/session";
+import { useStartPlan } from "../../src/startPlan";
 
 export default function Home() {
   const { user } = useSession();
   const nav = useNav();
   const router = useRouter();
+  const startPlan = useStartPlan();
   if (!user) return null;
   return (
     <HomeScreen
@@ -17,6 +19,8 @@ export default function Home() {
       onOpenPlan={nav.openPlan}
       onViewAll={() => router.navigate("/plans")}
       onSetUpPrefs={nav.openOnboarding}
+      onStartPlan={startPlan.open}
+      onOpenCurated={() => router.push("/curated")}
     />
   );
 }

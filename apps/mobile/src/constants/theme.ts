@@ -50,6 +50,18 @@ const light = {
   faint: COLORS.faint,
   clayInk: COLORS.clayInk,
   hairSoft: COLORS.hairSoft,
+  surfaceDetail: COLORS.paperLight,
+  cream: COLORS.cream,
+  soft: COLORS.soft,
+  peachAlt: COLORS.peachAlt,
+  borderCool: COLORS.borderCool,
+  brandDeep: COLORS.primaryDeep,
+  inkDeep: COLORS.inkDeep,
+  bodyWarm: COLORS.bodyWarm,
+  mutedCool: COLORS.mutedCool,
+  faintCool: COLORS.faintCool,
+  heroTop: COLORS.heroTop,
+  heroBottom: COLORS.heroBottom,
   scrim: "rgba(20,12,8,0.55)",
   overlay: "rgba(36,31,27,0.45)",
 
@@ -69,8 +81,14 @@ const light = {
 
 export type ThemeColors = typeof light;
 
-export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, "2xl": 32, "3xl": 48 } as const;
-export const radius = { sm: 6, md: 12, lg: 20, pill: 999 } as const;
+// The handoff's scale (4/8/10/12/14/16/20/24) plus our larger steps; its smallest radius is 10 (UX v2).
+export const spacing = { xs: 4, sm: 8, smd: 10, md: 12, mdl: 14, lg: 16, xlg: 20, xl: 24, "2xl": 32, "3xl": 48 } as const;
+export const radius = { sm: 10, md: 12, mdl: 16, lg: 20, xl: 24, pill: 999 } as const;
+// Soft shadows only: `soft` on small things (0 1px 2px .05), `card` on cards (0 4px 24px .04).
+export const shadows = {
+  soft: { shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  card: { shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 24, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+} as const;
 // The kit's font names, pointing at the fonts we load (useFontsReady in typography.ts).
 export const fonts = {
   regular: FONT.regular,

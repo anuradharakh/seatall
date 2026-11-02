@@ -20,10 +20,12 @@ from app.db.models import User, UserPreferences
 from app.db.models.people import DIETARY_VALUES, PREFERRED_TIME_VALUES
 from app.db.session import session_scope
 from app.memory.preferences import PreferenceError, _clean
+from app.registry import outings
 from app.persistence.messages import _uuid
 
-FIELDS = ("dietary", "cuisines_like", "cuisines_dislike", "vibes", "budget_tier", "home_area", "preferred_times")
-LISTS = ("dietary", "cuisines_like", "cuisines_dislike", "vibes", "preferred_times")
+FIELDS = ("dietary", "cuisines_like", "cuisines_dislike", "vibes", "budget_tier", "home_area", "preferred_times",
+          "activity_interests")
+LISTS = ("dietary", "cuisines_like", "cuisines_dislike", "vibes", "preferred_times", "activity_interests")
 SOURCES = ("profile", "onboarding")
 MAX_ITEMS, MAX_TEXT = 20, 60
 
@@ -41,10 +43,17 @@ def _value(field: str, raw):
     if field in LISTS:
         if not isinstance(raw, list):
             raise ProfileError("invalid", f"{field} must be a list ([] means none)")
-        if len(raw) > MAX_ITEMS or any(len(str(v)) > MAX_TEXT for v in raw):
-            raise ProfileError("invalid", f"{field}: at most {MAX_ITEMS} items of {MAX_TEXT} characters")
+        cap = len(outings.load()) if field == "activity_interests" else MAX_ITEMS
+        if len(raw) > cap or any(len(str(v)) > MAX_TEXT for v in raw):
+            raise ProfileError("invalid", f"{field}: at most {cap} items of {MAX_TEXT} characters")
         if not [v for v in raw if str(v).strip()]:
             return []
+        if field == "activity_interests":       # what you love to do: the outing sheet's activity ids (UX v2 / B-V2)
+            known = outings.load()
+            bad = [v for v in raw if v not in known]
+            if bad:
+                raise ProfileError("invalid", f"Unknown activities: {', '.join(map(str, bad))}")
+            return list(dict.fromkeys(raw))
         if field == "preferred_times":
             bad = [v for v in raw if v not in PREFERRED_TIME_VALUES]
             if bad:
@@ -88,7 +97,9 @@ def read(user_id: str) -> dict:
     with session_scope() as s:
         uid = _me(s, user_id)
         return {"fields": _view(s.get(UserPreferences, uid)),
-                "choices": {"dietary": DIETARY_VALUES, "preferred_times": PREFERRED_TIME_VALUES}}
+                "choices": {"dietary": DIETARY_VALUES, "preferred_times": PREFERRED_TIME_VALUES,
+                            "activities": [{"key": k, "name": o.name, "category": o.category}
+                                           for k, o in outings.load().items()]}}
 
 
 def write(user_id: str, changes: dict, declined: list[str], source: str = "profile") -> dict:

@@ -52,6 +52,8 @@ def test_preview_says_what_would_be_booked_and_books_nothing(client):
     assert body["booked"] is False and body["reason"] == "needs_confirmation"
     summary = body["confirmation"]["summary"]
     assert "Sync Bistro" in summary and "6:30 PM" in summary and "for 2" in summary and "$20 fee" in summary   # the fee is in what they approve
+    policy = body["cancellation_policy"]                               # and as data, for the booking sheet's timeline
+    assert policy["fee_cents"] == 2000 and policy["free_cancellation_hours"] > 0
     assert len(bookings()) == before
 
 

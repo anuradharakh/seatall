@@ -151,13 +151,13 @@
 | `cuisines_like` | text[] | No | | | Most liked first | Onboarding 2 + chat | PR-03 |
 | `cuisines_dislike` | text[] | No | | No overlap with `cuisines_like` (API) | Adding a dislike removes it from likes | Onboarding + chat | PR-04 |
 | `vibes` | text[] | No | | e.g. `cozy`, `lively`, `quiet` | Optional | Later / per plan | PR-05 |
-| `activity_interests` | text[] | No | | | Event interests, learned over time | Later + chat | PR-17 |
+| `activity_interests` | text[] | No | | | What you love to do: activity ids from `app/registry/outings.yaml` (onboarding's tiles, `PUT /api/me/preferences`, UX v2 B-V2). Tri-state like the other lists. The agent doesn't read it yet | Onboarding + profile | PR-17 |
 | `budget_tier` | smallint | No | | 1–4 | Single budget | Onboarding 3 | PR-06 |
 | `home_address` | text | No | | | **Visible only to the user** | Onboarding 3 | PR-20 |
 | `home_lat`, `home_lng` | numeric(9,6) | No | | Both or neither | Geocoded from address | System | PR-20 |
 | `home_area` | text | No | | | Neighborhood derived from the address; the only location others see | System | PR-07 |
 | `home_city` | text | No | | | Pilot check ("not in your city yet") | System | FC#13 |
-| `preferred_times` | text[] | No | | values IN (`weekday_morning`, `weekday_afternoon`, `weekday_evening`, `weekend_morning`, `weekend_afternoon`, `weekend_evening`) | 6 toggles on Profile | Profile | PR-10 |
+| `preferred_times` | text[] | No | | values IN `monday_morning` … `sunday_evening` (each day × morning / afternoon / evening, 21 values) | Usual times: the onboarding grid and the Profile. Per day since migration `0011` (2026-11-01, UX v2 B-V3), which turned weekday_ / weekend_ values into their days | Onboarding + profile | PR-10 |
 | `declined_fields` | text[] | Yes | `'{}'` | | "Prefer not to say" — never asked again | Onboarding | PR-11 |
 | `field_meta` | jsonb | Yes | `'{}'` | | Per field `{source: onboarding\|profile\|chat\|accepted_suggestion\|inferred, updated_at}` — for "is this stale?" | System | PR-12 |
 
@@ -229,6 +229,12 @@ Group type, icon and last-active are not in scope (v9 GR-04, GR-19, GR-20). `ali
 | `left_at` | timestamptz | No | | | | |
 
 Allowing several admins later = drop the partial unique index.
+
+Membership changes (UX v2 / B-V6, decided 2026-11-02; `app/social/service.py`, no schema change):
+- **Add** (`POST /api/groups/{id}/members`): any active member adds one of their friends (friends rows ∪ group mates). Someone who `left` comes back as `active` `member`. Already active = 409.
+- **Hand on admin** (`POST /api/groups/{id}/admin`): only the admin, to another active member; the old admin steps down first (one-admin index). `is_admin` in the API is read from `role`, not `groups.created_by`.
+- **Leave** (`POST /api/groups/{id}/leave`): `status = 'left'`, `left_at` set. Refused for the admin while others remain (hand on admin first) and for the organizer of one of the group's open plans (hand it off or cancel it). On the group's other open plans the person answers "can't make it" (vote dropped, organizer told, as any decline). The last one out sets `groups.status = 'archived'`.
+- Each change is a system line in the group chat ("Beste added Sam.", "Sam left the group.", "Sam is now the group admin."). The person added gets no bell alert (no alert type for it).
 
 ---
 
@@ -409,7 +415,7 @@ Added in migration `0006` (S21e, 2026-10-12). A background job (`scripts/run_age
 | `kind` | text | Yes | | IN (`all_responded`, `vote_tie`, `vote_winner`, `pending_too_long`, `start_approaching`, `weather_risk`) | The rule that fired (`weather_risk` added in migration `0007`, S24e) |
 | `fingerprint` | text | Yes | | | The state it fired on (the winning option, the tied options, who is silent, the start time): the same state never fires twice |
 | `fired_at` | timestamptz | Yes | | | From `clock.utc_now()` (fast-forwardable for demos and tests); drives the cooldown |
-| `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted |
+| `message_id` | bigint | No | | FK → `messages` (set null) | The agent message that was posted. Set in the same transaction as the message (`save_message(trigger_id=)`); the chat API reads it back as each message's `trigger_kind`, so the app draws nudges dashed (UX v2 / B-V4, no schema change) |
 
 Unique `(plan_id, kind, fingerprint)` (a second scanner can't post the same nudge); index `(plan_id, fired_at)`. Limits: a cooldown between two nudges in a plan (`SEATALL_TRIGGER_COOLDOWN_MINUTES`, 120) and a cap per plan (`SEATALL_TRIGGER_MAX_PER_PLAN`, 4). Fires and skips are logged as `agent_decision` events (`point = trigger`).
 
