@@ -46,7 +46,7 @@ two columns in C8 and C9.
 
 | # | Gap | Fix | Size |
 |---|---|---|---|
-| A1 | The agent ignores `activity_interests` (saved in onboarding since B-V2) | Read them into the person's profile block and routing hints ("loves bowling, live music"); a scenario that shows it | M |
+| A1 | The agent ignores `activity_interests` (saved in onboarding since B-V2) — **built (P3)**: counted in the plan profile (`activities_loved`, no names); while no outing is named and SeatAll hasn't asked yet, the outing block lists them with the group's "usually" and the agent suggests one or two (`app/agents/outing_ideas.py`); a named outing gets none. Scenarios `vague_outing_suggests_interests` (5/6 on real Gemini) and `clear_dinner_ignores_interests` (4/4); the full set 28/28 | Read them into the person's profile block and routing hints ("loves bowling, live music"); a scenario that shows it | M |
 | A2 | No scenario covers events (`search_events`, `choose_event`) | 4 scenarios: what's on this weekend; pick one → option with votes; event sets the time (organizer) / doesn't (guest); nothing invented when the list is empty | M |
 | A3 | `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (gone) | Require a real user (falls out of S12, C2) | S |
 | A4 | A plan can't start from plain chat without `@SeatAll` | Decide first (the speak gate is deliberate); if yes, the gate's "start a plan" intent opens one | D + S |

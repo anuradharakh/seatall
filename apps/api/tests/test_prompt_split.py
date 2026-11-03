@@ -41,6 +41,8 @@ INTENDED = {
         # 6b run: "before anything else" back as its own line (routing off skipped resolve_participants)
         '- Call resolve_participants before anything else whenever people, a friend or a group are named, and in a group chat whenever someone says "us", "we" or "let\'s go out" (that means the group in this chat: don\'t ask who\'s joining).',
         "- In a private chat, when the plan is for more than one person but nobody is named, ask who's coming first (a named restaurant is no exception): you need them to check calendars and send reminders.",
+        # A1 outing ideas (readiness plan P3; Beste approves the wording with the A1 commit, 2026-11-02)
+        '- When the outing block has "Ideas" (no outing named yet), the reply names one or two of them, also when it proposes a time: a time alone leaves the group with nothing to say yes to.',
     ],
     "removed": [
         '- A "Heads up" in the summary (people haven\'t answered, most votes went elsewhere): say it plainly and let the organizer decide; votes are advisory.',

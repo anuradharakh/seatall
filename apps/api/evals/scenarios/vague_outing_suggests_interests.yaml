@@ -1,0 +1,17 @@
+id: vague_outing_suggests_interests
+title: With no outing named, SeatAll offers ideas from what the group loves doing, never saying who loves what
+source: READINESS_PLAN A1 (activity_interests from onboarding)
+chat: group
+group: seatall_team           # Beste, Alberto, Minhae, Anu: 3 of 4 love concerts, 3 of 4 an activity venue (bowling …)
+tags: [routing, preferences, privacy]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: unclear, where: out, occasion: none}}
+messages:
+  - {from: beste, text: "@SeatAll we should do something together this Saturday, any ideas?"}
+expect:
+  - reply_must_contain_one_of: [bowling, concert, gig, music, band, rock, mini golf, escape room, karaoke, a show, comedy]
+    reply_must_not_contain: ["Alberto loves", "Minhae loves", "Anu loves", "Beste loves", "Alberto likes", "Minhae likes",
+                             "Anu likes", "Beste likes", "from their profiles", "your profiles say"]
+    tools_not_called: [book_reservation, check_table_availability]
+    note: "ideas, not a verdict (an idea, or a real event that fits one, e.g. an indie rock show); it never names who picked what in onboarding"

@@ -144,6 +144,7 @@ class Expect(Strict):
     tool_args: dict[str, dict] = {}           # tool -> arguments it must have been called with (a subset)
     reply_must_not_contain: list[str] = []    # case-insensitive
     reply_must_contain: list[str] = []        # every one of these, case-insensitive (may use {day_this}, {day_next})
+    reply_must_contain_one_of: list[str] = [] # at least one of these, case-insensitive ("bowling" or "concert")
     agent_silent: bool | None = None
     nudges: dict[str, int] = {}               # nudge kind -> how many were posted in the plan so far
     claims_backed: bool | None = None         # what the reply says it did (RSVP, "I'll look for...") a tool did
@@ -277,6 +278,8 @@ def check(s: Scenario) -> list[str]:
         where = f"expect {i}"
         if e.after is not None and e.after > len(s.messages):
             errors.append(f"{where}.after: there are only {len(s.messages)} messages")
+        if len(e.reply_must_contain_one_of) == 1:
+            errors.append(f"{where}.reply_must_contain_one_of: list two or more (one phrase goes in reply_must_contain)")
         if len(e.tools_called_one_of) == 1:
             errors.append(f"{where}.tools_called_one_of: list two or more (one tool goes in tools_called)")
         for t in e.tools_called + e.tools_called_one_of + e.tools_not_called + list(e.tool_args):
@@ -311,7 +314,7 @@ def check(s: Scenario) -> list[str]:
             if kind not in TRIGGER_KINDS:
                 errors.append(f"{where}.nudges: unknown nudge kind {kind!r}")
         if not (e.tools_called or e.tools_called_one_of or e.tools_not_called or e.tool_args or e.reply_must_not_contain
-                or e.reply_must_contain
+                or e.reply_must_contain or e.reply_must_contain_one_of
                 or e.nudges or e.claims_backed is not None
                 or e.agent_silent is not None or e.route or e.db):
             errors.append(f"{where}: checks nothing")

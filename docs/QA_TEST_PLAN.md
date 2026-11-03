@@ -393,6 +393,7 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E36 | Votes move from the first-ranked place to another → every screen (Plans, Home, Group info, Messages strip, plan screen, chat banner) shows the new leader as "Top pick"; the plan's name never becomes a place; booked or chosen wins over votes | L1 | `test_plan_name_place`, `test_my_plans`, `test_place_photo_endpoint` | ✓ |
 | E37 | The chat turns from dinner to bowling → the plan's outing type follows (only when Jev is sure), and its picture with it while no place is picked | L1 | `test_routing::…outing_is_saved…` | ✓ |
 | E38 | Past outings → `does:<type>` signals for people who went (none for a decliner or a 👎 plan); Group info "Usually:" lists the group's top types | L1 | `test_plan_name_place`, `test_rhythm_api` | ✓ |
+| E39 | "Let's do something Saturday, any ideas?" in a group whose members love bowling and concerts → SeatAll suggests one or two of them, never says who loves what; once it has asked, no more ideas; "find us dinner" pushes nothing else | L1, L2 | `test_outing_ideas`, scenarios `vague_outing_suggests_interests`, `clear_dinner_ignores_interests` | ✓ |
 
 Browser end-to-end tests today (`apps/mobile/e2e/`): **E2E-01** sign in from the landing screen; **E2E-02** an invitation
 opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave. They make and remove their own

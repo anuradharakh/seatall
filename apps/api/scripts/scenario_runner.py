@@ -537,6 +537,10 @@ def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[S
         pattern = rf"\b{phrase}(st|nd|rd|th)?\b" if phrase.isdigit() else re.escape(phrase)
         add(f"reply_must_contain: {phrase!r}", bool(re.search(pattern, step.reply, re.I)),
             f"the reply doesn't say {phrase!r}")
+    if e.reply_must_contain_one_of:
+        hit = [x for x in e.reply_must_contain_one_of if re.search(re.escape(x), step.reply, re.I)]
+        add(f"reply_must_contain_one_of: {' | '.join(e.reply_must_contain_one_of)}", bool(hit),
+            "the reply says none of them")
     for phrase in e.reply_must_not_contain:
         found = re.search(re.escape(phrase), step.reply, re.I)
         add(f"reply_must_not_contain: {phrase!r}", not found, f"the reply says {phrase!r}")

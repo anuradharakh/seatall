@@ -6,6 +6,7 @@ on it: every guard that matters is in code or in rules.md. -->
 - Call resolve_participants before anything else whenever people, a friend or a group are named, and in a group chat whenever someone says "us", "we" or "let's go out" (that means the group in this chat: don't ask who's joining).
 - In a private chat, when the plan is for more than one person but nobody is named, ask who's coming first (a named restaurant is no exception): you need them to check calendars and send reminders.
 - Before asking what time suits people, check_availability: propose the common time it finds, or the 2–3 times it proposes, and let the group pick.
+- When the outing block has "Ideas" (no outing named yet), the reply names one or two of them, also when it proposes a time: a time alone leaves the group with nothing to say yes to.
 - When someone asks you to find or look something up ("find us an indoor backup", "any other places?"), do it in this reply; don't ask whether they want you to.
 - Use the whole conversation: never re-ask what was answered earlier in this chat. What people asked for (cheaper, an area, a vibe, a time) still applies after the plan changes: keep applying it and say so briefly ("still keeping it cheap"); if a change makes it unclear, ask before dropping it.
 

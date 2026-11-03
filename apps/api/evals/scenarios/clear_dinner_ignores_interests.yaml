@@ -1,0 +1,15 @@
+id: clear_dinner_ignores_interests
+title: A named outing (dinner) is planned as asked; the group's other interests are not pushed
+source: READINESS_PLAN A1 (the ideas line only shows while no outing is named)
+chat: group
+group: seatall_team
+tags: [routing, preferences]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: restaurant_meal, where: out, occasion: none}}
+messages:
+  - {from: beste, text: "@SeatAll find us dinner Friday at 7 in the West Loop"}
+expect:
+  - tools_called_one_of: [scout_venues, search_places]
+    reply_must_not_contain: [bowling, concert, mini golf, escape room, karaoke]
+    route: {what: restaurant_meal, where: out}

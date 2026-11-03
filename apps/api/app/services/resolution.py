@@ -280,6 +280,14 @@ def _with_overrides(person: dict, override: dict | None) -> dict:
     return {**person, "preferences": prefs}
 
 
+def rank_activities(lists: list[list[str] | None]) -> list[dict]:
+    """What people love doing (onboarding's activity_interests, A1), most people first: [{key, name, people}].
+    Each person counts once per activity; ids not on the outing sheet are skipped. Counts only, never who."""
+    from app.registry import outings
+    counts = Counter(k for one in lists for k in dict.fromkeys(one or []))
+    return [{"key": k, "name": o.name, "people": n} for k, n in counts.most_common() if (o := outings.lookup(k))]
+
+
 def build_plan_profile(organizer_id: str, member_ids: list[str], guest_ids: list[str] | None = None,
                        extra_guests: list[dict] | None = None, group: dict | None = None,
                        food: bool = True, pending_ids: list[str] | None = None,
@@ -386,6 +394,7 @@ def build_plan_profile(organizer_id: str, member_ids: list[str], guest_ids: list
         "cuisines_shared": [c for c, n in likes.most_common() if n >= 2],
         "cuisines_avoid": dislikes,
         "vibes_ranked": [v for v, _ in vibes.most_common()],
+        "activities_loved": rank_activities([pref(p, "activity_interests") for p in people]),
         "budget": budget,
         "location": where,
         "travel": travel,

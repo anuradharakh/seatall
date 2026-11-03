@@ -192,11 +192,15 @@ def _booking(how: str) -> str:
 
 CARRY_ON = ("Carry on as usual (who's coming, then check_availability before asking about a time); if you need it, "
             "ask once, briefly, what they'd like to do.")
+WITH_IDEAS = ("Carry on as usual (who's coming, then check_availability before asking about a time), and in the same "
+              "reply suggest one or two of the ideas below instead of asking what they'd like to do.")
 ASKED_ONCE = "You already asked once: carry on with general planning, don't ask again."
 
 
-def plan_lines(f: RoutingFacts) -> list[str]:
-    """The plan block's lines about the outing (live mode). Facts and hints, never an order."""
+def plan_lines(f: RoutingFacts, ideas: str = "") -> list[str]:
+    """The plan block's lines about the outing (live mode). Facts and hints, never an order. `ideas`: the outing
+    ideas line (A1), for an outing nobody has named yet; it replaces "ask what they'd like" with "suggest these"."""
+    carry_on = WITH_IDEAS if ideas else CARRY_ON
     if f.status == "unknown":
         return []
     lines = []
@@ -207,7 +211,7 @@ def plan_lines(f: RoutingFacts) -> list[str]:
         # like to do" made the agent ask questions instead of starting the plan (scenario traces).
         maybe = " or ".join(outings.lookup(k).name for k in f.decision.maybe if outings.lookup(k))
         lines.append(f"Outing: {cur.name}" + (f" (maybe {maybe})" if maybe else "") + ", activity not said. "
-                     + (ASKED_ONCE if f.asked_before else CARRY_ON))
+                     + (ASKED_ONCE if f.asked_before else carry_on))
     elif f.status in ("clear", "kept") and cur is not None:
         line = f"Outing: {cur.name} ({cur.category}, {p})."
         if cur.how_to_book and f.where != "home":
@@ -225,21 +229,23 @@ def plan_lines(f: RoutingFacts) -> list[str]:
     elif f.status == "mixed":
         lines.append("Outing: mixed (more than one place or activity). Plan each part; book only what your tools can.")
     elif f.status == "unclear":
-        lines.append("Outing: unclear. " + (ASKED_ONCE if f.asked_before else CARRY_ON))
+        lines.append("Outing: unclear. " + (ASKED_ONCE if f.asked_before else carry_on))
     if f.status != "not_planning":
         if f.where == "home":
             lines.append("Where: at someone's home. No venue search: coordinate who's coming, the host's address and who brings what.")
         elif f.where == "not_said" and cur is not None and cur.where == "Either":
             lines.append("Where: not said (out, or at someone's home). Ask if it matters for the next step.")
+    if ideas:
+        lines.append(ideas)
     if f.occasion is not None:
         lines.append(f"Occasion: {f.occasion.name} ({f.occasion.rule_name}), saved on the plan for you: don't set it "
                      f"with update_plan_details, carry on with the plan. {f.occasion.does}")
     return lines
 
 
-def plan_line(f: RoutingFacts) -> str:
+def plan_line(f: RoutingFacts, ideas: str = "") -> str:
     """plan_lines() as one bullet block's text (the prompt puts "- " before the first line)."""
-    return "\n- ".join(plan_lines(f))
+    return "\n- ".join(plan_lines(f, ideas))
 
 
 def sections(f: RoutingFacts) -> list[str]:
@@ -500,6 +506,13 @@ def remember_outing(plan_id: str | None, chat_id: str) -> None:
         log.warning("could not remember the outing (plan=%s)", plan_id, exc_info=True)
 
 
+def open_outing(f: RoutingFacts) -> bool:
+    """They're planning, but no activity is named yet: unclear, or only the category ("let's go out Saturday")."""
+    if f.status == "unclear":
+        return f.where != "home"
+    return f.status in ("clear", "kept") and f.current is not None and f.current.key.startswith("any_")
+
+
 def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:
     """What an agent run needs from routing. Shadow: label in the background and return None (no delay, no
     prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt (plus "occasion" and
@@ -511,7 +524,11 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
         threading.Thread(target=route, args=(chat_id, plan_id, user_id, message), daemon=True).start()
         return None
     f = route(chat_id, plan_id, user_id, message)
-    line, secs = plan_line(f), sections(f)
+    ideas = ""
+    if open_outing(f) and not f.asked_before:        # ideas once: after SeatAll has asked, no more pushing
+        from app.agents import outing_ideas
+        ideas = outing_ideas.line(chat_id, plan_id, user_id)
+    line, secs = plan_line(f, ideas), sections(f)
     # does the activity involve eating (the outing sheet's food column): dietary needs come up only for "yes"
     food = f.current.facts.get("food") if f.status in ("clear", "kept") and f.current is not None else None
     out = {"line": line, "sections": secs, "restaurants": f.restaurants,

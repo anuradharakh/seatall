@@ -65,6 +65,7 @@ expect:                                # one or more checks
     tools_called_one_of: [scout_venues, rank_venues]  # at least one of them
     tools_not_called: [search_places]
     tool_args: {book_reservation: {party_size: 4}}    # a subset of the arguments
+    reply_must_contain_one_of: [bowling, concert]    # at least one of them, case-insensitive
     reply_must_not_contain: [gluten-free, vegan]      # case-insensitive
     agent_silent: true
     nudges: {weather_risk: 1}                       # how many of each nudge the plan has had so far

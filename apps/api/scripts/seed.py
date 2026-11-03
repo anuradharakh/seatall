@@ -23,7 +23,8 @@ from seed.data import DEMO_GROUPS, GROUPS, USERS
 
 ACCOUNTS_FILE = Path(__file__).resolve().parents[1] / "seed" / "accounts.local.json"
 NS = uuid.UUID("5ea7a11c-0000-4000-8000-000000000001")  # fixed namespace → same IDs everywhere
-PREF_FIELDS = ["dietary", "cuisines_like", "cuisines_dislike", "vibes", "budget_tier", "home_area", "preferred_times"]
+PREF_FIELDS = ["dietary", "cuisines_like", "cuisines_dislike", "vibes", "budget_tier", "home_area", "preferred_times",
+               "activity_interests"]
 
 
 def sid(kind: str, key: str) -> uuid.UUID:
