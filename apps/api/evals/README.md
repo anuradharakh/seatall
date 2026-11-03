@@ -80,6 +80,7 @@ expect:                                # one or more checks
       votes: {beste: Alpha Bistro, anu: null}         # null = no vote; "any" = some option
       booking: {count: 0}                              # or {status: confirmed}
       profile_unchanged: [alberto]                     # their saved preferences don't change
+      turn_downs: {minhae: 1, beste: 0}                # how many "why not" reasons are saved as theirs on this plan
       profile: {beste: {cuisines_dislike: sushi}}      # a field must contain this value
     note: why this matters
 ```

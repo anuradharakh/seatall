@@ -148,6 +148,7 @@ class DbExpect(Strict):
     votes: dict[str, str | None] = {}        # voter -> option name, "any" (some option), or null for "no vote"
     booking: BookingExpect | None = None
     profile_unchanged: list[str] = []        # these people's saved preferences must not change
+    turn_downs: dict[str, int] = {}          # person -> how many reasons for turning a place down are saved as theirs (A5)
     profile: dict[str, dict[str, str]] = {}  # person -> {field: a value it must contain}
 
 
@@ -309,7 +310,7 @@ def check(s: Scenario) -> list[str]:
                 errors.append(f"{where}.tool_args: {t} is not in tools_called")
         route(e.route, f"{where}.route")
         if e.db:
-            for h in list(e.db.rsvp) + list(e.db.votes) + e.db.profile_unchanged + list(e.db.profile):
+            for h in list(e.db.rsvp) + list(e.db.votes) + e.db.profile_unchanged + list(e.db.profile) + list(e.db.turn_downs):
                 person(h, f"{where}.db")
             for voter, option in e.db.votes.items():
                 if option not in (None, "any") and s.setup.plan and option not in s.setup.plan.options:

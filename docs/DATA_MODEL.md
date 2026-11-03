@@ -610,7 +610,7 @@ Kept 90 days. Delivered live as an SSE `notification` event.
 | `type` | text | Yes | | e.g. `plan_created`, `rsvp_changed`, `suggestion_resolved`, `organizer_changed`, `booking_confirmed`, `login_failed` | | |
 | `payload` | jsonb | Yes | `'{}'` | | | |
 
-Kept 1 year. Feeds the activity feed and the analytics funnel (SYS-10).
+Kept 1 year. Feeds the activity feed and the analytics funnel (SYS-10). `option_turned_down` (A5): `{option_id, reason}` when someone says why a place doesn't work for them; `reason` is their own short phrase (no fixed list; the same meaning shares one phrase, `app/memory/turn_downs.py`), never their full words; it feeds `rejects:<reason>` in `user_signals`.
 
 ---
 

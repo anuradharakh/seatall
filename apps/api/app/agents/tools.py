@@ -1176,6 +1176,29 @@ def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
     return {"voted": True, "voted_for": name, **card}
 
 
+# ── 9c2. Why a place doesn't work ─────────────────────────────────────────────
+@tool
+def note_why_not(option_id: str, reason: str, about_speaker: bool, config: RunnableConfig = None) -> dict:
+    """The SPEAKER says why one of the plan's options doesn't work for them ("Avec is too far for me", "no parking
+    there"): remember the reason, so SeatAll learns what they tend to turn down. `option_id` from the plan block;
+    `reason` is their reason as a short plain phrase in their own terms ("too far", "no parking", "too loud for a
+    birthday"), never a category you pick. `about_speaker`: true when the reason is the speaker's own ("too far for
+    me"), false when they say it about someone else ("Anu would find it too far"): only a person's own reason is kept.
+    Not for dietary or health needs (remember_preference keeps those privately). It changes nothing in the plan: carry
+    on (offer another option or search again).
+    """
+    from app.memory import turn_downs
+    if not about_speaker:
+        # A5 scenario: "Anu would find it too far" was saved as the speaker's own reason
+        return {"done": False, "saved": False, "message": "Nothing saved: only a person's own reason is kept. Don't say "
+                "you noted it; carry on with the plan (they can say it themselves)."}
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    return turn_downs.record(plan_id, option_id, user_id, reason)
+
+
 # ── 9d. Recommend a place ─────────────────────────────────────────────────────
 @tool
 def recommend_place(option_id: str, config: RunnableConfig = None) -> dict:
@@ -1866,6 +1889,7 @@ ALL_TOOLS = [
     set_my_rsvp,
     get_plan_status,
     cast_my_vote,
+    note_why_not,
     remind_to_vote,
     recommend_place,
     suggest_change,

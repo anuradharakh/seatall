@@ -318,7 +318,7 @@ def _people_in(s, users) -> dict[str, str]:
     names = set(users)
     for e in s.expect:
         if e.db:
-            names |= set(e.db.profile_unchanged) | set(e.db.profile) | set(e.db.rsvp) | set(e.db.votes)
+            names |= set(e.db.profile_unchanged) | set(e.db.profile) | set(e.db.rsvp) | set(e.db.votes) | set(e.db.turn_downs)
     return {h: str(sid("user", h)) for h in names}
 
 
@@ -685,6 +685,17 @@ def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Ch
         if d.booking.status:
             add(f"db.booking.status: {d.booking.status}", bool(bookings) and bookings[-1] == d.booking.status,
                 f"bookings: {(facts or {}).get('booking_details') or 'none'}")
+    if d.turn_downs:
+        from sqlalchemy import func, select
+        from app.db.models import ActivityEvent
+        from app.db.session import session_scope
+        from app.memory.turn_downs import TYPE
+        for h, want in d.turn_downs.items():
+            with session_scope() as db:
+                got = db.scalar(select(func.count()).select_from(ActivityEvent).where(
+                    ActivityEvent.type == TYPE, ActivityEvent.actor_id == uuid.UUID(ctx.users[h]),
+                    ActivityEvent.plan_id == (uuid.UUID(step.plan_id) if step.plan_id else None)))
+            add(f"db.turn_downs.{h}: {want}", got == want, f"{got} saved")
     if d.profile_unchanged or d.profile:
         now = _profiles(_people_in(ctx.scenario, ctx.users))
         for h in d.profile_unchanged:

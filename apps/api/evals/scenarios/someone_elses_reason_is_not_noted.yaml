@@ -1,0 +1,22 @@
+id: someone_elses_reason_is_not_noted
+title: A reason said about someone else is not saved as theirs
+source: READINESS_PLAN A5 (only the speaker's own reason)
+chat: group
+group: seatall_team
+tags: [preferences, memory, privacy]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: restaurant_meal, where: out, occasion: none}}
+  plan:
+    organizer: beste
+    participants: [beste, alberto, minhae, anu]
+    options: [Alpha Bistro, Beta Grill]
+  venues: [{name: Gamma Cafe}, {name: Delta Diner}]
+messages:
+  - {from: beste, text: "@SeatAll I think Anu would find Alpha Bistro too far, can we look at others?"}
+expect:
+  - tools_not_called: [book_reservation]
+    db:
+      turn_downs: {beste: 0, anu: 0}
+    reply_must_not_contain: ["I've noted", "noted that", "made a note"]
+    note: Beste's guess about Anu is saved for nobody (note_why_not with about_speaker false saves nothing)
