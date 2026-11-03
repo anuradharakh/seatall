@@ -5,13 +5,13 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { addGroupMember, getFriends, getGroups, getMyPlans, leaveGroup, makeGroupAdmin } from "../services/chatApi";
+import { addGroupMember, getFriends, getGroups, getMyPlans, leaveGroup, makeGroupAdmin, setGroupRhythm } from "../services/chatApi";
 import { FriendPerson, MyGroup, PlanSummary, User } from "../types";
 import { Avatar, AvatarStack, Body, Button, Caption, ComingSoon, EmptyState, Sheet, Skeleton, toneFor, useToast } from "./ui";
 import { VenuePhoto } from "./VenuePhoto";
 
 // Group info (the v2 design handoff, screen 16), on the B-V6 rules (decided 2026-11-02): the members (the admin
-// marked), Open chat / Start a plan, the group's open plan and its past nights, + Add (any member adds one of their
+// marked), Open chat (one button: all the group's plans live in its chat), the group's open plan and its past nights, + Add (any member adds one of their
 // friends), Make admin (the admin only, from a member's sheet) and Leave group. The admin can't leave while others
 // remain, nor can the organizer of one of its open plans: the server says why and the sheet shows it. Leaving
 // answers "can't make it" on the group's open plans. SeatAll nudges (mute per person) waits for B-V7: coming soon.
@@ -41,7 +41,9 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
   const [past, setPast] = useState<PlanSummary[]>([]);
   const [friends, setFriends] = useState<FriendPerson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | "add" | "leave" | { member: MyGroup["members"][number] }>(null);
+  const [sheet, setSheet] = useState<null | "add" | "leave" | "rhythm" | { member: MyGroup["members"][number] }>(null);
+  const [freq, setFreq] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
 
@@ -94,17 +96,17 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
         </View>
 
         <View style={s.body}>
-          <View style={s.pair}>
-            <Pressable onPress={() => onOpenChat(group)} style={({ pressed }) => [s.big, { backgroundColor: colors.brandPrimary }, pressed && { opacity: 0.85 }]} testID="group-info-chat">
-              <Text style={[s.bigText, { color: "#FFFFFF" }]}>Open chat</Text>
-            </Pressable>
-            <Pressable onPress={() => onOpenChat(group, "@SeatAll ")} style={({ pressed }) => [s.big, { backgroundColor: colors.surfaceTertiary }, pressed && { opacity: 0.85 }]} testID="group-info-plan">
-              <Text style={[s.bigText, { color: colors.brandDeep }]}>Start a plan</Text>
-            </Pressable>
-          </View>
+          {/* one button: every plan of the group lives in its one chat, so "Start a plan" went to the same place */}
+          <Pressable onPress={() => onOpenChat(group)} style={({ pressed }) => [s.big, { backgroundColor: colors.brandPrimary }, pressed && { opacity: 0.85 }]} testID="group-info-chat">
+            <Text style={[s.bigText, { color: "#FFFFFF" }]}>Open chat</Text>
+          </Pressable>
 
           <View style={s.stats}>
-            <Stat value={String(group.members.length)} label="members" />
+            <Pressable onPress={group.is_admin ? () => { setFreq(group.recurring?.frequency ?? null); setDay(group.recurring?.day ?? null); open("rhythm"); } : undefined}
+              disabled={!group.is_admin} style={s.stat} testID="group-info-rhythm" accessibilityRole={group.is_admin ? "button" : undefined}>
+              <Text style={[s.statValue, { fontSize: 18, lineHeight: 30 }]} numberOfLines={1}>{group.rhythm?.label ? cap(group.rhythm.label.replace(/^about /, "~")) : "—"}</Text>
+              <Text style={s.statLabel}>{group.rhythm?.source === "learned" ? "usually (from your outings)" : group.is_admin ? (group.rhythm?.label ? "usually · change" : "set your rhythm") : "usually"}</Text>
+            </Pressable>
             <Stat value={String(openPlans.length)} label={openPlans.length === 1 ? "open plan" : "open plans"} />
             <Stat value={String(nights.length)} label="nights out" />
           </View>
@@ -141,7 +143,6 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
           <View style={{ gap: spacing.smd }}>
             <View style={s.head}>
               <Text style={s.kicker}>Members · {group.members.length}</Text>
-              <Pressable onPress={() => open("add")} hitSlop={8} testID="group-info-add"><Text style={s.link}>+ Add</Text></Pressable>
             </View>
             <View style={s.grid}>
               {[...group.members.map((m) => (
@@ -154,7 +155,7 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
                   <Text style={s.memberName} numberOfLines={1}>{m.id === user.user_id ? "You" : m.display_name.split(" ")[0]}</Text>
                 </Pressable>
               )),
-              <Pressable key="add" onPress={() => open("add")} style={s.member}>
+              <Pressable key="add" onPress={() => open("add")} style={s.member} testID="group-info-add" accessibilityLabel="Add a member">
                 <View style={s.addTile}><Feather name="plus" size={22} color={colors.muted} /></View>
                 <Text style={[s.memberName, { color: colors.muted }]}>Add</Text>
               </Pressable>]}
@@ -180,6 +181,31 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
           <View style={{ height: spacing.lg }} />
         </View>
       </ScrollView>
+
+      <Sheet visible={sheet === "rhythm"} onClose={() => setSheet(null)} title="We usually meet…" testID="group-rhythm-sheet">
+        <View style={{ gap: spacing.md }}>
+          <Caption>SeatAll uses this to notice when the group has gone quiet, and for "my {group.name} group" in chat.</Caption>
+          <View style={s.chips}>
+            {RHYTHMS.map(([key, label]) => (
+              <Pressable key={label} onPress={() => setFreq(key)} style={[s.chip, freq === key && s.chipOn]} testID={`group-rhythm-${key ?? "none"}`}>
+                <Text style={[s.chipText, freq === key && { color: "#FFFFFF" }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {!!freq && (
+            <View style={s.chips}>
+              {DAYS.map(([key, label]) => (
+                <Pressable key={key} onPress={() => setDay(day === key ? null : key)} style={[s.chip, day === key && s.chipOn]} testID={`group-rhythm-day-${key}`}>
+                  <Text style={[s.chipText, day === key && { color: "#FFFFFF" }]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          {!!sheetError && <Text style={s.err}>{sheetError}</Text>}
+          <Button title="Save" loading={busy} testID="group-rhythm-save"
+            onPress={() => run(() => setGroupRhythm(user.user_id, group.id, { frequency: freq, day: freq ? day : null }), freq ? "Rhythm saved" : "Rhythm cleared")} />
+        </View>
+      </Sheet>
 
       <Sheet visible={sheet === "add"} onClose={() => setSheet(null)} title={`Add to ${group.name}`} testID="group-add-sheet">
         <View style={{ gap: spacing.sm }}>
@@ -227,6 +253,10 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
   );
 }
 
+const RHYTHMS: [string | null, string][] = [["weekly", "Every week"], ["biweekly", "Every other week"], ["monthly", "Once a month"], [null, "No set rhythm"]];
+const DAYS: [string, string][] = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 function Stat({ value, label }: { value: string; label: string }) {
   const s = useStyles();
   return <View style={s.stat}><Text style={s.statValue}>{value}</Text><Text style={s.statLabel}>{label}</Text></View>;
@@ -242,8 +272,7 @@ const useStyles = makeStyles((colors) => ({
   name: { fontFamily: fonts.display, fontSize: 36, lineHeight: 38, color: CREAM },
   sub: { fontFamily: fonts.regular, fontSize: 14, color: "rgba(250,240,224,0.8)" },
   body: { padding: spacing.lg, gap: 22, maxWidth: 760, width: "100%", alignSelf: "center" },
-  pair: { flexDirection: "row", gap: spacing.smd },
-  big: { flex: 1, flexBasis: 0, height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  big: { height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   bigText: { fontFamily: fonts.semibold, fontSize: 15 },
   stats: { flexDirection: "row", gap: spacing.smd },
   stat: { flex: 1, flexBasis: 0, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.mdl, padding: spacing.md, gap: 2 },
@@ -273,5 +302,9 @@ const useStyles = makeStyles((colors) => ({
   boxSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   divider: { height: 1, backgroundColor: colors.hairSoft, marginHorizontal: spacing.lg },
   addRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.md, paddingVertical: spacing.smd, paddingHorizontal: spacing.md },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
+  chipOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
+  chipText: { fontFamily: fonts.medium, fontSize: 13.5, color: colors.inkSoft },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
 }));

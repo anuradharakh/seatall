@@ -16,7 +16,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import make_url
 
-from app.db.models import Conversation, Friend, Group, GroupMember, Message, User, UserPreferences
+from app.db.models import (Conversation, Friend, Group, GroupMember, Message, Plan, PlanOption, PlanParticipant, User,
+                           UserPreferences)
 from app.db.session import get_database_url, session_scope
 from seed.data import DEMO_GROUPS, GROUPS, USERS
 
@@ -83,9 +84,35 @@ def seed(emails: dict[str, str], groups: list[dict] | None = None) -> dict[str, 
                     "created_at": start + timedelta(minutes=i),
                 } for i, (who, text) in enumerate(g["messages"])], ["conversation_id", "client_msg_id"])
 
+            past_outings(s, g, [m["handle"] for m in members if m.get("status", "active") == "active"], now)
+
         tables = {"users": User, "user_preferences": UserPreferences, "friends": Friend, "groups": Group,
                   "group_members": GroupMember, "conversations": Conversation, "messages": Message}
         return {name: s.scalar(select(func.count()).select_from(m)) for name, m in tables.items()}
+
+
+WEEKDAY = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def past_outings(s, g: dict, handles: list[str], now: datetime) -> None:
+    """A demo group's past outings as done plans (status completed), on the group's usual day when it has one, so its
+    rhythm shows locally. Fixed ids: running the seed again updates them instead of adding more."""
+    from zoneinfo import ZoneInfo
+    day = WEEKDAY.get(((g.get("recurring") or {}).get("day") or "").lower())
+    for i, (weeks, venue) in enumerate(g.get("past_outings", [])):
+        when = (now - timedelta(weeks=weeks)).astimezone(ZoneInfo("America/Chicago"))
+        if day is not None:
+            when -= timedelta(days=(when.weekday() - day) % 7)            # back to that week's usual day
+        start = when.replace(hour=19, minute=0, second=0, microsecond=0)
+        pid, oid, key = sid("past-plan", f"{g['key']}:{i}"), sid("past-option", f"{g['key']}:{i}"), f"demo-past-{g['key']}-{i}"
+        upsert(s, Plan, [{"id": pid, "thread_id": key, "organizer_id": sid("user", g["admin"]), "group_id": sid("group", g["key"]),
+                          "status": "completed", "start_at": start, "title": venue, "party_size": len(handles)}], ["id"])
+        upsert(s, PlanOption, [{"id": oid, "plan_id": pid, "source": "google_places", "external_id": key, "name": venue,
+                                "rank": 1, "match_score": 90, "snapshot": {"name": venue}}], ["id"])
+        s.execute(Plan.__table__.update().where(Plan.id == pid).values(selected_option_id=oid))
+        upsert(s, PlanParticipant, [{"id": sid("past-part", f"{g['key']}:{i}:{h}"), "plan_id": pid, "user_id": sid("user", h),
+                                     "is_organizer": h == g["admin"], "response_status": "accepted", "responded_at": start,
+                                     "seen_at": start} for h in handles], ["id"])
 
 
 def load_emails() -> dict[str, str]:

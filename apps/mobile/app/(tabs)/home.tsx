@@ -21,6 +21,8 @@ export default function Home() {
       onSetUpPrefs={nav.openOnboarding}
       onStartPlan={startPlan.open}
       onOpenCurated={() => router.push("/curated")}
+      onPlanInGroup={(n) => n.conversation_id && router.push({ pathname: "/chat/[id]",
+        params: { id: n.conversation_id, title: n.group_name, groupId: n.group_id, prefill: "@SeatAll " } })}
     />
   );
 }

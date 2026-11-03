@@ -12,6 +12,6 @@ export default function FriendProfile() {
   if (!user || !id) return null;
   return (
     <FriendProfileScreen user={user} friendId={id} onBack={() => nav.back("/friends")} onOpenGroup={nav.openGroup}
-      onPlanWith={(f) => nav.goToPlan(`Let's plan something with @${f.handle}`)} />
+      onPlanWith={(f) => nav.goToPlan(`Let's plan something with @${f.handle}`)} onOpenPlan={nav.openPlanId} />
   );
 }

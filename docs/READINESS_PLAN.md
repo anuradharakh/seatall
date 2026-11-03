@@ -23,11 +23,11 @@ real, but after the demo (stays "coming soon"); **Drop** = remove it from the sc
 | C4 | Verify by text (booking sheet) | An SMS provider (Twilio), cost | **Drop** | The demo provider doesn't need it; the phone stays as typed |
 | C5 | Profile photo (onboarding, Profile) | Upload + storage (GCS bucket), moderation | **Later** | Initials avatars are fine for the demo |
 | C6 | Curated events feed (Home card, curated screen) | Master's events service + the group's tastes; no schema | **Build** | Events exist now: show the 3 best events for your groups, each opening the chat with "Let's go to X" ready |
-| C7 | SeatAll noticed: "your group went quiet" (Home) | `groups.last_meetup_at` (exists), no schema | **Build** | Worked out on Home; dismiss kept in the browser |
+| C7 | **Rhythm — built (P2)** (Home "SeatAll noticed", Group info, friend profile; decided 2026-11-02) | The group's stated habit (`groups.recurring`, exists: "weekly, Thursday") set in Group info, or the usual gap learned from 3+ past outings; no schema | **Build first in P2** | "You usually meet on Thursdays; nothing's planned this week. Start a plan?" on Home; "usually meets" in Group info; "you go out about monthly" on a friend's profile. The nudge *inside* the group chat needs a plan-less trigger kind: added to B-V7 (Anu) |
 | C8 | SeatAll nudges mute (Group info) | `group_members.nudges_muted_at` (schema, Anu) | **Build** | Small; the nudges already exist and can annoy |
 | C9 | Notification settings (Profile) | `users.notification_prefs` jsonb (schema, Anu) | **Build** | Two switches the alerts code already has places for |
 | C10 | Message a friend (friend profile) | 1:1 chats (B-V5) | **Drop** → "Plan with {name}" | Decided 2026-11-02: SeatAll is a planner; plan chats already cover two people |
-| C11 | Nights out / Together / rhythm (friend profile) | Past plans you both were in, no schema | **Build** (nights out, Together); **Drop** rhythm, online dot | Real data we already have; "rhythm" and "online" invite guesses |
+| C11 | Nights out / Together / rhythm (friend profile) | Past plans you both were in, no schema | **Built (P2)** (all three; rhythm restored 2026-11-02, see C7); **Drop** online dot | Real data we already have |
 | C12 | What friends are up to (Home) | An activity feed (S18), privacy rules | **Later** | Needs a privacy decision on what friends may see |
 | C13 | Day-of card (plan details) | The plan's time, place, who's in, directions; no schema | **Build** | On the day the plan screen leads with it; uses data we have |
 | C14 | Nearby places with a table (Suggest alternative) | search + table check for one area and time, no schema | **Build** (medium) | The agent already does it in chat; reuse `scout_venues` |
@@ -149,7 +149,7 @@ preference edit; the events card → Get tickets (E17).
 |---|---|---|
 | **P0 Clean base** (1–2 days) | D3 test fix; D4 reset + stale-plan decision; A8 docs; C10 Message → "Plan with" and remove C3, C4, rhythm/online | the drop verdicts |
 | **P1 Test harness** (2–3 days) | D1 events seed; D2 booking seed; D5 `make demo`; L3 Playwright set-up with the first 3 flows; write §4.1 cases into QA_TEST_PLAN §5d | — |
-| **P2 Cheap real features** (2–3 days) | C1, C7, C11, C13, A6, A7 (no schema) | — |
+| **P2 Cheap real features** (2–3 days) | **C7 + C11 rhythm first**, then C1, C13, A6, A7 (no schema); demo past outings in the seed so rhythm can be seen | — |
 | **P3 Agent** (3–4 days) | A1, A2 (+ E22), A5; run `make eval-scenarios` 3× and record | Gemini access |
 | **P4 Schema features** (2 days) | C8 mute, C9 notification settings | Anu's review |
 | **P5 Bigger features** | C6 curated feed, C14 nearby places | P1 events seed |

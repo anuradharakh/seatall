@@ -6,16 +6,16 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getMyPlans, getMyPreferences } from "../services/chatApi";
-import { PlanSummary } from "../types";
+import { getMyPlans, getMyPreferences, getNoticed } from "../services/chatApi";
+import { Noticed, PlanSummary } from "../types";
 import { planWhen } from "./cards";
 import { AvatarStack, Body, Button, Card, ComingSoon, Skeleton, toneFor } from "./ui";
 import { VenuePhoto } from "./VenuePhoto";
 
 // Home (the v2 design handoff, screen 4). Real: the hero's Start a plan, Quick ideas (each opens your private chat
-// with the idea typed in, never sent) and Coming up (your next plan). Coming soon (decision D3): "SeatAll noticed"
-// (needs the group_quiet trigger, B-V7), curated discovery and "What friends are up to" (no backend); none invents
-// a group, an event or a friend's activity. The "Set up your preferences" card offers onboarding (B4b).
+// with the idea typed in, never sent), Coming up (your next plan) and "SeatAll noticed" (a group past its usual
+// rhythm, readiness plan C7; hidden when there's nothing to notice). Coming soon (decision D3): curated discovery and
+// "What friends are up to"; none invents an event or a friend's activity. The "Set up your preferences" card offers onboarding (B4b).
 
 type Props = {
   userId: string;
@@ -26,6 +26,7 @@ type Props = {
   onSetUpPrefs?: () => void;        // onboarding, offered to someone who has answered nothing (B4b)
   onStartPlan?: () => void;         // "Who's this plan with?" (V5); else straight to the private chat
   onOpenCurated?: () => void;       // how curated events will work (V6, coming soon)
+  onPlanInGroup?: (n: Noticed) => void;   // "SeatAll noticed": the group's chat with "@SeatAll " typed in
 };
 
 // The "Set up your preferences" card: only for someone who has answered nothing yet, until they tap Not now
@@ -40,6 +41,25 @@ function useSetUpOffer(userId: string) {
   }, [userId]));
   const dismiss = () => { if (typeof localStorage !== "undefined") localStorage.setItem(DISMISS(userId), "1"); setShow(false); };
   return { show, dismiss };
+}
+
+// "SeatAll noticed" (readiness plan C7): your quietest group past its usual rhythm with nothing planned. Not now hides
+// it until that group goes out again (the key holds its last outing), remembered in this browser.
+const NOTICED_KEY = (u: string, n: Noticed) => `seatall.noticed.${u}.${n.group_id}.${n.rhythm.last_at}`;
+const weeks = (d: number) => (d < 14 ? `${d} days` : `${Math.round(d / 7)} weeks`);
+const noticedTitle = (n: Noticed) => n.rhythm.source === "stated"
+  ? `${n.group_name} usually meets ${n.rhythm.label?.startsWith("every") || n.rhythm.label?.startsWith("monthly") || n.rhythm.label === "weekly" ? n.rhythm.label : `on ${n.rhythm.label}`}.`
+  : `${n.group_name} usually goes out ${n.rhythm.label}.`;
+const noticedBody = (n: Noticed) => `It's been ${weeks(n.rhythm.days_since ?? 0)} since you last went out, and nothing's planned. Want to float something?`;
+
+function useNoticed(userId: string) {
+  const [items, setItems] = useState<Noticed[]>([]);
+  const [, rerender] = useState(0);              // after Not now, look again for the next one
+  useFocusEffect(useCallback(() => { getNoticed(userId).then(setItems).catch(() => setItems([])); }, [userId]));
+  const store = typeof localStorage !== "undefined" ? localStorage : null;
+  const shown = items.find((n) => !store?.getItem(NOTICED_KEY(userId, n)));
+  const dismiss = () => { if (shown) store?.setItem(NOTICED_KEY(userId, shown), "1"); rerender((n) => n + 1); };
+  return { noticed: shown, dismiss };
 }
 
 const HERO = require("../../assets/moods/tapas-wine.jpg");
@@ -59,9 +79,10 @@ const STATUS: Record<string, [string, string, string]> = {         // label, bac
   draft: ["Draft", "#EBDDC4", "#3F362E"],
 };
 
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated, onPlanInGroup }: Props) {
   const startPlan = onStartPlan ?? (() => onStartChat());
   const setUp = useSetUpOffer(userId);
+  const { noticed, dismiss: dismissNoticed } = useNoticed(userId);
   const s = useStyles();
   const { colors } = useTheme();
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
@@ -114,17 +135,27 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         </Card>
       )}
 
-      {/* SeatAll noticed: coming soon (needs the group_quiet trigger) */}
-      <View style={s.noticed} testID="home-noticed">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <View style={s.dashedMark}><Text style={s.dashedMarkText}>S</Text></View>
-          <Text style={[s.kicker, { color: colors.brandPrimary }]}>SeatAll noticed</Text>
-          <View style={{ flex: 1 }} />
-          <ComingSoon inline />
+      {/* SeatAll noticed: a group past its usual rhythm with nothing planned (readiness plan C7) */}
+      {!!noticed && (
+        <View style={s.noticed} testID="home-noticed">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <View style={s.dashedMark}><Text style={s.dashedMarkText}>S</Text></View>
+            <Text style={[s.kicker, { color: colors.brandPrimary }]}>SeatAll noticed</Text>
+            <View style={{ flex: 1 }} />
+            <Pressable onPress={dismissNoticed} hitSlop={8} accessibilityLabel="Dismiss" testID="home-noticed-dismiss">
+              <Feather name="x" size={16} color={colors.faint} />
+            </Pressable>
+          </View>
+          <Text style={s.noticedTitle}>{noticedTitle(noticed)}</Text>
+          <Text style={s.noticedBody}>{noticedBody(noticed)}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md }}>
+            <AvatarStack people={noticed.faces.map((n) => ({ name: n, avatar_tone: toneFor(n) }))} size={28} max={4} />
+            {!!onPlanInGroup && !!noticed.conversation_id && (
+              <Button title="Plan something" small onPress={() => onPlanInGroup(noticed)} testID="home-noticed-plan" />
+            )}
+          </View>
         </View>
-        <Text style={s.noticedTitle}>When a group goes quiet, SeatAll will say so here.</Text>
-        <Text style={s.noticedBody}>A nudge like "your group hasn't gone out in a while", with one tap to float a plan.</Text>
-      </View>
+      )}
 
       {/* Curated discovery: coming soon */}
       <View style={s.section}>

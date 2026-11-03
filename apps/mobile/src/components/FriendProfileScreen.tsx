@@ -6,15 +6,15 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getFriends, getGroups, getMyPlans } from "../services/chatApi";
-import { FriendPerson, MyGroup, PlanSummary, User } from "../types";
-import { AvatarStack, Body, Button, ComingSoon, EmptyState, Skeleton, toneFor } from "./ui";
+import { getFriends, getGroups, getMyPlans, getTogether } from "../services/chatApi";
+import { FriendPerson, MyGroup, PlanSummary, Together, User } from "../types";
+import { AvatarStack, Body, EmptyState, Skeleton, toneFor } from "./ui";
 
 // A friend's profile (the v2 design handoff, screen 14): their name and @username over a warm cover (their photo
 // when they have one), Start a plan (your private SeatAll chat with a plan for the two of you ready to send), the
 // groups you share with how many open plans each has. "Plan with {name}" replaces the design's Message (1:1 chats were
-// dropped, docs/READINESS_PLAN.md C10); "nights out" and the "Together" strip are coming soon until they read the past
-// plans you were both in (C11); the design's "rhythm" was dropped.
+// dropped, docs/READINESS_PLAN.md C10); "nights out", "rhythm" and the "Together" strip come from the past outings you
+// were both in (C11: booked or done, neither of you declined; /api/me/friends/{id}/together).
 // Nobody's preferences are shown here: dietary needs are never tied to a name.
 
 type Props = {
@@ -23,16 +23,18 @@ type Props = {
   onBack: () => void;
   onPlanWith: (f: FriendPerson) => void;
   onOpenGroup: (g: MyGroup) => void;
+  onOpenPlan?: (planId: string) => void;
 };
 
 const live = (p: PlanSummary) => !p.is_past && p.status !== "cancelled";
 
-export default function FriendProfileScreen({ user, friendId, onBack, onPlanWith, onOpenGroup }: Props) {
+export default function FriendProfileScreen({ user, friendId, onBack, onPlanWith, onOpenGroup, onOpenPlan }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [friend, setFriend] = useState<FriendPerson | null | undefined>(undefined);
   const [groups, setGroups] = useState<MyGroup[] | null>(null);
   const [plans, setPlans] = useState<PlanSummary[]>([]);
+  const [together, setTogether] = useState<Together | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -41,6 +43,7 @@ export default function FriendProfileScreen({ user, friendId, onBack, onPlanWith
       .then(([fs, gs]) => { setFriend(fs.find((f) => f.id === friendId) ?? null); setGroups(gs); })
       .catch((e) => setError(e.message));
     getMyPlans(user.user_id, false, true).then(setPlans).catch(() => {});
+    getTogether(user.user_id, friendId).then(setTogether).catch(() => setTogether(null));
   }, [user.user_id, friendId]);
   useFocusEffect(load);
 
@@ -80,15 +83,32 @@ export default function FriendProfileScreen({ user, friendId, onBack, onPlanWith
 
         <View style={s.stats}>
           <Stat value={groups ? String(shared.length) : "…"} label={shared.length === 1 ? "group" : "groups"} />
-          <Stat label="nights out" soon />
+          <Stat value={together ? String(together.nights_out) : "…"} label={together?.nights_out === 1 ? "night out" : "nights out"} />
+          <Stat value={together?.rhythm.label ? together.rhythm.label.replace(/^about /, "~") : "—"} label="rhythm" />
         </View>
 
         <View style={{ gap: spacing.smd }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-            <Text style={s.kicker}>Together</Text>
-            <ComingSoon inline />
-          </View>
-          <Body muted style={{ fontSize: 13.5 }}>The nights you've had with {first} will show here.</Body>
+          <Text style={s.kicker}>Together</Text>
+          {!together ? <Skeleton height={100} /> : together.outings.length === 0 ? (
+            <Body muted style={{ fontSize: 13.5 }}>No nights out together yet. The ones you go to will show here.</Body>
+          ) : (
+            <>
+              {together.rhythm.label && together.rhythm.days_since != null && (
+                <Body muted style={{ fontSize: 13.5 }}>
+                  You go out {together.rhythm.label}; the last time was {together.rhythm.days_since < 14 ? `${together.rhythm.days_since} days` : `${Math.round(together.rhythm.days_since / 7)} weeks`} ago.
+                </Body>
+              )}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.smd }}>
+                {together.outings.map((o) => (
+                  <Pressable key={o.plan_id} onPress={() => onOpenPlan?.(o.plan_id)} style={s.night} testID={`friend-together-${o.plan_id}`}>
+                    <Feather name="star" size={16} color="#F1C6A8" />
+                    <Text style={s.nightTitle} numberOfLines={2}>{o.title}</Text>
+                    <Text style={s.nightWhen}>{new Date(o.start_at).toLocaleDateString([], { month: "short", day: "numeric" })}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </>
+          )}
         </View>
 
         <View style={{ gap: spacing.smd }}>
@@ -115,13 +135,12 @@ export default function FriendProfileScreen({ user, friendId, onBack, onPlanWith
   );
 }
 
-function Stat({ value, label, soon }: { value?: string; label: string; soon?: boolean }) {
+function Stat({ value, label }: { value: string; label: string }) {
   const s = useStyles();
   return (
     <View style={s.stat}>
-      <Text style={[s.statValue, soon && { color: "#D9CBBE" }]}>{soon ? "—" : value}</Text>
+      <Text style={s.statValue} numberOfLines={1}>{value}</Text>
       <Text style={s.statLabel}>{label}</Text>
-      {soon && <Text style={s.soon}>Coming soon</Text>}
     </View>
   );
 }
@@ -145,6 +164,9 @@ const useStyles = makeStyles((colors) => ({
   stat: { flex: 1, flexBasis: 0, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.mdl, padding: spacing.md, gap: 2 },
   statValue: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, color: colors.onSurface },
   statLabel: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  night: { width: 140, height: 104, borderRadius: radius.mdl, padding: spacing.md, justifyContent: "space-between", backgroundColor: colors.surfaceInverse },
+  nightTitle: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 17, color: "#FFFFFF" },
+  nightWhen: { fontFamily: fonts.regular, fontSize: 11.5, color: "rgba(255,255,255,0.75)" },
   kicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
   group: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "#F6F3F2", borderRadius: radius.lg, borderWidth: 1, borderColor: "rgba(224,192,181,0.3)", padding: spacing.lg },
   groupName: { fontFamily: fonts.regular, fontSize: 17, color: colors.onSurface },
