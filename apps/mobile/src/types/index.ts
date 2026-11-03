@@ -71,6 +71,7 @@ export type Place = {
 
 // ── Live group chat (S8) ─────────────────────────────────────────────────────
 export type OptionVenue = {
+  table_check?: { status: string; near?: string | null; times?: string[]; party?: number | null };   // the scout's check (A6)
   option_id?: string;
   place_id?: string;
   name: string;
@@ -91,6 +92,7 @@ export type VoteSummary = {
   voted: number;
   eligible: number;
   all_voted: boolean;
+  waiting?: number;      // who "Remind to vote" would reach: not voted, not the organizer, not declined
 };
 
 export type ConvMessage = {

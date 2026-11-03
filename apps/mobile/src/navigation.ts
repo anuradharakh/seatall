@@ -82,12 +82,15 @@ export function useNav() {
     groupId ? (await getGroups(uid).catch(() => [] as MyGroup[])).find((g) => g.id === groupId) : undefined, [uid]);
 
   // A plan lives in a group chat, in its own shared plan chat, or in the person's own SeatAll chat.
-  const openPlanConversation = useCallback(async (plan: PlanSummary) => {
+  // A plan's chat (its group's chat, its own plan chat, else your private SeatAll chat), optionally with text typed in.
+  const openPlanConversation = useCallback(async (plan: PlanSummary, prefill?: string) => {
     const group = await findGroup(plan.group_id);
-    if (group?.conversation_id) openGroup(group);
-    else if (plan.plan_chat_id) openChat(plan.plan_chat_id, plan.title || plan.venue_name || "Plan chat");
-    else goToPlan();
-  }, [findGroup, openGroup, openChat, goToPlan]);
+    const chat = group?.conversation_id
+      ? { id: group.conversation_id, title: group.name, groupId: group.id }
+      : plan.plan_chat_id ? { id: plan.plan_chat_id, title: plan.title || plan.venue_name || "Plan chat" } : null;
+    if (!chat) { goToPlan(prefill); return; }
+    router.push({ pathname: "/chat/[id]", params: { ...chat, ...(prefill ? { prefill } : {}) } });
+  }, [findGroup, goToPlan, router]);
 
   // The Messages hub: a past 1:1 chat reopens the private chat; anything else opens its conversation.
   const openFromHub = useCallback(async (c: ConversationItem) => {

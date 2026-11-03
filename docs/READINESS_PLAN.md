@@ -17,7 +17,7 @@ real, but after the demo (stays "coming soon"); **Drop** = remove it from the sc
 
 | # | Feature (screen) | What it needs | Verdict | Why |
 |---|---|---|---|---|
-| C1 | "Seated this month" count (landing) | A count of booked plans this month, no schema | **Build** (small) | One query; makes the landing honest |
+| C1 | "Seated this month" count (landing) — **built (P2)**: `GET /api/stats/seated`, people at confirmed bookings this month, one total, no names; "Be the first seated this month" at 0 | A count of booked plans this month, no schema | **Build** (small) | One query; makes the landing honest |
 | C2 | Continue with Google / sign in (landing) | S12 login: cookie sessions, Google sign-in, a dev password for test people | **Build** (large) | Needed before anyone outside the team uses it; also fixes `user_id` in URLs and the `"user_001"` default |
 | C3 | Find my friends / Sync Contacts (Find friends, Friends) | Google People API scope (a web app can't read phone contacts) | **Drop** | A big new permission for little gain; @username and email work |
 | C4 | Verify by text (booking sheet) | An SMS provider (Twilio), cost | **Drop** | The demo provider doesn't need it; the phone stays as typed |
@@ -29,7 +29,7 @@ real, but after the demo (stays "coming soon"); **Drop** = remove it from the sc
 | C10 | Message a friend (friend profile) | 1:1 chats (B-V5) | **Drop** → "Plan with {name}" | Decided 2026-11-02: SeatAll is a planner; plan chats already cover two people |
 | C11 | Nights out / Together / rhythm (friend profile) | Past plans you both were in, no schema | **Built (P2)** (all three; rhythm restored 2026-11-02, see C7); **Drop** online dot | Real data we already have |
 | C12 | What friends are up to (Home) | An activity feed (S18), privacy rules | **Later** | Needs a privacy decision on what friends may see |
-| C13 | Day-of card (plan details) | The plan's time, place, who's in, directions; no schema | **Build** | On the day the plan screen leads with it; uses data we have |
+| C13 | Day-of card (plan details) — **built (P2)**: on the plan's own day only: "Today, 7:00 PM at Beatrix", who's going, the booking code, I'm here / Running late (the plan's chat with it typed, not sent); nothing on other days | The plan's time, place, who's in, directions; no schema | **Build** | On the day the plan screen leads with it; uses data we have |
 | C14 | Nearby places with a table (Suggest alternative) | search + table check for one area and time, no schema | **Build** (medium) | The agent already does it in chat; reuse `scout_venues` |
 | C15 | Delete account (Profile) | S19 retention and deletion rules | **Later** | Needs the data-retention decision first |
 | C16 | Invite someone not on SeatAll (Create group) | S14 guest links | **Later** | Real, but its own rollout step |
@@ -51,8 +51,8 @@ two columns in C8 and C9.
 | A3 | `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (gone) | Require a real user (falls out of S12, C2) | S |
 | A4 | A plan can't start from plain chat without `@SeatAll` | Decide first (the speak gate is deliberate); if yes, the gate's "start a plan" intent opens one | D + S |
 | A5 | Option rejection reasons aren't learned ("too loud", "too far") | Save them as `user_signals` when someone says why they don't want a place | M |
-| A6 | The group chat options card has no table line | Send the table check (time, ✓ / closest) with each option, as `scout_venues` already knows it | S |
-| A7 | "Invite more" on the plan screen | Prefill the plan chat with "@SeatAll add …" (chat accepts a prefill since V7) | S |
+| A6 | The group chat options card has no table line — **built (P2)**: `table_check` on each scouted venue (status, the time asked, up to 4 open times, party) → "Table for 4 at 7:00 PM ✓" or "No table at 7:00 PM · closest …"; kept out of saved options (it goes stale) | Send the table check (time, ✓ / closest) with each option, as `scout_venues` already knows it | S |
+| A7 | "Invite more" on the plan screen — **built (P2)**: the plan's chat (group, plan chat, else private) with "@SeatAll add " typed | Prefill the plan chat with "@SeatAll add …" (chat accepts a prefill since V7) | S |
 | A8 | Out-of-date docs (`AGENT_DESIGN.md` says `search_events` isn't built; "21 scenarios") | **Done (P0):** AGENT_DESIGN and the evals README | S |
 | A9 | Live checks never run by a person: "ask dietary once" for a new user, dietary privacy in group chat | Add to the manual run (§4) | — |
 

@@ -315,6 +315,21 @@ function PinnedRsvp({ me, planId, tick, onSuggest }: { me: User; planId: string;
   );
 }
 
+// The options card's table line (readiness plan A6), from the scout's check at the booking service: a table at the
+// time asked for, the closest open times, or "not checked". Cards from before the check (or a saved plan's) have none.
+const clock = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+function tableLine(c?: { status: string; near?: string | null; times?: string[]; party?: number | null }): [string, string] | null {
+  if (!c) return null;
+  const party = c.party ? `for ${c.party} ` : "";
+  if (c.status === "open") return [c.near ? `Table ${party}at ${clock(c.near)} ✓` : `Tables ${party}at ${(c.times ?? []).slice(0, 3).map(clock).join(", ")}`, "#2F7A4D"];
+  if (c.status === "other_times" && c.times?.length) return [`No table${c.near ? ` at ${clock(c.near)}` : ""} · closest ${c.times.slice(0, 3).map(clock).join(", ")}`, "#A36218"];
+  if (c.status === "unknown") return ["Tables not checked right now", "#9A8F86"];
+  return null;
+}
+
 // Why SeatAll spoke up on its own (agent_triggers kinds, app/agents/triggers.py), for the "spoke up · …" tag.
 const NUDGE_WHY: Record<string, string> = {
   all_responded: "everyone answered", vote_tie: "it's a tie", vote_winner: "a place is ahead",
@@ -391,6 +406,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [booking, setBooking] = useState<{ optionId: string; name: string; placeId?: string } | null>(null);
   const [reminder, setReminder] = useState<string | null>(null);
+  useEffect(() => setReminder(null), [plan?.version, plan?.votes.voted]);   // a new time or a new vote: a new round
   const planId = card.plan_id;
   const refresh = useCallback(() => { if (planId) getPlan(me.user_id, planId).then(setPlan).catch(() => {}); }, [planId, me.user_id]);
 
@@ -417,7 +433,10 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
   }) + ` · party of ${active.party_size}` : "";
   const votes = (id?: string) => plan?.votes.options.find((o) => o.option_id === id)?.votes ?? 0;
   const isOrganizer = plan?.organizer_id === me.user_id;
-  const showRemind = !!planId && isOrganizer && !closed && !active && !!plan && !plan.votes.all_voted && plan.votes.eligible > 1;
+  // The organizer's vote row: Remind only while someone else still has to vote (a reminder never goes to the organizer);
+  // otherwise it says everyone has voted, or that the organizer's own vote is the last one.
+  const showVoteRow = !!planId && isOrganizer && !closed && !active && !!plan && plan.votes.eligible > 1 && plan.votes.options.length > 0;
+  const waiting = plan?.votes.waiting ?? 0;
   const remind = async () => {
     if (!planId) return;
     try {
@@ -481,6 +500,12 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
               {!!v.match_reasons?.length && (
                 <Text style={s.why} numberOfLines={3}><Text style={s.whyLabel}>Why: </Text>{v.match_reasons.slice(0, 2).join("; ")}</Text>
               )}
+              {!!tableLine(v.table_check) && (
+                <View style={s.addrRow} testID="option-table-line">
+                  <Feather name="clock" size={11} color={tableLine(v.table_check)![1]} />
+                  <Text style={[s.tableLine, { color: tableLine(v.table_check)![1] }]} numberOfLines={1}>{tableLine(v.table_check)![0]}</Text>
+                </View>
+              )}
               {!!v.address && (
                 <View style={s.addrRow}><Feather name="map-pin" size={11} color={colors.faint} /><Text style={s.addr} numberOfLines={1}>{v.address}</Text></View>
               )}
@@ -508,10 +533,18 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         );
       })}
     </ScrollView>
-    {showRemind && (
-      <View style={s.remindRow}>
-        <Caption>{reminder ?? `${plan!.votes.voted} of ${plan!.votes.eligible} voted`}</Caption>
-        <Button small variant="secondary" icon="bell" title="Remind to vote" onPress={remind} />
+    {showVoteRow && (
+      <View style={s.remindRow} testID="chat-vote-row">
+        {waiting > 0 ? (
+          <>
+            <Caption>{reminder ?? `${plan!.votes.voted} of ${plan!.votes.eligible} voted`}</Caption>
+            {!reminder && <Button small variant="secondary" icon="bell" title={`Remind ${waiting} to vote`} onPress={remind} testID="chat-remind" />}
+          </>
+        ) : (
+          <Caption style={{ color: plan!.votes.all_voted ? colors.success : colors.muted }}>
+            {plan!.votes.all_voted ? "Everyone has voted ✓" : "Everyone else has voted. Your vote is the last one."}
+          </Caption>
+        )}
       </View>
     )}
     </View>
@@ -608,6 +641,7 @@ const useStyles = makeStyles((colors) => ({
   cardSub: { fontFamily: fonts.medium, fontSize: 12, color: colors.onSurfaceInverse, opacity: 0.85 },
   cardBody: { padding: spacing.md, gap: spacing.sm },
   addrRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  tableLine: { flex: 1, fontFamily: fonts.semibold, fontSize: 12 },
   addr: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted, flex: 1 },
   actions: { gap: spacing.sm },
   remindRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, marginTop: spacing.sm },

@@ -20,5 +20,7 @@ export default function Plan() {
   if (summary === null) return <View style={{ padding: 24 }}><Text style={{ color: COLORS.muted }}>This plan isn't one of yours, or it no longer exists.</Text></View>;
   return <PlanDetailScreen key={id} user={user} summary={summary} onBack={() => nav.back("/plans")} onOpenChat={nav.openPlanConversation}
     onSuggest={() => nav.openPlanStep(id, "change")} onSuggestStep={(step) => nav.openPlanStep(id, step)}
-    onMoveTime={() => nav.openPlanStep(id, "time", { mode: "move" })} />;
+    onMoveTime={() => nav.openPlanStep(id, "time", { mode: "move" })}
+    onInviteMore={() => nav.openPlanConversation(summary, "@SeatAll add ")}
+    onSay={(text) => nav.openPlanConversation(summary, text)} />;
 }

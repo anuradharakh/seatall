@@ -69,3 +69,28 @@ def test_nobody_to_remind_when_everyone_has_voted(client):
         votes.cast_vote(plan_id, who, alpha)
     r = client.post(f"/api/plans/{plan_id}/remind-votes", params={"user_id": ALBERTO})
     assert r.status_code == 200 and r.json()["reminded"] == 0 and reminders(plan_id) == []
+
+
+def test_the_app_is_told_who_a_reminder_would_reach_not_counting_the_organizer(client):
+    """The Remind button shows only while `waiting` > 0 (Beste, 2026-11-02): a reminder never goes to the organizer, so
+    "everyone but the organizer voted" has nobody to remind, though `all_voted` is still false."""
+    plan_id, (alpha, _) = make_plan("remind-4")
+    view = lambda: client.get(f"/api/plans/{plan_id}", params={"user_id": ALBERTO}).json()["votes"]
+    assert view()["waiting"] == 2                                          # Beste and Anu
+    votes.cast_vote(plan_id, BESTE, alpha)
+    votes.cast_vote(plan_id, ANU, alpha)
+    v = view()
+    assert v["waiting"] == 0 and v["all_voted"] is False                   # only the organizer hasn't voted
+    r = client.post(f"/api/plans/{plan_id}/remind-votes", params={"user_id": ALBERTO})
+    assert r.json()["reminded"] == 0 and reminders(plan_id) == []         # and nothing is sent
+
+
+def test_a_new_time_starts_a_new_round_of_reminders(client):
+    from datetime import datetime, timedelta, timezone
+    from app.persistence import plan_edits
+    plan_id, _ = make_plan("remind-5")
+    assert client.post(f"/api/plans/{plan_id}/remind-votes", params={"user_id": ALBERTO}).status_code == 200
+    assert client.post(f"/api/plans/{plan_id}/remind-votes", params={"user_id": ALBERTO}).status_code == 409   # within the hour
+    plan_edits.reschedule(plan_id, ALBERTO, datetime.now(timezone.utc) + timedelta(days=4))
+    again = client.post(f"/api/plans/{plan_id}/remind-votes", params={"user_id": ALBERTO})
+    assert again.status_code == 200 and again.json()["reminded"] == 2                                       # after the move

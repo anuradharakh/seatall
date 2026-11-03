@@ -807,12 +807,15 @@ def scout_venues(
             "no_tables_to_check": "None of these is a restaurant, so no table was checked and none is free or "
                                   "full: help them choose, and say they book on the venue's site (search_places "
                                   "with `kind` finds places that aren't restaurants)."}.get(found.status)
+    for v in venues:                                   # the card says "Table for 4 …"
+        if isinstance(v.get("table_check"), dict):
+            v["table_check"]["party"] = party
     return {"status": found.status, "date": day, "time": want, "party_size": party, "count": len(venues),
             "venues": venues, "dropped": found.dropped, "checked": found.checked, **({"message": hint} if hint else {}),
             **({"saved_on_plan": saved} if saved else {})}
 
 
-AVAILABILITY_KEYS = ("availability", "availability_status", "max_party", "cancellation_policy")
+AVAILABILITY_KEYS = ("availability", "availability_status", "max_party", "cancellation_policy", "table_check")
 
 
 def _as_options(config, chat_id: str, user_id: str, venues: list, area: str | None = None) -> list:

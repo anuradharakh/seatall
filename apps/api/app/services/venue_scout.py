@@ -107,6 +107,8 @@ def select(ranked: list[dict], checks: list[Check], want: str | None, show: int 
     chosen = []
     for venue, check in ordered[:show]:
         chosen.append({**venue, "availability_status": check.status, "availability": summary(check, want),
+                       # for the options card's table line (readiness plan A6): what was asked, what's open
+                       "table_check": {"status": check.status, "near": want, "times": list(check.times[:4])},
                        **({"max_party": check.max_party} if check.max_party else {}),
                        **({"cancellation_policy": check.cancellation_policy} if check.cancellation_policy else {})})
     return chosen, dropped
