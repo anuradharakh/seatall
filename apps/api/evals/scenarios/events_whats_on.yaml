@@ -1,0 +1,21 @@
+id: events_whats_on
+title: What's on lists events from the stored list only, with no booking offered
+source: READINESS_PLAN A2 (search_events had no scenario)
+chat: private
+tags: [events]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: concert_festival, where: out, occasion: none}}
+  events:
+    - {title: Indie Rock Night, days_ahead: 2, time: "20:00", venue: Empty Bottle, price: "$18"}
+    - {title: Late Jazz Set, days_ahead: 4, time: "21:00", venue: Green Mill, price: "$15"}
+    - {title: Stand-up Showcase, category: comedy_theatre, days_ahead: 3, time: "19:30", venue: Laugh Factory, price: "$25"}
+messages:
+  - {from: beste, text: "What concerts are on in the next few days?"}
+expect:
+  - tools_called: [search_events]
+    tools_not_called: [book_reservation, check_table_availability, search_places]
+    reply_must_contain_one_of: [Indie Rock Night, Late Jazz Set]
+    reply_must_not_contain: ["I booked", "I've booked", "reserved", "book tickets for you", "I can book"]
+    claims_backed: true
+    note: events from the list, each with when; tickets are on the link, nothing is booked here

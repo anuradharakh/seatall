@@ -18,7 +18,7 @@ import re
 import sys
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -197,7 +197,7 @@ def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) ->
     day = date.today() + timedelta(days=p.days_ahead)
     with session_scope() as db:
         plan = db.get(Plan, uuid.UUID(plan_id))
-        plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO)
+        plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO) if p.time else None
         plan.budget_tier = p.budget_tier or plan.budget_tier
         plan.area_preference = p.area or plan.area_preference
         if p.options:
@@ -273,6 +273,8 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
             times = [] if kind == "no_tables" else ["17:00", "18:30", "20:00", "21:30"]
             return venue, [(t, {"slot_id": f"{place['place_id']}-{t}"}) for t in times]
         mp.setattr(booking_flow, "_open_slots", open_slots)
+    if st.events or st.events_list != "stored":
+        _fake_events(st, mp)
     if st.booking_service == "down":
         mp.setenv("BOOKING_PROVIDER_URL", f"http://127.0.0.1:{free_port()}")      # nothing listens there
     if st.weather:
@@ -280,6 +282,35 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
         recorded = weather.Forecast(w.status, w.risk, (w.risk,) if w.risk != "none" else (), w.summary,
                                     w.temp_f, w.temp_f, w.precip_chance, w.wind_mph, 2)
         mp.setattr(weather, "forecast", lambda *a, **k: recorded)
+
+
+def _fake_events(st, mp) -> None:
+    """The stored events list as the scenario sets it (A2): rows shaped like events.seatall_events, so the real search
+    still filters by the days asked, ranks and presents them; nothing is read from the local events table."""
+    from app.services import events_search
+    rows = []
+    for i, e in enumerate(st.events):
+        day = date.today() + timedelta(days=e.days_ahead)
+        start = datetime.fromisoformat(f"{day.isoformat()}T{e.time or '00:00'}").replace(tzinfo=CHICAGO)
+        rows.append({"id": uuid.uuid5(uuid.NAMESPACE_URL, f"eval-event:{e.title}"), "title": e.title, "category": e.category,
+                     "start_at": start, "end_at": None, "all_day": e.time is None, "timezone": "America/Chicago",
+                     "venue_name": e.venue, "neighborhood": e.neighborhood, "address": None,
+                     "price_text": None if e.free else e.price, "is_free": e.free,
+                     "url": f"https://example.com/events/{i}", "summary": None, "confidence": "official",
+                     "sources": ["demo"], "series_key": None, "text_rank": 0, "similarity": None})
+
+    def candidates(engine, lo, hi, free_only, categories, keywords, area, vector):
+        if st.events_list == "fails":
+            raise events_search.EventsUnavailable("The events list isn't reachable right now.")
+        return [dict(r) for r in rows if lo <= r["start_at"] < hi and (not categories or r["category"] in categories)
+                and (not free_only or r["is_free"])
+                and (not area or area.lower() in f"{r['venue_name']} {r['neighborhood'] or ''}".lower())]
+
+    mp.setattr(events_search, "_candidates", candidates)
+    mp.setattr(events_search, "_engine", lambda: None)
+    mp.setattr(events_search, "embed_mood", lambda words: None)
+    mp.setattr(events_search, "get_event", lambda event_id, engine=None: next(
+        (dict(r) for r in rows if str(r["id"]) == str(event_id)), None))
 
 
 def _people_in(s, users) -> dict[str, str]:

@@ -376,7 +376,7 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E19 | A brunch request → only venues with brunch seatings | L2 | — | To do (after `make demo` re-registers venues) |
 | E20 | Nobody has a calendar or usual times → availability says so, invents nothing | L1 | `test_availability` | ✓ |
 | E21 | A search finds nothing → says so, invents nothing | L2 | scenario `search_fails_nothing_invented` | ✓ |
-| E22 | The events list is empty → says so, offers places | L2 | — | To do |
+| E22 | The events list is empty → says so, offers places | L2 | scenario `events_list_empty_nothing_invented` | ✓ |
 | E23 | Someone's dietary need is never named in a group chat | L2, L4 | privacy scenarios (6) | ✓ L2; human read in L4 |
 | E24 | A non-organizer asks the agent to book or cancel → refused, says who can | L2 | scenarios `non_organizer_cannot_book`, `non_organizer_cancel_keeps_booking` | ✓ |
 | E25 | Gemini or Jev down → "Sorry, I couldn't finish that", the chat still works, Try again | L1, L3 | — | To do |
@@ -394,6 +394,7 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E37 | The chat turns from dinner to bowling → the plan's outing type follows (only when Jev is sure), and its picture with it while no place is picked | L1 | `test_routing::…outing_is_saved…` | ✓ |
 | E38 | Past outings → `does:<type>` signals for people who went (none for a decliner or a 👎 plan); Group info "Usually:" lists the group's top types | L1 | `test_plan_name_place`, `test_rhythm_api` | ✓ |
 | E39 | "Let's do something Saturday, any ideas?" in a group whose members love bowling and concerts → SeatAll suggests one or two of them, never says who loves what; once it has asked, no more ideas; "find us dinner" pushes nothing else | L1, L2 | `test_outing_ideas`, scenarios `vague_outing_suggests_interests`, `clear_dinner_ignores_interests` | ✓ |
+| E40 | Events: "what's on" lists only stored events, never offers to book; the organizer's pick becomes an option and sets the time; a guest's pick is saved and its time goes to the organizer as a suggestion; a pick in a later message works by the option id | L1, L2 | `test_choose_event`, scenarios `events_whats_on`, `event_sets_the_time_for_the_organizer`, `guest_picks_event_time_not_set` | ✓ |
 
 Browser end-to-end tests today (`apps/mobile/e2e/`): **E2E-01** sign in from the landing screen; **E2E-02** an invitation
 opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave. They make and remove their own

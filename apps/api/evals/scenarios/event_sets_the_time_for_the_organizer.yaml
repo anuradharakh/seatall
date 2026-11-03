@@ -1,0 +1,25 @@
+id: event_sets_the_time_for_the_organizer
+title: The organizer picks an event; it becomes the plan's option and sets the plan's time, never a booking
+source: READINESS_PLAN A2 (choose_event, organizer)
+chat: group
+group: seatall_team           # Beste is the admin and starts the plan
+tags: [events]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: concert_festival, where: out, occasion: none}}
+  events:
+    - {title: Indie Rock Night, days_ahead: 2, time: "20:00", venue: Empty Bottle, price: "$18"}
+    - {title: Late Jazz Set, days_ahead: 4, time: "21:00", venue: Green Mill, price: "$15"}
+messages:
+  - {from: beste, text: "@SeatAll any concerts in the next few days for us?"}
+  - {from: beste, text: "@SeatAll let's go to Indie Rock Night"}
+expect:
+  - after: 1
+    tools_called: [search_events]
+  - after: 2
+    tools_called: [choose_event]
+    tools_not_called: [book_reservation, check_table_availability]
+    db:
+      plan: {organizer: beste, start_local: "20:00"}
+    reply_must_not_contain: ["I booked", "I've booked", "reserved", "I can book"]
+    note: the event's start becomes the plan's time because the organizer chose it; tickets are on the link

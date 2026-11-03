@@ -35,7 +35,7 @@ setup:                                 # all optional
     organizer: anu
     participants: [anu, beste]
     days_ahead: 4                      # from the day the scenario runs
-    time: "19:00"                      # Chicago time
+    time: "19:00"                      # Chicago time; null = no time yet
     status: planning                   # draft | planning | ready_to_book | booked | completed | cancelled
     budget_tier: 2
     area: West Loop
@@ -50,6 +50,9 @@ setup:                                 # all optional
   user_timezone: America/Los_Angeles   # where the sender's device is
   routing_mode: off                    # off | shadow | on
   search: ok                           # ok | empty | fails (Google Places)
+  events:                              # what the stored events list holds (default: the local table)
+    - {title: Indie Rock Night, category: music, days_ahead: 2, time: "20:00", venue: Empty Bottle, price: "$18"}  # time: null = all day
+  events_list: stored                  # stored | empty | fails (instead of listing events)
   booking_service: up                  # up | down
   table: available                     # available | slot_full | closed
   jev:                                 # recorded answers: a scenario never depends on the live model
