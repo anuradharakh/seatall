@@ -11,7 +11,7 @@ import { Avatar, AvatarStack, Body, Button, Caption, ComingSoon, EmptyState, She
 import { VenuePhoto } from "./VenuePhoto";
 
 // Group info (the v2 design handoff, screen 16), on the B-V6 rules (decided 2026-11-02): the members (the admin
-// marked), Open chat / Start a plan, the group's open plan and its past nights, + Add (any member adds one of their
+// marked), Open chat (one button: all the group's plans live in its chat), the group's open plan and its past nights, + Add (any member adds one of their
 // friends), Make admin (the admin only, from a member's sheet) and Leave group. The admin can't leave while others
 // remain, nor can the organizer of one of its open plans: the server says why and the sheet shows it. Leaving
 // answers "can't make it" on the group's open plans. SeatAll nudges (mute per person) waits for B-V7: coming soon.
@@ -96,14 +96,10 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
         </View>
 
         <View style={s.body}>
-          <View style={s.pair}>
-            <Pressable onPress={() => onOpenChat(group)} style={({ pressed }) => [s.big, { backgroundColor: colors.brandPrimary }, pressed && { opacity: 0.85 }]} testID="group-info-chat">
-              <Text style={[s.bigText, { color: "#FFFFFF" }]}>Open chat</Text>
-            </Pressable>
-            <Pressable onPress={() => onOpenChat(group, "@SeatAll ")} style={({ pressed }) => [s.big, { backgroundColor: colors.surfaceTertiary }, pressed && { opacity: 0.85 }]} testID="group-info-plan">
-              <Text style={[s.bigText, { color: colors.brandDeep }]}>Start a plan</Text>
-            </Pressable>
-          </View>
+          {/* one button: every plan of the group lives in its one chat, so "Start a plan" went to the same place */}
+          <Pressable onPress={() => onOpenChat(group)} style={({ pressed }) => [s.big, { backgroundColor: colors.brandPrimary }, pressed && { opacity: 0.85 }]} testID="group-info-chat">
+            <Text style={[s.bigText, { color: "#FFFFFF" }]}>Open chat</Text>
+          </Pressable>
 
           <View style={s.stats}>
             <Pressable onPress={group.is_admin ? () => { setFreq(group.recurring?.frequency ?? null); setDay(group.recurring?.day ?? null); open("rhythm"); } : undefined}
@@ -147,7 +143,6 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
           <View style={{ gap: spacing.smd }}>
             <View style={s.head}>
               <Text style={s.kicker}>Members · {group.members.length}</Text>
-              <Pressable onPress={() => open("add")} hitSlop={8} testID="group-info-add"><Text style={s.link}>+ Add</Text></Pressable>
             </View>
             <View style={s.grid}>
               {[...group.members.map((m) => (
@@ -160,7 +155,7 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
                   <Text style={s.memberName} numberOfLines={1}>{m.id === user.user_id ? "You" : m.display_name.split(" ")[0]}</Text>
                 </Pressable>
               )),
-              <Pressable key="add" onPress={() => open("add")} style={s.member}>
+              <Pressable key="add" onPress={() => open("add")} style={s.member} testID="group-info-add" accessibilityLabel="Add a member">
                 <View style={s.addTile}><Feather name="plus" size={22} color={colors.muted} /></View>
                 <Text style={[s.memberName, { color: colors.muted }]}>Add</Text>
               </Pressable>]}
@@ -277,8 +272,7 @@ const useStyles = makeStyles((colors) => ({
   name: { fontFamily: fonts.display, fontSize: 36, lineHeight: 38, color: CREAM },
   sub: { fontFamily: fonts.regular, fontSize: 14, color: "rgba(250,240,224,0.8)" },
   body: { padding: spacing.lg, gap: 22, maxWidth: 760, width: "100%", alignSelf: "center" },
-  pair: { flexDirection: "row", gap: spacing.smd },
-  big: { flex: 1, flexBasis: 0, height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  big: { height: 52, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   bigText: { fontFamily: fonts.semibold, fontSize: 15 },
   stats: { flexDirection: "row", gap: spacing.smd },
   stat: { flex: 1, flexBasis: 0, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.mdl, padding: spacing.md, gap: 2 },
