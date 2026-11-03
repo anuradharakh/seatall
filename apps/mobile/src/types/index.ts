@@ -117,7 +117,17 @@ export type MyGroup = {
   conversation_id: string | null;
   is_admin: boolean;
   members: (Person & { role: string })[];
+  recurring?: { frequency: "weekly" | "biweekly" | "monthly"; day?: string; time?: string } | null;
+  rhythm?: Rhythm;
 };
+
+// How often a group (or two friends) usually go out (readiness plan C7): stated by the admin or learned from 3+ outings.
+export type Rhythm = {
+  label: string | null; source: "stated" | "learned" | null; period_days: number | null; outings: number;
+  last_at: string | null; days_since: number | null; overdue: boolean;
+};
+export type Noticed = { group_id: string; group_name: string; conversation_id: string | null; rhythm: Rhythm; faces: string[] };
+export type Together = { nights_out: number; rhythm: Rhythm; outings: { plan_id: string; title: string; venue: string | null; start_at: string }[] };
 
 export type Suggestion = { id: string; field: string; value: string; quote: string; status: string };
 

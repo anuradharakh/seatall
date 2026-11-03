@@ -131,6 +131,30 @@ class MemberIn(BaseModel):
     user_id: str
 
 
+class RhythmIn(BaseModel):
+    frequency: str | None = None        # weekly | biweekly | monthly; null clears it
+    day: str | None = None              # mon … sun
+    time: str | None = None             # HH:MM
+
+
+@router.put("/groups/{group_id}/rhythm")
+def put_rhythm(group_id: str, body: RhythmIn, user_id: str):
+    """The admin sets (or clears) how often the group usually meets (readiness plan C7)."""
+    return _call(service.set_rhythm, user_id, group_id, body.frequency, body.day, body.time)
+
+
+@router.get("/me/noticed")
+def get_noticed(user_id: str):
+    """Home's "SeatAll noticed": groups past their usual rhythm with nothing planned."""
+    return {"noticed": _call(service.noticed, user_id)}
+
+
+@router.get("/me/friends/{friend_id}/together")
+def get_together(friend_id: str, user_id: str):
+    """You and a friend: nights out together, your rhythm, the recent ones (a friend's profile, C11)."""
+    return _call(service.together, user_id, friend_id)
+
+
 @router.post("/groups/{group_id}/members")
 def post_member(group_id: str, body: MemberIn, user_id: str):
     """Any member adds one of their friends (UX v2 / B-V6)."""

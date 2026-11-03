@@ -5,7 +5,7 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { addGroupMember, getFriends, getGroups, getMyPlans, leaveGroup, makeGroupAdmin } from "../services/chatApi";
+import { addGroupMember, getFriends, getGroups, getMyPlans, leaveGroup, makeGroupAdmin, setGroupRhythm } from "../services/chatApi";
 import { FriendPerson, MyGroup, PlanSummary, User } from "../types";
 import { Avatar, AvatarStack, Body, Button, Caption, ComingSoon, EmptyState, Sheet, Skeleton, toneFor, useToast } from "./ui";
 import { VenuePhoto } from "./VenuePhoto";
@@ -41,7 +41,9 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
   const [past, setPast] = useState<PlanSummary[]>([]);
   const [friends, setFriends] = useState<FriendPerson[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | "add" | "leave" | { member: MyGroup["members"][number] }>(null);
+  const [sheet, setSheet] = useState<null | "add" | "leave" | "rhythm" | { member: MyGroup["members"][number] }>(null);
+  const [freq, setFreq] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
 
@@ -104,7 +106,11 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
           </View>
 
           <View style={s.stats}>
-            <Stat value={String(group.members.length)} label="members" />
+            <Pressable onPress={group.is_admin ? () => { setFreq(group.recurring?.frequency ?? null); setDay(group.recurring?.day ?? null); open("rhythm"); } : undefined}
+              disabled={!group.is_admin} style={s.stat} testID="group-info-rhythm" accessibilityRole={group.is_admin ? "button" : undefined}>
+              <Text style={[s.statValue, { fontSize: 18, lineHeight: 30 }]} numberOfLines={1}>{group.rhythm?.label ? cap(group.rhythm.label.replace(/^about /, "~")) : "—"}</Text>
+              <Text style={s.statLabel}>{group.rhythm?.source === "learned" ? "usually (from your outings)" : group.is_admin ? (group.rhythm?.label ? "usually · change" : "set your rhythm") : "usually"}</Text>
+            </Pressable>
             <Stat value={String(openPlans.length)} label={openPlans.length === 1 ? "open plan" : "open plans"} />
             <Stat value={String(nights.length)} label="nights out" />
           </View>
@@ -181,6 +187,31 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
         </View>
       </ScrollView>
 
+      <Sheet visible={sheet === "rhythm"} onClose={() => setSheet(null)} title="We usually meet…" testID="group-rhythm-sheet">
+        <View style={{ gap: spacing.md }}>
+          <Caption>SeatAll uses this to notice when the group has gone quiet, and for "my {group.name} group" in chat.</Caption>
+          <View style={s.chips}>
+            {RHYTHMS.map(([key, label]) => (
+              <Pressable key={label} onPress={() => setFreq(key)} style={[s.chip, freq === key && s.chipOn]} testID={`group-rhythm-${key ?? "none"}`}>
+                <Text style={[s.chipText, freq === key && { color: "#FFFFFF" }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {!!freq && (
+            <View style={s.chips}>
+              {DAYS.map(([key, label]) => (
+                <Pressable key={key} onPress={() => setDay(day === key ? null : key)} style={[s.chip, day === key && s.chipOn]} testID={`group-rhythm-day-${key}`}>
+                  <Text style={[s.chipText, day === key && { color: "#FFFFFF" }]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          {!!sheetError && <Text style={s.err}>{sheetError}</Text>}
+          <Button title="Save" loading={busy} testID="group-rhythm-save"
+            onPress={() => run(() => setGroupRhythm(user.user_id, group.id, { frequency: freq, day: freq ? day : null }), freq ? "Rhythm saved" : "Rhythm cleared")} />
+        </View>
+      </Sheet>
+
       <Sheet visible={sheet === "add"} onClose={() => setSheet(null)} title={`Add to ${group.name}`} testID="group-add-sheet">
         <View style={{ gap: spacing.sm }}>
           {!friends && !sheetError ? <Skeleton height={56} /> : addable.map((f) => (
@@ -226,6 +257,10 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
     </View>
   );
 }
+
+const RHYTHMS: [string | null, string][] = [["weekly", "Every week"], ["biweekly", "Every other week"], ["monthly", "Once a month"], [null, "No set rhythm"]];
+const DAYS: [string, string][] = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function Stat({ value, label }: { value: string; label: string }) {
   const s = useStyles();
@@ -273,5 +308,9 @@ const useStyles = makeStyles((colors) => ({
   boxSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   divider: { height: 1, backgroundColor: colors.hairSoft, marginHorizontal: spacing.lg },
   addRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.md, paddingVertical: spacing.smd, paddingHorizontal: spacing.md },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
+  chipOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
+  chipText: { fontFamily: fonts.medium, fontSize: 13.5, color: colors.inkSoft },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
 }));

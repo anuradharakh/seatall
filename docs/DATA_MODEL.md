@@ -208,7 +208,7 @@ Busy times are fetched live and never stored (CAL-04).
 | `id` | uuid | Yes | `gen_random_uuid()` | PK | | GR-01 |
 | `name` | text | Yes | | 1–80 chars | | GR-02 |
 | `status` | text | Yes | `'active'` | IN (`active`, `archived`) | | GR-05 |
-| `recurring` | jsonb | No | | | `{"frequency": "weekly", "day": "thu"}`; used for "my Thursday group" and reminders | GR-11 |
+| `recurring` | jsonb | No | | | `{"frequency": "weekly" \| "biweekly" \| "monthly", "day": "thu", "time": "19:00"}`; used for "my Thursday group", and as the group's stated **rhythm**: set by the admin in Group info (`PUT /api/groups/{id}/rhythm`, 2026-11-02); with past outings it drives Home's "SeatAll noticed" (`app/services/rhythm.py`) | GR-11 |
 | `aliases` | text[] | Yes | `'{}'` | | Other names members use ("wine night") — used to resolve group references | GR-03 |
 | `norms` | jsonb | Yes | `'{}'` | | Structured defaults: `{"budget_tier": 3, "home_area": "West Loop", "vibe": [...], "split": "even"}` — budget and area fallbacks for plans. Optional `"source": "inferred"` when SeatAll learned them from past outings (the agent confirms before using) | GR-13 |
 | `summary` | text | No | | | Group profile, written by memory consolidation | |

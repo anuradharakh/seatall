@@ -54,7 +54,12 @@ def test_reset_removes_plans_and_chats_but_keeps_people_and_is_repeatable(seeded
     reset_demo.reset_booking_provider = lambda: "skipped in tests"
 
     assert reset_demo.main() == 0
-    assert count(Plan) == 0 and count(Message) == 0
+    # only the demo groups' past outings come back (done plans, so their rhythm shows: readiness plan C7)
+    from seed.data import DEMO_GROUPS as GROUPS_SEEDED
+    past = sum(len(g.get("past_outings", [])) for g in GROUPS_SEEDED)
+    with session_scope() as s:
+        statuses = set(s.scalars(select(Plan.status)))
+    assert count(Plan) == past and statuses == {"completed"} and count(Message) == 0
     assert count(User) == 12 and groups_now() == DEMO
     with session_scope() as s:
         kinds = dict(s.execute(select(Conversation.kind, func.count()).group_by(Conversation.kind)).all())

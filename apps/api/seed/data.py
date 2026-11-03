@@ -109,9 +109,15 @@ def _group(key: str) -> dict:
     return next(g for g in GROUPS if g["key"] == key)
 
 
+# Past outings (weeks ago, place) so a group's rhythm can be seen locally (readiness plan C7): Wine Thursday meets
+# weekly on Thursdays but last went out three weeks ago (overdue); SeatAll Team goes out about monthly and it's been
+# six weeks (overdue, learned); Veg Friends went out last week (on track). Done plans, never open ones.
 DEMO_GROUPS = [
-    {**_group("wine_thursday"), "members": ["beste", "minhae"], "messages": []},      # Anu (admin), Beste, Minhae
-    {**_group("seatall_team"), "messages": []},                                         # Anu, Alberto, Beste (admin), Minhae
-    {**_group("veg_friends"), "messages": []},                                          # Anu, Alberto (admin), Minhae
+    {**_group("wine_thursday"), "members": ["beste", "minhae"], "messages": [],         # Anu (admin), Beste, Minhae
+     "past_outings": [(3, "Avec"), (4, "Bar Ombra"), (5, "Webster's Wine Bar"), (7, "Avec")]},
+    {**_group("seatall_team"), "messages": [],                                          # Anu, Alberto, Beste (admin), Minhae
+     "past_outings": [(6, "Pinstripes"), (10, "Girl & the Goat"), (14, "Kingston Mines")]},
+    {**_group("veg_friends"), "messages": [],                                           # Anu, Alberto (admin), Minhae
+     "past_outings": [(1, "Bloom Plant Based Kitchen"), (5, "Handlebar"), (9, "Majani")]},
     {"key": "booking_ui_test", "name": "Booking UI Test", "admin": "anu", "status": "active", "members": ["minhae"]},
 ]

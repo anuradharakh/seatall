@@ -19,6 +19,7 @@ from app.data import directory
 from app.db.models import Conversation, Friend, Group, GroupMember, User
 from app.db.session import session_scope
 from app.persistence.messages import _uuid
+from app.services import rhythm
 
 MAX_GROUP_NAME = 100
 HANDLE = re.compile(r"^[a-z0-9_]{3,30}$")          # users.handle_format
@@ -148,7 +149,8 @@ def list_groups(user_id: str) -> list[dict]:
             out.append({"id": str(g.id), "name": g.name, "status": g.status,
                         "conversation_id": str(conv) if conv else None,
                         "is_admin": any(u.id == me_.id and role == "admin" for u, role in members),
-                        "members": [{**_person(u), "role": role} for u, role in members]})
+                        "members": [{**_person(u), "role": role} for u, role in members],
+                        "recurring": g.recurring, "rhythm": rhythm.for_group(s, g)})
         return out
 
 
@@ -284,3 +286,61 @@ def leave_group(user_id: str, group_id: str) -> dict:
             _say(s, group, me_.id, f"{me_.display_name} left the group.")
     directory.refresh()
     return {"left": True, "group_id": str(gid), "declined_plans": to_decline}
+
+
+def set_rhythm(user_id: str, group_id: str, frequency: str | None, day: str | None = None, time: str | None = None) -> dict:
+    """The admin says how often the group usually meets ("weekly on Thursdays"), or clears it (frequency None).
+    Saved in `groups.recurring`, which the agent already reads for "my Thursday group"; Home's "SeatAll noticed" uses it."""
+    import re
+    if frequency is not None and frequency not in rhythm.FREQUENCIES:
+        raise SocialError("invalid", f"frequency must be one of {', '.join(rhythm.FREQUENCIES)}")
+    day = (day or "").lower()[:3] or None
+    if day is not None and day not in rhythm.DAYS:
+        raise SocialError("invalid", "day must be mon, tue, wed, thu, fri, sat or sun")
+    if time is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time):
+        raise SocialError("invalid", "time must be HH:MM")
+    with session_scope() as s:
+        me_ = _me(s, user_id)
+        group, mine = _membership(s, group_id, me_.id)
+        if mine.role != "admin":
+            raise SocialError("forbidden", "Only the group admin can do that")
+        group.recurring = {k: v for k, v in {"frequency": frequency, "day": day, "time": time}.items() if v} if frequency else None
+        label = rhythm.stated_label(group.recurring)
+        _say(s, group, me_.id, f"{me_.display_name} set the group's rhythm: {label}." if label
+             else f"{me_.display_name} cleared the group's usual rhythm.")
+        gid = str(group.id)
+    directory.refresh()
+    return next(g for g in list_groups(user_id) if g["id"] == gid)
+
+
+def noticed(user_id: str) -> list[dict]:
+    """Home's "SeatAll noticed": your groups that are past their usual rhythm with nothing planned, longest quiet first."""
+    out = []
+    for g in list_groups(user_id):
+        r = g["rhythm"]
+        if r["overdue"]:
+            out.append({"group_id": g["id"], "group_name": g["name"], "conversation_id": g["conversation_id"],
+                        "rhythm": r, "faces": [m["display_name"] for m in g["members"]][:4]})
+    return sorted(out, key=lambda n: -(n["rhythm"]["days_since"] or 0))
+
+
+def together(user_id: str, friend_id: str) -> dict:
+    """You and a friend: the past outings you were both in (not declined), how many, and your rhythm together."""
+    from app.db.models import Plan, PlanOption
+    with session_scope() as s:
+        me_ = _me(s, user_id)
+        fid = _uuid(friend_id)
+        if fid is None or fid not in _friend_ids(s, me_.id):
+            raise SocialError("not_found", "Not one of your friends")
+        rows = rhythm.past_outing_plans(s, user_ids=[me_.id, fid])
+        dates = [start for _, start in rows]
+        plans = list(s.scalars(select(Plan).where(Plan.id.in_([pid for pid, _ in rows]))
+                               .order_by(Plan.start_at.desc()).limit(12))) if rows else []
+        shared = []
+        for p in plans:
+            place = s.get(PlanOption, p.selected_option_id) if p.selected_option_id else s.scalar(
+                select(PlanOption).where(PlanOption.plan_id == p.id).order_by(PlanOption.rank).limit(1))
+            shared.append({"plan_id": str(p.id), "title": p.title or (place.name if place else "A night out"),
+                           "venue": place.name if place else None, "start_at": p.start_at.isoformat()})
+        r = rhythm.summarize(dates, None, has_open_plan=False)
+        return {"nights_out": len(dates), "rhythm": {**r, "overdue": False}, "outings": shared}

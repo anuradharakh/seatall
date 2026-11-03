@@ -3,7 +3,7 @@
 import { API_BASE_URL } from "../constants/api";
 import type { Mood } from "../moods";
 import type { PrefField, Prefs } from "../prefs";
-import { AppNotification, ConvMessage, ConversationItem, FriendPerson, MyGroup, Person, PlanSummary, PlanView, PrivateChat, Suggestion, VoteSummary } from "../types";
+import { AppNotification, ConvMessage, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
@@ -44,6 +44,11 @@ export const makeGroupAdmin = (u: string, groupId: string, memberId: string) =>
   call<MyGroup>(`/api/groups/${groupId}/admin`, u, post({ user_id: memberId }));
 export const leaveGroup = (u: string, groupId: string) =>
   call<{ left: boolean; declined_plans: string[] }>(`/api/groups/${groupId}/leave`, u, { method: "POST" });
+// Rhythm (readiness plan C7, C11): the admin's "we usually meet…", Home's "SeatAll noticed", nights out with a friend.
+export const setGroupRhythm = (u: string, groupId: string, r: { frequency: string | null; day?: string | null }) =>
+  call<MyGroup>(`/api/groups/${groupId}/rhythm`, u, { method: "PUT", body: JSON.stringify(r) });
+export const getNoticed = (u: string) => call<{ noticed: Noticed[] }>("/api/me/noticed", u).then((r) => r.noticed);
+export const getTogether = (u: string, friendId: string) => call<Together>(`/api/me/friends/${friendId}/together`, u);
 export const createGroup = (u: string, name: string, memberIds: string[]) =>
   call<MyGroup>("/api/groups", u, post({ name, member_ids: memberIds }));
 
