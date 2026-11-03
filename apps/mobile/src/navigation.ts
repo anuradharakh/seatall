@@ -87,7 +87,7 @@ export function useNav() {
     const group = await findGroup(plan.group_id);
     const chat = group?.conversation_id
       ? { id: group.conversation_id, title: group.name, groupId: group.id }
-      : plan.plan_chat_id ? { id: plan.plan_chat_id, title: plan.title || plan.venue_name || "Plan chat" } : null;
+      : plan.plan_chat_id ? { id: plan.plan_chat_id, title: plan.name || plan.title || "Plan chat" } : null;
     if (!chat) { goToPlan(prefill); return; }
     router.push({ pathname: "/chat/[id]", params: { ...chat, ...(prefill ? { prefill } : {}) } });
   }, [findGroup, goToPlan, router]);
@@ -108,7 +108,7 @@ export function useNav() {
     if (group?.conversation_id) { openGroup(group); return; }
     if (n.plan_id) {      // e.g. "Sam invited you to ...": open that plan's shared chat
       const plan = (await getMyPlans(uid).catch(() => [] as PlanSummary[])).find((p) => p.id === n.plan_id);
-      if (plan?.plan_chat_id) openChat(plan.plan_chat_id, plan.title || plan.venue_name || "Plan chat");
+      if (plan?.plan_chat_id) openChat(plan.plan_chat_id, plan.name || plan.title || "Plan chat");
     }
   }, [uid, findGroup, openGroup, openChat]);
 

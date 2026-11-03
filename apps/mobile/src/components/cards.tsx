@@ -1,5 +1,6 @@
 // Cards built from the kit on our own data shapes.
 
+import { placeLine, planName } from "../planDisplay";
 import Feather from "@react-native-vector-icons/feather";
 import React from "react";
 import { Text, View } from "react-native";
@@ -7,6 +8,7 @@ import { Text, View } from "react-native";
 import { fonts, makeStyles, spacing, useTheme } from "../constants/theme";
 import { PlanSummary } from "../types";
 import { AvatarStack, Badge, Caption, Card, Kicker, Title, toneFor } from "./ui";
+import { PlanCover } from "./PlanCover";
 import { VenuePhoto } from "./VenuePhoto";
 
 export function planWhen(p: PlanSummary): string {
@@ -30,15 +32,14 @@ export function PlanCard({ plan, onPress, title: given }: { plan: PlanSummary; o
   const s = useStyles();
   const { colors } = useTheme();
   const status = plan.booked ? STATUS.booked : STATUS[plan.status] ?? STATUS.planning;
-  const title = given || plan.title || plan.venue_name || "Plan in progress";
-  const where = [plan.title && plan.venue_name ? plan.venue_name : null, plan.group_name].filter(Boolean).join(" · ");
+  const title = given || planName(plan);
+  const where = [placeLine(plan), plan.group_name].filter(Boolean).join(" · ");
   const people = (plan.people_names ?? []).map((name) => ({ name, avatar_tone: toneFor(name) }));
   return (
     <Card onPress={onPress} style={{ padding: 0, overflow: "hidden" }}>
-      {/* the place's photo; without one, a calm tile instead of a stock picture */}
+      {/* the place's photo over a picture of the kind of outing (PlanCover) */}
       <View style={[s.cover, plan.booked && { backgroundColor: colors.successSoft }]}>
-        <Feather name={plan.booked ? "check-circle" : "coffee"} size={24} color={plan.booked ? colors.success : colors.brandPrimary} />
-        <VenuePhoto placeId={plan.venue_place_id} width={720} />
+        <PlanCover plan={plan} width={720} />
       </View>
       <View style={s.body}>
         <View style={s.row}>

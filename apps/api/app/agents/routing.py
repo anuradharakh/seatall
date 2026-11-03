@@ -462,10 +462,42 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
                     "sections": sections(f), "restaurants": f.restaurants,
                     "previous": h.activity, "mode": mode()},
             confidence=decision.probability, route=f.status, latency_ms=decision.latency_ms, model=decision.model)
+        if plan_id and f.status in SURE and f.current is not None:
+            _save_outing(plan_id, f.current.key)
         return f
     except Exception:
         log.warning("routing failed (chat=%s)", chat_id, exc_info=True)
         return RoutingFacts("unknown", RouteDecision("unknown", None), None, None)
+
+
+SURE = ("clear", "changed", "flip_flop")      # routing knows the activity (a change included); "kept"/"unclear" don't move it
+
+
+def _save_outing(plan_id: str, key: str) -> None:
+    """The plan's kind of outing, as the outing sheet's activity id, in `plans.subcategory` (readiness plan: pictures
+    by outing type, and what people / groups usually do). A later change ("actually bowling") overwrites it."""
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.persistence.messages import _uuid
+    pid = _uuid(plan_id)
+    if pid is None or outings.lookup(key) is None:
+        return
+    with session_scope() as s:
+        plan = s.get(Plan, pid)
+        if plan is not None and plan.subcategory != key:
+            plan.subcategory = key
+
+
+def remember_outing(plan_id: str | None, chat_id: str) -> None:
+    """After a run: a plan made during it gets the outing the chat had settled on before it existed. Never raises."""
+    if not plan_id:
+        return
+    try:
+        h = _history(plan_id, chat_id)
+        if h.activity:
+            _save_outing(plan_id, h.activity)
+    except Exception:
+        log.warning("could not remember the outing (plan=%s)", plan_id, exc_info=True)
 
 
 def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:

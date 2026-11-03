@@ -5,6 +5,7 @@ Run with local Postgres up:  make test-db
 """
 
 import time
+import uuid
 
 import pytest
 
@@ -164,3 +165,27 @@ def test_off_does_nothing_and_no_jev_means_unknown(seeded, monkeypatch):
     monkeypatch.setattr(routing, "_jev", lambda: None)                        # no key / Jev down
     f = routing.route("chat_r7", PLAN_LESS, "u1", "brunch?")
     assert f.status == "unknown" and routing.plan_line(f) == "" and _routes("chat_r7") == [("unknown", "unknown")]
+
+
+def test_the_plans_outing_is_saved_and_kept_current(jev):
+    """The plan remembers its kind of outing (plans.subcategory = the sheet's activity id): set when routing is sure,
+    changed when the group changes its mind, untouched by small talk; a plan made in a run gets the chat's outing."""
+    from sqlalchemy import select
+    from app.db.models import Plan
+    from app.db.session import session_scope
+    from app.persistence.plans import record_participants
+    alberto, beste = str(sid("user", "alberto")), str(sid("user", "beste"))
+    routing.route("chat_outing", PLAN_LESS, alberto, "brunch sunday?")               # before the plan exists
+    record_participants("chat_outing", alberto, None, [alberto, beste])
+    with session_scope() as s:
+        plan = str(s.scalar(select(Plan.id).where(Plan.thread_id == "chat_outing")))
+    def saved():
+        with session_scope() as s:
+            return s.get(Plan, uuid.UUID(plan)).subcategory
+    assert saved() is None
+    routing.remember_outing(plan, "chat_outing")                                     # what the runner does after the run
+    assert saved() == "restaurant_meal"
+    routing.route("chat_outing", plan, beste, "actually let's do bowling instead")
+    assert saved() == "activity_venue"                                               # changed
+    routing.route("chat_outing", plan, alberto, "haha sounds good")
+    assert saved() == "activity_venue"                                               # small talk moves nothing

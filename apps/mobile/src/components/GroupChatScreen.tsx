@@ -284,7 +284,11 @@ function PlanBanner({ me, planId, tick, onOpen }: { me: User; planId: string; ti
     ? new Date(plan.start_at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: plan.timezone })
     : "Time not set yet";
   const booked = (plan.bookings ?? []).find((b) => b.status === "confirmed" || b.status === "held");
-  const place = plan.options?.find((o) => o.id === (booked?.option_id ?? plan.selected_option_id))?.name;
+  // the plan's place: booked or chosen, else the current top pick by votes (never just the first-ranked one)
+  const leader = plan.votes.voted > 0 ? plan.votes.leading_option_ids[0] : undefined;
+  const chosen = plan.options?.find((o) => o.id === (booked?.option_id ?? plan.selected_option_id))?.name;
+  const top = !chosen && leader ? plan.options?.find((o) => o.id === leader)?.name : undefined;
+  const place = chosen ?? (top ? `top pick ${top}` : undefined);
   return (
     <Pressable onPress={() => onOpen?.(planId)} disabled={!onOpen} style={s.planBar} accessibilityLabel="Open the plan">
       <Feather name={plan.status === "booked" ? "check-circle" : "clock"} size={16} color={plan.status === "booked" ? colors.success : colors.brandPrimary} />

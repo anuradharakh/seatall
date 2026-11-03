@@ -101,6 +101,19 @@ def recall_for_plan(thread_id: str, speaker_id: str, query: str = "", plan_id: s
             out["people_lean"] = leaning       # e.g. {"signal": "likes:italian_restaurant", "people": 2, "of": 4}
     except Exception:
         log.exception("could not read learned signals (thread=%s)", thread_id)
+    if group_id:
+        try:
+            from app.db.models import Group
+            from app.services import rhythm
+            with session_scope() as s:
+                group = s.get(Group, group_id)
+                r = rhythm.for_group(s, group) if group is not None else None
+            if r and (r["label"] or r["usually"]):
+                # the group's habits from its past outings (2026-11-02): how often, what kind, when last
+                out["group_habits"] = {"meets": r["label"], "usually": [u["name"] for u in r["usually"]],
+                                       "last_out_days_ago": r["days_since"]}
+        except Exception:
+            log.exception("could not read the group's habits (thread=%s)", thread_id)
     return out
 
 

@@ -82,8 +82,13 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const accepted = people.filter((p) => p.response_status === "accepted").length;
   const goingNames = people.filter((p) => p.response_status === "accepted").map((p) => p.name).filter(Boolean) as string[];
   const booking = (plan.bookings ?? []).find((b) => b.status === "held" || b.status === "confirmed");
-  const placeId = booking?.option_id ?? plan.selected_option_id ?? plan.options?.[0]?.id;
+  // the plan's place (2026-11-02): the booked one, else the chosen one, else the vote leader (ties: the higher-ranked,
+  // which leading_option_ids lists first), else none yet; never just the first-ranked one
+  const leader = plan.votes.voted > 0 ? plan.votes.leading_option_ids[0] : undefined;
+  const placeId = booking?.option_id ?? plan.selected_option_id ?? leader;
   const place = plan.options?.find((o) => o.id === placeId);
+  const leaderVotes = leader ? plan.votes.options.find((o) => o.option_id === leader)?.votes ?? 0 : 0;
+  const placeSub = !booking && !plan.selected_option_id && place ? `Top pick · ${leaderVotes} ${leaderVotes === 1 ? "vote" : "votes"}` : null;
   const isEvent = place?.kind === "event";      // an event picked from search_events: tickets at its link, never booked here
   const onlyEvents = (plan.options ?? []).length > 0 && (plan.options ?? []).every((o) => o.kind === "event");
   const when = fmtWhen(booking?.start_at ?? plan.start_at, plan.timezone);
@@ -96,7 +101,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const droppedName = plan.options?.find((o) => o.id === dropped?.option_id)?.name ?? "The restaurant";
   const policy = booking?.cancellation_policy;
   const freeUntil = fmtWhen(policy?.free_cancellation_until, plan.timezone);
-  const title = summary.title || place?.name || summary.venue_name || "Your plan";
+  const title = summary.name || summary.title || "Your plan";            // never a place being voted on
   const organizer = people.find((p) => p.is_organizer)?.name ?? "The organizer";
   const answering = canAnswer(plan, user.user_id);
   const guestCanSuggest = canSuggest(plan, user.user_id);
@@ -177,6 +182,8 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
           <View style={{ flex: 1 }}>
             <Text style={s.factLabel}>{isEvent ? "Event" : "Place"}</Text>
             <Text style={s.factText}>{place?.name ?? "Not chosen yet"}</Text>
+            {!!placeSub && <Text style={s.factSub}>{placeSub}</Text>}
+            {!place && (plan.options?.length ?? 0) > 0 && <Text style={s.factSub}>{plan.options!.length} places to vote on</Text>}
             {isEvent ? (!!(place?.venue || place?.price) && <Text style={s.factSub}>{[place?.venue, place?.price].filter(Boolean).join(" · ")}</Text>)
               : !!place?.area && <Text style={s.factSub}>{place.area}</Text>}
             {isEvent && !!place?.link && (

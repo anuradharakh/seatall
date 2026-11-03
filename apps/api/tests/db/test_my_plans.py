@@ -42,10 +42,12 @@ def test_a_person_sees_their_own_open_plans_soonest_first(client):
     plans = client.get("/api/me/plans", params={"user_id": ANU}).json()["plans"]
     assert [p["id"] for p in plans] == [soon, later]
     first = plans[0]
-    assert first["venue_name"] == "Soon Bistro" and first["people"] == 3 and first["booked"] is False
+    # no votes yet: no place (it is never just the first-ranked one, 2026-11-02), and the name is who else is in it
+    assert first["venue_name"] is None and first["place_status"] == "none" and first["options_count"] == 1
+    assert first["name"] == "Plan with Beste & Minhae" and first["people"] == 3 and first["booked"] is False
     assert first["accepted"] == 1                                   # the organizer counts themselves in
 
-    assert [p["venue_name"] for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]][:2] == ["Not Anus", "Soon Bistro"]
+    assert [p["name"] for p in client.get("/api/me/plans", params={"user_id": BESTE}).json()["plans"]][:2] == ["Plan with Minhae", "Plan with Anu & Minhae"]
     assert client.get("/api/me/plans", params={"user_id": "not-a-user"}).json() == {"plans": []}
 
 

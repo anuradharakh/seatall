@@ -1082,6 +1082,9 @@ def recall_memory(query: str = "", config: RunnableConfig = None) -> dict:
     `query` ("birthday dinner", "Friday brunch"). Treat the results as soft hints: stated
     preferences and what people say now always win. Use them in aggregate — never say
     who a note is about, and never quote it as one person's private information.
+    `group_habits` (a group plan) says how often the group meets, the kinds of outing it
+    usually goes on and how long ago it last went out: use it to suggest ("you usually do
+    bowling") never to decide. `people_lean` counts may include `does:<activity>`.
     """
     user_id, chat_id = current_ids(config)
     return notes_memory.recall_for_plan(chat_id, user_id, query, current_plan_ref(config))

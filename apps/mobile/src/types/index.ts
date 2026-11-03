@@ -127,6 +127,7 @@ export type MyGroup = {
 export type Rhythm = {
   label: string | null; source: "stated" | "learned" | null; period_days: number | null; outings: number;
   last_at: string | null; days_since: number | null; overdue: boolean;
+  usually?: { key: string; name: string; count: number }[];   // a group's usual kinds of outing (past outings)
 };
 export type Noticed = { group_id: string; group_name: string; conversation_id: string | null; rhythm: Rhythm; faces: string[] };
 export type Together = { nights_out: number; rhythm: Rhythm; outings: { plan_id: string; title: string; venue: string | null; start_at: string }[] };
@@ -181,7 +182,13 @@ export type PlanSummary = {
   is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
   seen?: boolean;              // you've opened it (or organize it): no longer an invitation on the Plans tab
   decided?: boolean;           // booked, or an event picked with a time: Upcoming on the Plans tab
-  stale?: boolean;             // no time, no booking, nothing said for two weeks: folded away (Plans tab), left off Home
+  stale?: boolean;
+  // the same name and place on every screen (src/planDisplay.ts): never named after a place being voted on
+  name?: string;
+  place_status?: "booked" | "chosen" | "leading" | "none";
+  top_votes?: number | null;
+  options_count?: number;
+  outing?: { key: string; name: string; category: string } | null;      // the plan's kind of outing (routing)             // no time, no booking, nothing said for two weeks: folded away (Plans tab), left off Home
 };
 
 export type AppNotification = {

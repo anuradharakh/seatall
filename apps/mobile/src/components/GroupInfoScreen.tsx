@@ -8,7 +8,9 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme
 import { addGroupMember, getFriends, getGroups, getMyPlans, leaveGroup, makeGroupAdmin, setGroupRhythm } from "../services/chatApi";
 import { FriendPerson, MyGroup, PlanSummary, User } from "../types";
 import { Avatar, AvatarStack, Body, Button, Caption, ComingSoon, EmptyState, Sheet, Skeleton, toneFor, useToast } from "./ui";
+import { PlanCover, outingLabel } from "./PlanCover";
 import { VenuePhoto } from "./VenuePhoto";
+import { placeLine, planName } from "../planDisplay";
 
 // Group info (the v2 design handoff, screen 16), on the B-V6 rules (decided 2026-11-02): the members (the admin
 // marked), Open chat (one button: all the group's plans live in its chat), the group's open plan and its past nights, + Add (any member adds one of their
@@ -111,15 +113,21 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
             <Stat value={String(nights.length)} label="nights out" />
           </View>
 
+          {!!group.rhythm?.usually?.length && (
+            <Text style={s.usually} testID="group-info-usually">
+              Usually: {group.rhythm.usually.map((u) => outingLabel(u.key, u.name)).join("  ·  ")}
+            </Text>
+          )}
+
           {plan && (
             <Pressable onPress={() => onOpenPlan(plan)} style={s.planCard} testID="group-info-open-plan">
-              <VenuePhoto placeId={plan.venue_place_id} width={800} />
+              <PlanCover plan={plan} width={800} />
               <LinearGradient colors={["rgba(28,21,18,0.1)", "rgba(28,21,18,0.88)"]} locations={[0.25, 1]} style={StyleSheet.absoluteFill} />
               <Text style={s.badge}>{plan.booked ? "Booked" : STATUS[plan.status] ?? "Planning"}</Text>
               <View style={{ padding: 14, gap: 3 }}>
                 <Text style={s.planKicker}>Open plan{openPlans.length > 1 ? ` · ${openPlans.length - 1} more` : ""}</Text>
-                <Text style={s.planTitle} numberOfLines={2}>{plan.title || plan.venue_name || "A plan"}</Text>
-                <Text style={s.planMeta} numberOfLines={1}>{[when(plan), plan.venue_name && plan.title ? plan.venue_name : null, `${plan.accepted} of ${plan.people} in`].filter(Boolean).join(" · ")}</Text>
+                <Text style={s.planTitle} numberOfLines={2}>{planName(plan)}</Text>
+                <Text style={s.planMeta} numberOfLines={1}>{[when(plan), placeLine(plan), `${plan.accepted} of ${plan.people} in`].join(" · ")}</Text>
               </View>
             </Pressable>
           )}
@@ -130,7 +138,7 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.smd }}>
                 {nights.map((p) => (
                   <Pressable key={p.id} onPress={() => onOpenPlan(p)} style={s.night}>
-                    <VenuePhoto placeId={p.venue_place_id} width={400} />
+                    <PlanCover plan={p} width={400} />
                     <LinearGradient colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.7)"]} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
                     <Text style={s.nightTitle} numberOfLines={2}>{p.title || p.venue_name || "A plan"}</Text>
                     <Text style={s.nightWhen}>{p.start_at ? new Date(p.start_at).toLocaleDateString([], { month: "short", day: "numeric" }) : ""}</Text>
@@ -302,6 +310,7 @@ const useStyles = makeStyles((colors) => ({
   boxSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   divider: { height: 1, backgroundColor: colors.hairSoft, marginHorizontal: spacing.lg },
   addRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.md, paddingVertical: spacing.smd, paddingHorizontal: spacing.md },
+  usually: { fontFamily: fonts.regular, fontSize: 13.5, color: colors.inkSoft, marginTop: -spacing.sm },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   chip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
   chipOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },

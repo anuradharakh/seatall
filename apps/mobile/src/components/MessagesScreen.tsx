@@ -45,7 +45,7 @@ const live = (p: PlanSummary) => !p.is_past && p.status !== "cancelled";
 /** The plan strip: what the chat's plan is doing, in the design's colours. The plan's name is left out when the row
  *  already carries it (a plan's own chat). */
 function strip(p: PlanSummary, rowTitle: string): { text: string; tone: "good" | "amber" | "rust" | "sand" } {
-  const name = p.title || p.venue_name || null;
+  const name = p.name || p.title || null;           // the plan's name (never a place being voted on, src/planDisplay.ts)
   const named = name === rowTitle ? null : name;
   const when = p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : null;
   const say = (label: string, ...rest: (string | null | undefined)[]) => {
@@ -54,8 +54,8 @@ function strip(p: PlanSummary, rowTitle: string): { text: string; tone: "good" |
   };
   if (p.booked) return { text: say("Booked", named, p.venue_name !== name ? p.venue_name : null, when), tone: "good" };
   if (p.status === "ready_to_book") return { text: say("Ready to book", named, when), tone: "amber" };
-  if (p.status === "draft" || !p.venue_name) return { text: say("Draft", named, p.venue_name ? null : "place TBD"), tone: "sand" };
-  return { text: say("Active plan", named, when), tone: "rust" };
+  if (p.status === "draft" || (!p.venue_name && !p.options_count)) return { text: say("Draft", named, "place TBD"), tone: "sand" };
+  return { text: say("Active plan", named, p.place_status === "leading" ? `top pick ${p.venue_name}` : null, when), tone: "rust" };
 }
 
 export default function MessagesScreen({ user, onOpen, onNewChat, onBack }: Props) {
