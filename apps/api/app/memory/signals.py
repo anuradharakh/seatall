@@ -4,6 +4,8 @@ For each person, evidence from their votes, the options their plans chose, atten
 private venue feedback becomes weighted signals in `user_signals`:
 
     likes:<place type>      e.g. likes:italian_restaurant
+    does:<activity>         the kinds of outing they go on (plans.subcategory, the outing sheet's activity id,
+                            set by routing): does:bar, does:activity_venue (2026-11-02)
     dislikes:<place type>   from a 👎 on a venue
     price_tier:<1-4>        the price level of venues they vote for / attend
 
@@ -73,6 +75,15 @@ def compute(session, user_id, now: datetime | None = None) -> dict[str, tuple[fl
         when = plan.start_at or plan.created_at
         for sig in _signals_for(option):
             add(sig, "attended" if part.attended else "chosen", when)
+
+    # the kinds of outing they actually went on: done or booked plans whose time has passed, that they said yes to
+    from datetime import timedelta
+    went = session.execute(select(PlanParticipant, Plan).join(Plan, Plan.id == PlanParticipant.plan_id).where(
+        PlanParticipant.user_id == user_id, PlanParticipant.response_status == "accepted", Plan.subcategory.is_not(None),
+        Plan.status.in_(("booked", "completed")), Plan.start_at <= now - timedelta(hours=4))).all()
+    for part, plan in went:
+        if plan.id not in disliked_plans:
+            add(f"does:{plan.subcategory}", "attended" if part.attended else "chosen", plan.start_at)
 
     feedback = session.execute(select(VenueFeedback, Plan, PlanOption).join(Plan, Plan.id == VenueFeedback.plan_id).join(
         PlanOption, PlanOption.id == Plan.selected_option_id).where(VenueFeedback.user_id == user_id)).all()

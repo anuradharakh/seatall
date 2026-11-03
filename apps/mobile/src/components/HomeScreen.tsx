@@ -6,10 +6,12 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
+import { placeLine, planName } from "../planDisplay";
 import { getMyPlans, getMyPreferences, getNoticed } from "../services/chatApi";
 import { Noticed, PlanSummary } from "../types";
 import { planWhen } from "./cards";
 import { AvatarStack, Body, Button, Card, ComingSoon, Skeleton, toneFor } from "./ui";
+import { PlanCover } from "./PlanCover";
 import { VenuePhoto } from "./VenuePhoto";
 
 // Home (the v2 design handoff, screen 4). Real: the hero's Start a plan, Quick ideas (each opens your private chat
@@ -206,7 +208,7 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
           </Card>
         ) : (
           <Pressable onPress={() => onOpenPlan(next)} style={s.next} testID="home-next-plan">
-            <VenuePhoto placeId={next.venue_place_id} width={900} />
+            <PlanCover plan={next} width={900} />
             <LinearGradient colors={["rgba(28,21,18,0.1)", "rgba(28,21,18,0.88)"]} locations={[0.25, 1]} style={StyleSheet.absoluteFill} />
             <View style={s.nextPills}>
               {(() => { const [label, bg, fg] = next.booked ? STATUS.booked : STATUS[next.status] ?? STATUS.planning;
@@ -215,11 +217,11 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
             </View>
             <View style={{ padding: spacing.lg, gap: 6 }}>
               <Text style={s.nextWhen}>{planWhen(next)}</Text>
-              <Text style={s.nextTitle} numberOfLines={2}>{next.title || next.venue_name || "Plan in progress"}</Text>
+              <Text style={s.nextTitle} numberOfLines={2}>{planName(next)}</Text>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, marginTop: 4 }}>
                 <AvatarStack people={(next.people_names ?? []).map((n) => ({ name: n, avatar_tone: toneFor(n) }))} size={26} ringColor="#241F1B" />
                 <Text style={s.nextMeta} numberOfLines={1}>
-                  {[next.title && next.venue_name ? next.venue_name : null, `${next.accepted} of ${next.people} confirmed`].filter(Boolean).join(" · ")}
+                  {[placeLine(next), `${next.accepted} of ${next.people} confirmed`].join(" · ")}
                 </Text>
               </View>
             </View>

@@ -1,6 +1,6 @@
 import Feather from "@react-native-vector-icons/feather";
 import { useFocusEffect } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { View, Text, Pressable, ScrollView, Linking, ActivityIndicator } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
@@ -17,7 +17,7 @@ import { Avatar, Body, Button, Caption, Card, ComingSoon, IconButton, Sheet, ton
 // Plan details (the v2 design handoff, screen 8). Read from GET /api/plans/{id}; every action calls an existing
 // endpoint and nothing here talks to the agent. The organizer sees "Ready to book" under today's rule (at least one
 // vote and the top choice, decision D2; book_option_ids already applies it); guests answer and suggest. A booked plan
-// shows its confirmation (and the day-of card, coming soon); a table the restaurant cancelled shows a banner.
+// shows its confirmation (and, on the day, the day-of card); a table the restaurant cancelled shows a banner.
 
 type Props = {
   user: User;
@@ -28,16 +28,22 @@ type Props = {
   onSuggestStep?: (step: "time" | "place") => void;   // straight to the time or place picker
   onMoveTime: () => void;                             // the organizer's "Change the time"
   onInviteMore?: () => void;                          // opens the chat with "@SeatAll add " typed
+  onSay?: (text: string) => void;                      // the day-of card: the plan's chat with this typed in, not sent
 };
 
 const STATUS: Record<string, [string, string]> = {     // the guest's line: label, glyph
   accepted: ["Works", "✓"], pending: ["Pending", "◷"], declined: ["Can't make it", "×"],
 };
 
+// the day-of card (readiness plan C13): only on the plan's own day, in the plan's time zone
+const dayKey = (d: Date, tz?: string) => d.toLocaleDateString("en-CA", { timeZone: tz });
+const isToday = (iso?: string | null, tz?: string) => !!iso && dayKey(new Date(iso), tz) === dayKey(new Date(), tz);
+const fmtTime = (iso?: string | null, tz?: string) =>
+  iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: tz }) : "";
 const fmtWhen = (iso?: string | null, tz?: string) =>
   iso ? new Date(iso).toLocaleString([], { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz }) : null;
 
-export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onSuggestStep, onMoveTime, onInviteMore }: Props) {
+export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onSuggestStep, onMoveTime, onInviteMore, onSay }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [plan, setPlan] = useState<PlanView | null>(null);
@@ -74,9 +80,15 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const isOrganizer = plan.organizer_id === user.user_id;
   const people = plan.participants ?? [];
   const accepted = people.filter((p) => p.response_status === "accepted").length;
+  const goingNames = people.filter((p) => p.response_status === "accepted").map((p) => p.name).filter(Boolean) as string[];
   const booking = (plan.bookings ?? []).find((b) => b.status === "held" || b.status === "confirmed");
-  const placeId = booking?.option_id ?? plan.selected_option_id ?? plan.options?.[0]?.id;
+  // the plan's place (2026-11-02): the booked one, else the chosen one, else the vote leader (ties: the higher-ranked,
+  // which leading_option_ids lists first), else none yet; never just the first-ranked one
+  const leader = plan.votes.voted > 0 ? plan.votes.leading_option_ids[0] : undefined;
+  const placeId = booking?.option_id ?? plan.selected_option_id ?? leader;
   const place = plan.options?.find((o) => o.id === placeId);
+  const leaderVotes = leader ? plan.votes.options.find((o) => o.option_id === leader)?.votes ?? 0 : 0;
+  const placeSub = !booking && !plan.selected_option_id && place ? `Top pick · ${leaderVotes} ${leaderVotes === 1 ? "vote" : "votes"}` : null;
   const isEvent = place?.kind === "event";      // an event picked from search_events: tickets at its link, never booked here
   const onlyEvents = (plan.options ?? []).length > 0 && (plan.options ?? []).every((o) => o.kind === "event");
   const when = fmtWhen(booking?.start_at ?? plan.start_at, plan.timezone);
@@ -89,7 +101,7 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const droppedName = plan.options?.find((o) => o.id === dropped?.option_id)?.name ?? "The restaurant";
   const policy = booking?.cancellation_policy;
   const freeUntil = fmtWhen(policy?.free_cancellation_until, plan.timezone);
-  const title = summary.title || place?.name || summary.venue_name || "Your plan";
+  const title = summary.name || summary.title || "Your plan";            // never a place being voted on
   const organizer = people.find((p) => p.is_organizer)?.name ?? "The organizer";
   const answering = canAnswer(plan, user.user_id);
   const guestCanSuggest = canSuggest(plan, user.user_id);
@@ -170,6 +182,8 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
           <View style={{ flex: 1 }}>
             <Text style={s.factLabel}>{isEvent ? "Event" : "Place"}</Text>
             <Text style={s.factText}>{place?.name ?? "Not chosen yet"}</Text>
+            {!!placeSub && <Text style={s.factSub}>{placeSub}</Text>}
+            {!place && (plan.options?.length ?? 0) > 0 && <Text style={s.factSub}>{plan.options!.length} places to vote on</Text>}
             {isEvent ? (!!(place?.venue || place?.price) && <Text style={s.factSub}>{[place?.venue, place?.price].filter(Boolean).join(" · ")}</Text>)
               : !!place?.area && <Text style={s.factSub}>{place.area}</Text>}
             {isEvent && !!place?.link && (
@@ -195,17 +209,23 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
             calendarUrl={plan.add_to_calendar?.google_url} partyLine={`Table for ${booking.party_size} · under ${organizer}`}
             mapsQuery={place ? `${place.name} ${place.area ?? "Chicago"}` : undefined}
             policyLine={policy ? `Free to cancel ${freeUntil ? `until ${freeUntil}` : `up to ${policy.free_cancellation_hours} hours before`}, then a $${(policy.fee_cents / 100).toFixed(0)} fee.` : "Free to cancel anytime."} />
-          {!past && (
+          {!past && isToday(booking.start_at, plan.timezone) && (
             <View style={s.dayOf} testID="plan-day-of">
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Text style={s.factLabel}>Day of</Text>
-                <ComingSoon inline />
-              </View>
-              <Text style={s.dayOfTitle}>Arrivals and "running late", on the day.</Text>
-              <View style={s.rowGap}>
-                <View style={[s.dayBtn, { backgroundColor: colors.surfaceTertiary }]}><Text style={s.dayBtnText}>I'm here</Text></View>
-                <View style={[s.dayBtn, { borderWidth: 1, borderColor: colors.border }]}><Text style={s.dayBtnText}>Running late</Text></View>
-              </View>
+              <Text style={s.factLabel}>Today</Text>
+              <Text style={s.dayOfTitle}>{fmtTime(booking.start_at, plan.timezone)} at {place?.name ?? "your table"}</Text>
+              <Text style={s.dayOfSub}>
+                {goingNames.length ? `Going: ${goingNames.join(", ")}` : "Nobody has said yes yet."}{booking.confirmation_number ? ` · Booking ${booking.confirmation_number}` : ""}
+              </Text>
+              {!!onSay && (
+                <View style={s.rowGap}>
+                  <Pressable onPress={() => onSay("I'm here!")} style={[s.dayBtn, { backgroundColor: colors.surfaceTertiary }]} testID="plan-day-here">
+                    <Text style={s.dayBtnText}>I'm here</Text>
+                  </Pressable>
+                  <Pressable onPress={() => onSay("Running about 15 minutes late, sorry!")} style={[s.dayBtn, { borderWidth: 1, borderColor: colors.border }]} testID="plan-day-late">
+                    <Text style={s.dayBtnText}>Running late</Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
           )}
         </>
@@ -332,10 +352,13 @@ function ReadyToBookActions({ plan, userId, onChanged }: { plan: PlanView; userI
   const { colors } = useTheme();
   const [booking, setBooking] = useState<{ optionId: string; name: string } | null>(null);
   const [reminder, setReminder] = useState<string | null>(null);
+  useEffect(() => setReminder(null), [plan.version, plan.votes.voted]);     // a new time or a new vote: a new round
   // the size that will be booked: the plan's party size, else everyone who hasn't declined (the book preview uses it)
   const party = plan.party_size ?? (plan.participants ?? []).filter((p) => p.response_status !== "declined").length;
   const bookable = plan.book_option_ids.map((id) => ({ id, name: plan.options?.find((o) => o.id === id)?.name ?? "this place" }));
-  const showRemind = !plan.votes.all_voted && plan.votes.eligible > 1;
+  // Remind only while someone else still has to vote (it never goes to the organizer); otherwise say where it stands.
+  const waiting = plan.votes.waiting ?? 0;
+  const showVotes = plan.votes.eligible > 1 && (plan.options?.length ?? 0) > 0;
   const remind = async () => {
     try {
       const r = await remindToVote(userId, plan.id);
@@ -351,10 +374,15 @@ function ReadyToBookActions({ plan, userId, onChanged }: { plan: PlanView; userI
           <Text style={s.bookBtnText}>{bookable.length > 1 ? `Book ${o.name}` : `Book for ${Math.max(party, 1)} ${party === 1 ? "person" : "people"}`}</Text>
         </Pressable>
       ))}
-      {showRemind && (
+      {showVotes && waiting > 0 && (
         <Pressable onPress={remind} disabled={!!reminder} style={s.remindBtn} testID="plan-remind">
-          <Text style={s.remindText}>{reminder ?? "Wait for others · remind"}</Text>
+          <Text style={s.remindText}>{reminder ?? `Remind ${waiting} to vote`}</Text>
         </Pressable>
+      )}
+      {showVotes && waiting === 0 && (
+        <Text style={[s.disabledWhy, plan.votes.all_voted && { color: colors.success }]} testID="plan-all-voted">
+          {plan.votes.all_voted ? "Everyone has voted ✓" : "Everyone else has voted. Your vote is the last one."}
+        </Text>
       )}
       {!!booking && (
         <BookPanel key={booking.optionId} userId={userId} planId={plan.id} optionId={booking.optionId} venueName={booking.name}
@@ -395,9 +423,10 @@ const useStyles = makeStyles((colors) => ({
   rowGap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
   cancelledCard: { gap: 6, backgroundColor: colors.surfaceTertiary, borderWidth: 0 },
   dayOf: { backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: 20, padding: spacing.lg, gap: spacing.smd },
+  dayOfSub: { fontFamily: fonts.regular, fontSize: 13.5, lineHeight: 19, color: colors.inkSoft },
   dayOfTitle: { fontFamily: fonts.display, fontSize: 20, lineHeight: 23, color: colors.onSurface },
-  dayBtn: { flex: 1, height: 40, borderRadius: radius.sm, alignItems: "center", justifyContent: "center", opacity: 0.5 },
-  dayBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.clayInk },
+  dayBtn: { flex: 1, height: 44, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
+  dayBtnText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brandDeep },
   dropped: { backgroundColor: colors.warningSoft, borderRadius: 18, padding: spacing.mdl, gap: 6 },
   amberBtn: { height: 38, paddingHorizontal: spacing.mdl, borderRadius: radius.sm, backgroundColor: colors.warning, justifyContent: "center" },
   amberBtnText: { fontFamily: fonts.semibold, fontSize: 13, color: "#FFFFFF" },

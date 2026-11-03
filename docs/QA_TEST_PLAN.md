@@ -388,6 +388,11 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E31 | A group past its rhythm (stated, or learned from 3+ outings) with nothing planned → "SeatAll noticed" on Home; a plan (not a stale draft) makes it go; Not now hides it until the group goes out again | L1, L3 | `test_rhythm`, `test_rhythm_api` | ✓ L1; L3 to do |
 | E32 | Only the admin sets the rhythm; the chat says so; a member sees it read-only | L1 | `test_rhythm_api` | ✓ |
 | E33 | Nights out with a friend count only outings you both went to (neither declined) | L1 | `test_rhythm_api` | ✓ |
+| E34 | Everyone but the organizer has voted → no Remind button (a reminder never goes to the organizer): "Everyone else has voted. Your vote is the last one."; everyone voted → "Everyone has voted ✓"; otherwise "Remind 2 to vote" with the count it would reach (decided 2026-11-02) | L1 | `test_remind_to_vote` | ✓ |
+| E35 | A reminder was sent, then the organizer moves the time → "Reminder sent" clears, and they can remind again at once (the hour restarts with the new round) | L1 | `test_remind_to_vote::…new_time…` | ✓ |
+| E36 | Votes move from the first-ranked place to another → every screen (Plans, Home, Group info, Messages strip, plan screen, chat banner) shows the new leader as "Top pick"; the plan's name never becomes a place; booked or chosen wins over votes | L1 | `test_plan_name_place`, `test_my_plans`, `test_place_photo_endpoint` | ✓ |
+| E37 | The chat turns from dinner to bowling → the plan's outing type follows (only when Jev is sure), and its picture with it while no place is picked | L1 | `test_routing::…outing_is_saved…` | ✓ |
+| E38 | Past outings → `does:<type>` signals for people who went (none for a decliner or a 👎 plan); Group info "Usually:" lists the group's top types | L1 | `test_plan_name_place`, `test_rhythm_api` | ✓ |
 
 Browser end-to-end tests today (`apps/mobile/e2e/`): **E2E-01** sign in from the landing screen; **E2E-02** an invitation
 opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave. They make and remove their own

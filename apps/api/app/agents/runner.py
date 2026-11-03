@@ -286,6 +286,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     end_key = run.get("plan_id") or group_id
     if end_key != start_key:
         _carry_over(start_key, end_key, already)
+    if run.get("plan_id") and routing.mode() != "off":
+        routing.remember_outing(run["plan_id"], group_id)    # a plan made in this run gets the outing it's about
 
     if not reply.strip():
         # The model can end a turn with no words after a tool call. A tool's message is written for the model ("Read

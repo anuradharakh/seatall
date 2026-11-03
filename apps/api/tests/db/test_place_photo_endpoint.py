@@ -45,5 +45,8 @@ def test_plan_screens_get_each_places_id(client):
     plan_id = _private_plan("chat_photo_1")
     view = client.get(f"/api/plans/{plan_id}", params={"user_id": BESTE}).json()
     assert [o["place_id"] for o in view["options"]] == ["hub-a"]
-    mine = client.get("/api/me/plans", params={"user_id": BESTE, "all": "true"}).json()["plans"]
-    assert next(p for p in mine if p["id"] == plan_id)["venue_place_id"] == "hub-a"
+    mine = lambda: client.get("/api/me/plans", params={"user_id": BESTE, "all": "true"}).json()["plans"]
+    assert next(p for p in mine() if p["id"] == plan_id)["venue_place_id"] is None        # no vote yet: no place
+    from app.persistence import votes
+    votes.cast_vote(plan_id, BESTE, view["options"][0]["id"])
+    assert next(p for p in mine() if p["id"] == plan_id)["venue_place_id"] == "hub-a"     # the top pick's photo

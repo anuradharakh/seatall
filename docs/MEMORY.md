@@ -63,6 +63,8 @@ Postgres tables (truth) ──────────────┬───�
 |---|---|---|---|---|
 | User — stated | vegetarian, budget $$, dislikes sushi, home area | `user_preferences` | The user (editable) | They're `accepted` or `pending` on the plan |
 | User — learned | Picks Thai often; rejects "too far" | `user_signals` | The user ("What SeatAll remembers") | Same |
+| User — what they do | `does:bar`, `does:activity_venue`: the outing types of past booked or done plans they said yes to ("attended", or "chosen" if never answered), a 👎 plan skipped | `user_signals` (from `plans.subcategory`, `app/memory/signals.py`) | The user | Same, half-life decay |
+| Group — habits | "Usually: bars, dinners out", how often it meets, days since the last outing | No table: `rhythm.usual_outings` over the group's past plans; `recall_memory` returns it as `group_habits` | Group members (Group info) | Same |
 | User — notes | "Prefers quiet places on weeknights" | Store `("user", id, "notes")` | The user only | Same; used only in aggregate |
 | Group — facts | "Usually Fridays", "loved Kinmont", "skip Wicker Park" | Store `("group", id, "facts")` + `groups.summary`, `groups.norms` | Group members | Any plan in that group |
 | Plan only | "Not sushi tonight", "Jen is vegan" (said by a friend), guest preferences | `plan_participants.plan_prefs` | Plan participants (aggregated) | This plan |

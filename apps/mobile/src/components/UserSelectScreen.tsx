@@ -1,15 +1,16 @@
 import Feather from "@react-native-vector-icons/feather";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
+import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { User } from "../types";
 import { Avatar, AvatarStack, Badge, Caption, ComingSoon, Sheet, toneFor } from "./ui";
 
 // The landing screen (the v2 design handoff, screen 1). The warm "photo" is drawn: soft glows over a dark gradient,
-// as in the design. Until S12 there is no sign-up: "Continue with Google" and the member count are coming soon
+// as in the design. Until S12 there is no sign-up: "Continue with Google" is coming soon
 // (decision D3), and "Sign in" opens the list of test people. The design's "See which friends are here" (contacts
 // sync) was dropped (docs/READINESS_PLAN.md C3): friends are added by @username or email once you're in.
 
@@ -49,6 +50,11 @@ export default function UserSelectScreen({ users, onSelectUser }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [picking, setPicking] = useState(false);
+  // "N seated this month" (readiness plan C1): people at booked tables this month, one total, no names
+  const [seated, setSeated] = useState<number | null>(null);
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/api/stats/seated`).then((r) => r.json()).then((d) => setSeated(d.people)).catch(() => setSeated(null));
+  }, []);
   const faces = users.slice(0, 4).map((u) => ({ name: u.name, avatar_tone: toneFor(u.name) }));
 
   return (
@@ -67,8 +73,9 @@ export default function UserSelectScreen({ users, onSelectUser }: Props) {
 
         <View style={s.row}>
           <AvatarStack people={faces} size={30} ringColor="#1C1512" />
-          <Text style={s.count}>Seated this month</Text>
-          <ComingSoon onDark inline />
+          <Text style={s.count} testID="landing-seated">
+            {seated == null ? "Seated this month" : seated === 0 ? "Be the first seated this month" : `${seated.toLocaleString()} seated this month`}
+          </Text>
         </View>
 
         <View style={{ gap: spacing.smd }}>

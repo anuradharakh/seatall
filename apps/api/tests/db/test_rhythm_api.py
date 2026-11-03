@@ -86,3 +86,13 @@ def test_nights_out_together_count_only_the_ones_you_both_went_to(client):
     ids = {o["plan_id"] for o in t["outings"]}
     assert set(both) <= ids and t["nights_out"] >= 2
     assert client.get(f"/api/me/friends/{uuid.uuid4()}/together", params={"user_id": BESTE}).status_code == 404
+
+
+def test_a_group_usually_does_what_its_past_outings_were(client):
+    g = new_group(client, "Rhythm Usually")
+    for d, kind in ((40, "bar"), (25, "bar"), (10, "activity_venue")):
+        pid = outing(g["id"], d)
+        with session_scope() as s:
+            s.get(Plan, uuid.UUID(pid)).subcategory = kind
+    usual = mine(client, g["id"])["rhythm"]["usually"]
+    assert [(u["key"], u["count"]) for u in usual] == [("bar", 2), ("activity_venue", 1)]

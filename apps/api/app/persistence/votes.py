@@ -37,14 +37,18 @@ def summary(session, plan: Plan) -> dict:
     counts = dict(session.execute(select(PlanVote.option_id, func.count()).where(PlanVote.plan_id == plan.id)
                                   .group_by(PlanVote.option_id)).all())
     top = max(counts.values(), default=0)
-    eligible = {p.id for p in _eligible(session, plan.id)}
+    people = _eligible(session, plan.id)
+    eligible = {p.id for p in people}
     voted = set(session.scalars(select(PlanVote.participant_id).where(PlanVote.plan_id == plan.id))) & eligible
+    # who a "Remind to vote" would reach: not voted yet, not the organizer (who sends it), not anyone who can't come
+    waiting = sum(1 for p in people if p.id not in voted and p.user_id != plan.organizer_id)
     return {
         "plan_id": str(plan.id),
         "options": [{"option_id": str(o.id), "name": o.name, "votes": counts.get(o.id, 0)} for o in options],
         "leading_option_ids": [str(o.id) for o in options if top and counts.get(o.id, 0) == top],
         "voted": len(voted), "eligible": len(eligible),
         "all_voted": bool(eligible) and voted == eligible,
+        "waiting": waiting,
     }
 
 
@@ -116,8 +120,11 @@ def remind_to_vote(plan_id: str, user_id: str) -> dict:
         waiting = [p.user_id for p in _eligible(s, plan.id) if p.id not in voted and p.user_id != uid]
         if not waiting:
             return {"reminded": 0, "voted": card["voted"], "eligible": card["eligible"], "message": "Everyone has voted."}
+        # the hour counts from the last reminder since the plan last changed: a new time (which asks everyone again)
+        # starts a new round, so people can be reminded straight away (Beste, 2026-11-02)
         last = s.scalar(select(func.max(Notification.created_at)).where(
-            Notification.plan_id == plan.id, Notification.type == "reminder", Notification.body.contains(REMINDER_TEXT)))
+            Notification.plan_id == plan.id, Notification.type == "reminder", Notification.body.contains(REMINDER_TEXT),
+            Notification.created_at > plan.updated_at))
         wait = last + timedelta(minutes=REMIND_EVERY_MINUTES) - datetime.now(timezone.utc) if last else None
         if wait and wait.total_seconds() > 0:
             minutes = max(1, round(wait.total_seconds() / 60))

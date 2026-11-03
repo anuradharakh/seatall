@@ -41,7 +41,7 @@ def _private_plan(chat, user=BESTE):
 def test_a_past_private_chat_is_listed_and_can_be_reopened_with_its_own_chat_id(client):
     plan_id = _private_plan("chat_hub_1")
     mine = [c for c in hub(client, BESTE) if c["kind"] == "private" and c["plan_id"] == plan_id]
-    assert len(mine) == 1 and mine[0]["title"] == "SeatAll · Hub Bistro" and mine[0]["thread_id"] == "chat_hub_1"
+    assert len(mine) == 1 and mine[0]["title"] == "SeatAll · Your plan" and mine[0]["thread_id"] == "chat_hub_1"
     assert mine[0]["last_sender"] == "SeatAll" and mine[0]["last_text"].startswith("Here are a few places")
 
     chat = client.get(f"/api/me/private-chats/{plan_id}", params={"user_id": BESTE}).json()

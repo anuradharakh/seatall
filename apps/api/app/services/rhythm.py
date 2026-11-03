@@ -105,7 +105,21 @@ def group_has_open_plan(session, group_id) -> bool:
                                                 (Plan.start_at.is_(None)) | (Plan.start_at > cutoff), ~_stale_clause()).limit(1)) is not None
 
 
+def usual_outings(session, group_id, top: int = 3) -> list[dict]:
+    """What a group usually does: the kinds of outing (plans.subcategory) of its past outings, most often first."""
+    from collections import Counter
+    from app.registry import outings as sheet
+    ids = [pid for pid, _ in past_outing_plans(session, group_id=group_id)]
+    kinds = Counter(k for k in session.scalars(select(Plan.subcategory).where(Plan.id.in_(ids), Plan.subcategory.is_not(None)))) if ids else Counter()
+    out = []
+    for key, n in kinds.most_common(top):
+        o = sheet.lookup(key)
+        if o is not None:
+            out.append({"key": key, "name": o.name, "count": n})
+    return out
+
+
 def for_group(session, group) -> dict:
-    """The rhythm of one group, from its stated habit, its past outings and its last meetup."""
+    """The rhythm of one group, from its stated habit, its past outings and its last meetup, and what it usually does."""
     outings = past_outings(session, group_id=group.id) + ([group.last_meetup_at] if group.last_meetup_at else [])
-    return summarize(outings, group.recurring, group_has_open_plan(session, group.id))
+    return {**summarize(outings, group.recurring, group_has_open_plan(session, group.id)), "usually": usual_outings(session, group.id)}

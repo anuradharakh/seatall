@@ -4,9 +4,11 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
+import { placeLine, planName } from "../planDisplay";
 import { cancelPlan, getMyPlans } from "../services/chatApi";
 import { PlanSummary, User } from "../types";
 import { Avatar, AvatarStack, Body, Button, Card, Skeleton, toneFor } from "./ui";
+import { PlanCover } from "./PlanCover";
 import { VenuePhoto } from "./VenuePhoto";
 
 // The Plans tab, "My Plans". Every current plan is in exactly one section (decided 2026-11-02, docs/QA_TEST_PLAN.md
@@ -28,14 +30,9 @@ const day = (p: PlanSummary) =>
   p.start_at ? new Date(p.start_at).toLocaleDateString([], { month: "short", day: "numeric", timeZone: p.timezone }) : null;
 const time = (p: PlanSummary) =>
   p.start_at ? new Date(p.start_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: p.timezone }) : null;
-// a plan with no title is named by its place, else its group, else who's organizing it
-const titleOf = (p: PlanSummary) =>
-  p.title || p.venue_name || (p.group_name ? `${p.group_name} plan` : `Plan with ${p.organizer_name ?? "friends"}`);
-// the line under the title: the place (unless it's already the title) and the time
-const placeAndTime = (p: PlanSummary) => [
-  p.title ? p.venue_name ?? "Place to be decided" : p.venue_name ? null : "Place to be decided",
-  p.start_at ? `${time(p)}` : "Time not set",
-].filter(Boolean).join(" · ");
+// the plan's name (never a place being voted on) and, under it, its place and time (src/planDisplay.ts)
+const titleOf = planName;
+const placeAndTime = (p: PlanSummary) => [placeLine(p), p.start_at ? `${time(p)}` : "Time not set"].join(" · ");
 
 type Section = "invitations" | "upcoming" | "drafts" | "declined";
 
@@ -187,7 +184,7 @@ function UpcomingPhoto({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSu
   const people = (plan.people_names ?? []).map((name) => ({ name, avatar_tone: toneFor(name) }));
   return (
     <Pressable onPress={() => onOpen(plan)} style={s.upPhotoCard} testID={`plans-upcoming-${plan.id}`}>
-      <View style={s.upPhoto}>{!plan.venue_place_id && <Feather name="calendar" size={32} color={colors.brandPrimary} />}<VenuePhoto placeId={plan.venue_place_id} width={800} /></View>
+      <View style={s.upPhoto}><PlanCover plan={plan} width={800} /></View>
       <View style={{ paddingHorizontal: 4, paddingTop: spacing.mdl, paddingBottom: 4, gap: spacing.sm }}>
         <View style={s.row}>
           <Text style={[s.badge, { backgroundColor: bg, color: fg }]}>{label}</Text>
@@ -215,7 +212,7 @@ function UpcomingCard({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSum
     <Pressable onPress={() => onOpen(plan)} style={s.iconCard} testID={`plans-upcoming-${plan.id}`}>
       <View style={s.iconTile}><Feather name={plan.booked ? "check-circle" : "calendar"} size={22} color={colors.brandPrimary} /></View>
       <Text style={s.iconTitle} numberOfLines={2}>{titleOf(plan)}</Text>
-      {!!plan.title && !!plan.venue_name && <Text style={s.iconPlace}>{plan.venue_name}</Text>}
+      <Text style={s.iconPlace}>{placeLine(plan)}</Text>
       <Text style={s.iconWhen}>{[day(plan), time(plan)].filter(Boolean).join(" · ")}</Text>
       <View style={s.divider} />
       <View style={s.row}>
@@ -251,7 +248,7 @@ function Draft({ plan, userId, onOpen, onDeleted }: {
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={s.draftTitle} numberOfLines={1}>{titleOf(plan)}</Text>
             <Text style={s.draftSub} numberOfLines={1}>
-              {[plan.start_at ? `${day(plan)}, ${time(plan)}` : "Time not set", plan.title ? plan.venue_name ?? "Location TBD" : plan.venue_name ? null : "Location TBD"].filter(Boolean).join(" · ")}
+              {[plan.start_at ? `${day(plan)}, ${time(plan)}` : "Time not set", placeLine(plan)].join(" · ")}
             </Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexWrap: "wrap" }}>
               <Text style={s.draftTag}>{plan.is_organizer ? "You're organizing" : "Still being planned"}</Text>
@@ -293,8 +290,7 @@ function Invitation({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSumma
       accessibilityRole="button" accessibilityLabel={`${titleOf(plan)}, invited by ${host}`}>
       <View style={{ flexDirection: "row", gap: spacing.mdl }}>
         <View style={s.invitePhoto}>
-          {!plan.venue_place_id && <Feather name="mail" size={26} color={colors.brandPrimary} />}
-          <VenuePhoto placeId={plan.venue_place_id} width={240} />
+          <PlanCover plan={plan} width={240} />
           {isNew && <Text style={s.newTag}>New</Text>}
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 5 }}>

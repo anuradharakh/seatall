@@ -253,7 +253,7 @@ Membership changes (UX v2 / B-V6, decided 2026-11-02; `app/social/service.py`, n
 | `revision` | int | Yes | `1` | ≥ 1 | +1 on reschedule (back to `planning`) | |
 | `intent` | text | No | | IN (`dining`, `event`, `surprise`) | Wizard step 1 | PL-25 |
 | `category` | text | No | | IN (`dining`, `event`) | Resolved category (registry) | PL-05, FC#10 |
-| `subcategory` | text | No | | Registry value: `brunch`, `casual_dinner`, `fine_dining`, `drinks`, … | | PL-26 |
+| `subcategory` | text | No | | The outing type: an activity key from the outing sheet (`restaurant_meal`, `bar`, `activity_venue`, …; `app/registry/outings.yaml`). Saved by routing when Jev is sure (status clear / changed / flip_flop), so it follows the chat; feeds the plan's picture, `does:` signals and a group's "usually" | | PL-26 |
 | `occasion` | text | No | | | birthday, farewell… | PL-06 |
 | `honoree_user_id` | uuid | No | | FK → `users` | Birthday: honoree's preferences win (scenario) | |
 | `start_at` | timestamptz | No | | | | PL-07/08 |

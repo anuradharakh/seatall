@@ -81,6 +81,24 @@ def ready():
     return {"status": "ready", "database": "ok"}
 
 
+@app.get("/api/stats/seated")
+def seated_this_month():
+    """The landing screen's "N seated this month" (readiness plan C1): people at booked tables this calendar month
+    (Chicago time), counted from confirmed bookings. One total, no names: it's shown before anyone signs in."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from sqlalchemy import func, select
+    from app.db.models import Booking
+    from app.db.session import session_scope
+    now = datetime.now(ZoneInfo("America/Chicago"))
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1))
+    with session_scope() as s:
+        people = s.scalar(select(func.coalesce(func.sum(Booking.party_size), 0)).where(
+            Booking.status == "confirmed", Booking.start_at >= start, Booking.start_at < end))
+    return {"people": int(people), "month": start.strftime("%B")}
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}

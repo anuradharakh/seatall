@@ -109,15 +109,15 @@ def _group(key: str) -> dict:
     return next(g for g in GROUPS if g["key"] == key)
 
 
-# Past outings (weeks ago, place) so a group's rhythm can be seen locally (readiness plan C7): Wine Thursday meets
+# Past outings (weeks ago, place, kind of outing from the outing sheet) so a group's rhythm can be seen locally (readiness plan C7): Wine Thursday meets
 # weekly on Thursdays but last went out three weeks ago (overdue); SeatAll Team goes out about monthly and it's been
 # six weeks (overdue, learned); Veg Friends went out last week (on track). Done plans, never open ones.
 DEMO_GROUPS = [
     {**_group("wine_thursday"), "members": ["beste", "minhae"], "messages": [],         # Anu (admin), Beste, Minhae
-     "past_outings": [(3, "Avec"), (4, "Bar Ombra"), (5, "Webster's Wine Bar"), (7, "Avec")]},
+     "past_outings": [(3, "Avec", "bar"), (4, "Bar Ombra", "bar"), (5, "Webster's Wine Bar", "bar"), (7, "Avec", "restaurant_meal")]},
     {**_group("seatall_team"), "messages": [],                                          # Anu, Alberto, Beste (admin), Minhae
-     "past_outings": [(6, "Pinstripes"), (10, "Girl & the Goat"), (14, "Kingston Mines")]},
+     "past_outings": [(6, "Pinstripes", "activity_venue"), (10, "Girl & the Goat", "restaurant_meal"), (14, "Kingston Mines", "bar")]},
     {**_group("veg_friends"), "messages": [],                                           # Anu, Alberto (admin), Minhae
-     "past_outings": [(1, "Bloom Plant Based Kitchen"), (5, "Handlebar"), (9, "Majani")]},
+     "past_outings": [(1, "Bloom Plant Based Kitchen", "restaurant_meal"), (5, "Handlebar", "restaurant_meal"), (9, "Majani", "restaurant_meal")]},
     {"key": "booking_ui_test", "name": "Booking UI Test", "admin": "anu", "status": "active", "members": ["minhae"]},
 ]

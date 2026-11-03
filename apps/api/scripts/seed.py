@@ -99,14 +99,15 @@ def past_outings(s, g: dict, handles: list[str], now: datetime) -> None:
     rhythm shows locally. Fixed ids: running the seed again updates them instead of adding more."""
     from zoneinfo import ZoneInfo
     day = WEEKDAY.get(((g.get("recurring") or {}).get("day") or "").lower())
-    for i, (weeks, venue) in enumerate(g.get("past_outings", [])):
+    for i, (weeks, venue, *kind) in enumerate(g.get("past_outings", [])):
         when = (now - timedelta(weeks=weeks)).astimezone(ZoneInfo("America/Chicago"))
         if day is not None:
             when -= timedelta(days=(when.weekday() - day) % 7)            # back to that week's usual day
         start = when.replace(hour=19, minute=0, second=0, microsecond=0)
         pid, oid, key = sid("past-plan", f"{g['key']}:{i}"), sid("past-option", f"{g['key']}:{i}"), f"demo-past-{g['key']}-{i}"
         upsert(s, Plan, [{"id": pid, "thread_id": key, "organizer_id": sid("user", g["admin"]), "group_id": sid("group", g["key"]),
-                          "status": "completed", "start_at": start, "title": venue, "party_size": len(handles)}], ["id"])
+                          "status": "completed", "start_at": start, "title": venue, "party_size": len(handles),
+                          "subcategory": kind[0] if kind else None}], ["id"])
         upsert(s, PlanOption, [{"id": oid, "plan_id": pid, "source": "google_places", "external_id": key, "name": venue,
                                 "rank": 1, "match_score": 90, "snapshot": {"name": venue}}], ["id"])
         s.execute(Plan.__table__.update().where(Plan.id == pid).values(selected_option_id=oid))

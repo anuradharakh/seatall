@@ -503,6 +503,43 @@ def _stale_clause():
     return and_(Plan.start_at.is_(None), ~booked, Plan.updated_at < since, ~recent_message)
 
 
+def plan_name(plan: Plan, group=None, others: list[str] | None = None) -> str:
+    """What a plan is called: its own title, else its group's ("SeatAll Team plan"), else who else is in it as seen by
+    the reader ("Plan with Minhae & Anu", "Plan with Minhae, Anu +2"); never a place (a voted place is a guess)."""
+    if plan.title:
+        return plan.title
+    if group:
+        return f"{group.name} plan"
+    others = [n.split(" ")[0] for n in (others or []) if n]
+    if not others:
+        return "Your plan"
+    if len(others) <= 2:
+        return "Plan with " + " & ".join(others)
+    return f"Plan with {others[0]}, {others[1]} +{len(others) - 2}"
+
+
+def plan_place(session, plan: Plan, booking=None) -> dict:
+    """The plan's place right now: the booked one, else the one chosen, else the one with the most votes (a tie goes
+    to the higher-ranked), else none (no votes yet). With how many votes it has and how many places there are."""
+    options = list(session.scalars(select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank)))
+    chosen_id = booking.option_id if booking else plan.selected_option_id
+    if chosen_id:
+        option = next((o for o in options if o.id == chosen_id), None) or session.get(PlanOption, chosen_id)
+        return {"option": option, "status": "booked" if booking else "chosen", "votes": None, "count": len(options)}
+    counts = dict(session.execute(select(PlanVote.option_id, func.count()).where(PlanVote.plan_id == plan.id)
+                                  .group_by(PlanVote.option_id)).all())
+    top = max(counts.values(), default=0)
+    leader = next((o for o in options if top and counts.get(o.id, 0) == top), None)
+    return {"option": leader, "status": "leading" if leader else "none", "votes": top or None, "count": len(options)}
+
+
+def _outing(key: str | None) -> dict | None:
+    """The plan's kind of outing (plans.subcategory, set by routing) as {key, name, category} from the outing sheet."""
+    from app.registry import outings
+    o = outings.lookup(key) if key else None
+    return {"key": o.key, "name": o.name, "category": o.category} if o else None
+
+
 def my_plans(user_id: str, limit: int = 5, past: bool = False, with_stale: bool = True) -> list[dict]:
     """The plans this person is in and that are not over: booked ones and ones still being planned, soonest first.
     With `past`: the ones whose time has gone by (booked, still planning or marked done), most recent first; a past
@@ -535,10 +572,9 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False, with_stale: bool 
             names = {u.id: u.display_name for u in s.scalars(select(User).where(User.id.in_([p.user_id for p in parts if p.user_id])))}
             me = next((p for p in parts if p.user_id == uid), None)
             booking = s.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed"))
-            option_id = booking.option_id if booking else plan.selected_option_id
-            option = s.get(PlanOption, option_id) if option_id else s.scalar(
-                select(PlanOption).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(1))
             group = s.get(Group, plan.group_id) if plan.group_id else None
+            place = plan_place(s, plan, booking)
+            option = place["option"]
             plan_chat = s.scalar(select(Conversation.id).where(Conversation.plan_id == plan.id))
             out.append({
                 "id": str(plan.id), "title": plan.title, "status": plan.status,
@@ -558,6 +594,12 @@ def my_plans(user_id: str, limit: int = 5, past: bool = False, with_stale: bool 
                 "group_id": str(plan.group_id) if plan.group_id else None, "group_name": group.name if group else None,
                 "plan_chat_id": str(plan_chat) if plan_chat else None,     # the plan's own shared chat (2+ people)
                 "is_past": is_past(plan),
+                # one name and one place for every screen (2026-11-02): a place being voted on is a guess, so it is
+                # never the plan's name; the place is the booked one, else the vote leader, else none yet
+                "name": plan_name(plan, group, [names[p.user_id] for p in parts if p.user_id in names and p.user_id != uid
+                                                and p.response_status != "declined"]),
+                "place_status": place["status"], "top_votes": place["votes"], "options_count": place["count"],
+                "outing": _outing(plan.subcategory),
                 # the Plans tab (decided 2026-11-02): an invitation until you open the plan, then a draft until it's
                 # decided: the table is booked, or an event was picked and the plan has a time
                 "seen": bool(me and (me.is_organizer or me.seen_at is not None)),

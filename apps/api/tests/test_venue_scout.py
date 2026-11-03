@@ -57,6 +57,16 @@ def test_tables_near_the_time_come_before_other_times_that_day(monkeypatch):
     assert r.venues[1]["availability"] == "no dining table near 19:00; tables open 17:00"
 
 
+def test_each_kept_venue_carries_its_table_check_for_the_card(monkeypatch):
+    """Readiness plan A6: the options card shows a table line from this (the `availability` sentence is the agent's)."""
+    fake_service(monkeypatch, {})
+    r = vs.scout(PLACES, WANTED, "2026-10-30", 4, "19:00")
+    assert r.venues[0]["table_check"] == {"status": "open", "near": "19:00", "times": DINNER[:4]}
+    fake_service(monkeypatch, {n: ["17:00", "21:30"] for n in ("Alpha", "Beta", "Gamma", "Delta", "Eps")})
+    r = vs.scout(PLACES, WANTED, "2026-10-30", 4, "19:00")
+    assert r.venues[0]["table_check"] == {"status": "other_times", "near": "19:00", "times": ["17:00", "21:30"]}
+
+
 def test_nothing_available_says_why(monkeypatch):
     fake_service(monkeypatch, {"Alpha": [], "Beta": [], "Gamma": None, "Delta": [], "Eps": "error"})
     r = vs.scout(PLACES, WANTED, "2026-10-30", 4, "19:00")

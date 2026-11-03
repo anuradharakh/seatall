@@ -807,12 +807,15 @@ def scout_venues(
             "no_tables_to_check": "None of these is a restaurant, so no table was checked and none is free or "
                                   "full: help them choose, and say they book on the venue's site (search_places "
                                   "with `kind` finds places that aren't restaurants)."}.get(found.status)
+    for v in venues:                                   # the card says "Table for 4 …"
+        if isinstance(v.get("table_check"), dict):
+            v["table_check"]["party"] = party
     return {"status": found.status, "date": day, "time": want, "party_size": party, "count": len(venues),
             "venues": venues, "dropped": found.dropped, "checked": found.checked, **({"message": hint} if hint else {}),
             **({"saved_on_plan": saved} if saved else {})}
 
 
-AVAILABILITY_KEYS = ("availability", "availability_status", "max_party", "cancellation_policy")
+AVAILABILITY_KEYS = ("availability", "availability_status", "max_party", "cancellation_policy", "table_check")
 
 
 def _as_options(config, chat_id: str, user_id: str, venues: list, area: str | None = None) -> list:
@@ -1079,6 +1082,9 @@ def recall_memory(query: str = "", config: RunnableConfig = None) -> dict:
     `query` ("birthday dinner", "Friday brunch"). Treat the results as soft hints: stated
     preferences and what people say now always win. Use them in aggregate — never say
     who a note is about, and never quote it as one person's private information.
+    `group_habits` (a group plan) says how often the group meets, the kinds of outing it
+    usually goes on and how long ago it last went out: use it to suggest ("you usually do
+    bowling") never to decide. `people_lean` counts may include `does:<activity>`.
     """
     user_id, chat_id = current_ids(config)
     return notes_memory.recall_for_plan(chat_id, user_id, query, current_plan_ref(config))

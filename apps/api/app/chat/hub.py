@@ -35,9 +35,15 @@ class HubError(Exception):
         self.kind, self.message = kind, message
 
 
-def _plan_name(session, plan: Plan) -> str:
-    top = session.scalar(select(PlanOption.name).where(PlanOption.plan_id == plan.id).order_by(PlanOption.rank).limit(1))
-    return plan.title or top or "New plan"
+def _plan_name(session, plan: Plan, viewer=None) -> str:
+    """The same name the Plans tab shows (persistence.plans.plan_name): never the place being voted on."""
+    from app.db.models import Group, User
+    from app.persistence.plans import plan_name
+    group = session.get(Group, plan.group_id) if plan.group_id else None
+    others = [] if group else list(session.scalars(select(User.display_name).join(PlanParticipant, PlanParticipant.user_id == User.id)
+                                                   .where(PlanParticipant.plan_id == plan.id, PlanParticipant.user_id != viewer,
+                                                          PlanParticipant.response_status != "declined")))
+    return plan_name(plan, group, others)
 
 
 def _preview(msg: Message | None, names: dict) -> dict:
@@ -100,14 +106,14 @@ def my_conversations(user_id: str) -> list[dict]:
                         "title": group.name, "unread": unread[conv.id], **_preview(last[conv.id], names)})
         for conv, plan in plans:
             out.append({"kind": "plan", "conversation_id": str(conv.id), "group_id": None, "plan_id": str(plan.id),
-                        "title": _plan_name(s, plan), "plan_status": plan.status, "unread": unread[conv.id],
+                        "title": _plan_name(s, plan, uid), "plan_status": plan.status, "unread": unread[conv.id],
                         **_preview(last[conv.id], names)})
         for plan_id, msgs in private.items():
             plan = private_plans.get(plan_id)
             if plan is None or plan.status == "cancelled":
                 continue
             out.append({"kind": "private", "conversation_id": None, "group_id": None, "plan_id": str(plan_id),
-                        "thread_id": plan.thread_id, "title": f"SeatAll · {_plan_name(s, plan)}",
+                        "thread_id": plan.thread_id, "title": f"SeatAll · {_plan_name(s, plan, uid)}",
                         "plan_status": plan.status,
                         "unread": sum(1 for m in msgs if m.id > private_read and m.sender_type != "user"),
                         **_preview(msgs[-1], names)})
@@ -126,5 +132,5 @@ def private_chat(user_id: str, plan_id: str) -> dict:
         if not msgs or plan is None:
             raise HubError("not_found", "That chat was not found")
         names = _names(s, msgs)
-        return {"plan_id": str(pid), "thread_id": plan.thread_id, "title": f"SeatAll · {_plan_name(s, plan)}",
+        return {"plan_id": str(pid), "thread_id": plan.thread_id, "title": f"SeatAll · {_plan_name(s, plan, uid)}",
                 "messages": [message_dict(m, names) for m in msgs]}
