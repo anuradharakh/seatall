@@ -73,6 +73,11 @@ Votes are advice, not a rule. The organizer makes the call.
 
 ## How it works
 
+![SeatAll architecture: five event sources feed an ingest job into Postgres; the API and agent read the database and call the booking service, Google Places, weather and calendars; the web app sits on top](docs/diagrams/seatall-architecture.png)
+
+<details>
+<summary>The same thing as text, with live chat and memory</summary>
+
 ```text
 Web app ──► FastAPI ──► ReAct agent (Gemini) ──► tools ──► Google Places
               │                 │                          ├─► booking service (HTTP) ──► schema booking
@@ -82,7 +87,9 @@ Web app ──► FastAPI ──► ReAct agent (Gemini) ──► tools ──�
    ▲ live messages: Postgres NOTIFY → every API instance → open browser streams (SSE)
 ```
 
-The full picture, with icons, is in [`docs/diagrams/seatall-architecture.png`](docs/diagrams/seatall-architecture.png). Sequence diagrams (an agent run, the booking confirmation, a venue cancelling, the data model) are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+</details>
+
+Sequence diagrams (an agent run, the booking confirmation, a venue cancelling, the data model) are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The editable source of the picture above is [`docs/diagrams/seatall-architecture.html`](docs/diagrams/seatall-architecture.html).
 
 The database is the source of truth. The agent re-reads the plan from it on every step and never trusts old chat for facts, and the tools enforce the rules. Only the organizer can book, and ids come from the server, never from the model.
 
