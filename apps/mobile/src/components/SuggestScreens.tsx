@@ -3,9 +3,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { FreeTime, getFreeTimes, getPlan, reschedulePlan, suggestChange } from "../services/chatApi";
+import { FreeTime, NearbyPlace, getFreeTimes, getNearby, getPlan, pickNearby, reschedulePlan, suggestChange } from "../services/chatApi";
+import { tableLine } from "../planDisplay";
 import { PlanView, User } from "../types";
-import { Body, Button, Caption, Card, ComingSoon, Display, FeatherName, Header, IconButton, Kicker, useToast } from "./ui";
+import { Body, Button, Caption, Card, Display, FeatherName, Header, IconButton, Kicker, useToast } from "./ui";
 import { VenuePhoto } from "./VenuePhoto";
 
 // "Suggest a change" (the prototype's change / time / place screens) on our own endpoints:
@@ -26,9 +27,11 @@ function usePlan(userId: string, planId: string) {
 }
 
 // The place the plan is about now: the booked one, else the chosen one, else the top option.
+// The plan's place, the same rule as every other screen (readiness plan A10): booked, else chosen, else the vote
+// leader, else none yet (the first-ranked option is not the plan's place).
 export const currentPlaceId = (plan: PlanView) =>
   (plan.bookings ?? []).find((b) => b.status === "held" || b.status === "confirmed")?.option_id
-  ?? plan.selected_option_id ?? plan.options?.[0]?.id ?? null;
+  ?? plan.selected_option_id ?? ((plan.votes?.voted ?? 0) > 0 ? plan.votes?.leading_option_ids?.[0] : undefined) ?? null;
 
 const isBooked = (plan: PlanView) => plan.status === "booked";
 
@@ -311,7 +314,7 @@ export function SuggestAlternativeScreen({ user, planId, mode, initialTab, onBac
         )) : (
           <>
             <Text style={s.kicker}>Already in this plan</Text>
-            {others.length === 0 && <Body muted>There are no other places in this plan yet. Ask @SeatAll in the chat to find more.</Body>}
+            {others.length === 0 && <Body muted>There are no other places in this plan yet.</Body>}
             {others.map((o) => {
               const on = o.id === place, n = votes(o.id);
               return (
@@ -329,10 +332,8 @@ export function SuggestAlternativeScreen({ user, planId, mode, initialTab, onBac
                 </Pressable>
               );
             })}
-            <View style={s.nearby}>
-              <Text style={[s.kicker, { flex: 1 }]}>Nearby places with a table</Text>
-              <ComingSoon inline />
-            </View>
+            <NearbyPlaces user={user} planId={plan.id} isOrganizer={plan.organizer_id === user.user_id} organizer={organizer}
+              onAdded={(suggested) => { if (suggested) onDone(); else refresh(); }} />
           </>
         )}
         {mode === "suggest" && <NoteInput value={note} onChange={setNote} placeholder={`A note for ${organizer} (optional)`} />}
@@ -362,6 +363,63 @@ export function SuggestAlternativeScreen({ user, planId, mode, initialTab, onBac
 }
 
 /** The time route: Suggest alternative on its time tab (or the organizer's Change the time). */
+// Nearby places with a table (readiness plan C14): the agent's own search and table check, run when asked (each
+// search costs a Places call); nothing is saved until a place is picked. The organizer's pick joins the plan's
+// places; a guest's also goes to the organizer as a suggestion.
+function NearbyPlaces({ user, planId, isOrganizer, organizer, onAdded }: {
+  user: User; planId: string; isOrganizer: boolean; organizer: string; onAdded: (suggested: boolean) => void;
+}) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const toast = useToast();
+  const [state, setState] = useState<"idle" | "loading" | "done">("idle");
+  const [found, setFound] = useState<{ venues: NearbyPlace[]; message?: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const look = () => {
+    setState("loading"); setErr(null);
+    getNearby(user.user_id, planId).then((r) => { setFound(r); setState("done"); })
+      .catch((e) => { setErr(e.message); setState("idle"); });
+  };
+  const add = async (v: NearbyPlace) => {
+    setAdding(v.place_id); setErr(null);
+    try {
+      const r = await pickNearby(user.user_id, planId, v.place_id);
+      toast.show(r.suggested ? `${v.name} sent to ${organizer}` : `${v.name} added to the plan`);
+      setFound((f) => f && { ...f, venues: f.venues.filter((x) => x.place_id !== v.place_id) });
+      onAdded(r.suggested);
+    } catch (e: any) { setErr(e.message); }
+    setAdding(null);
+  };
+  return (
+    <View style={{ gap: spacing.sm, marginTop: spacing.sm }} testID="nearby">
+      <Text style={s.kicker}>Nearby places with a table</Text>
+      {state === "idle" && (
+        <Button title="Find places nearby" variant="secondary" onPress={look} testID="nearby-find" />
+      )}
+      {state === "loading" && <View style={s.row}><ActivityIndicator color={colors.brandPrimary} /><Caption>Checking tables…</Caption></View>}
+      {!!err && <Caption style={{ color: "#B23B3B" }}>{err}</Caption>}
+      {state === "done" && found && (found.venues.length === 0 ? (
+        <Body muted>{found.message || "No other place nearby has a table then. Try another time, or ask @SeatAll in the chat."}</Body>
+      ) : found.venues.map((v) => {
+        const line = tableLine(v.table_check);
+        return (
+          <View key={v.place_id} style={s.placeCard} testID={`nearby-${v.place_id}`}>
+            <View style={s.placePhoto}><VenuePhoto placeId={v.place_id} width={200} /></View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={s.placeName} numberOfLines={1}>{v.name}</Text>
+              <Text style={s.placeMeta} numberOfLines={1}>{[v.rating ? `${v.rating.toFixed(1)}★` : null, v.address?.split(",")[0]].filter(Boolean).join(" · ") || " "}</Text>
+              {!!line && <Text style={[s.placeVotes, { color: line[1] }]} numberOfLines={1}>{line[0]}</Text>}
+            </View>
+            <Button title={isOrganizer ? "Add" : "Suggest"} variant="secondary" disabled={!!adding}
+              onPress={() => add(v)} testID={`nearby-add-${v.place_id}`} />
+          </View>
+        );
+      }))}
+    </View>
+  );
+}
+
 export function TimePickerScreen(p: { user: User; planId: string; mode: "suggest" | "move"; onBack: () => void; onDone: () => void }) {
   return <SuggestAlternativeScreen {...p} initialTab="time" />;
 }
@@ -414,7 +472,6 @@ const useStyles = makeStyles((colors) => ({
   placeMeta: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.mutedCool },
   placeVotes: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
   radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
-  nearby: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: spacing.sm },
   cta: { height: 54, borderRadius: radius.mdl, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", maxWidth: 600, width: "100%", alignSelf: "center" },
   ctaText: { fontFamily: fonts.semibold, fontSize: 15, color: "#FFFFFF" },
   footer: { position: "absolute", left: 0, right: 0, bottom: 0, padding: spacing.lg, paddingTop: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairSoft },

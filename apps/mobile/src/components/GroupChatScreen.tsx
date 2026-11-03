@@ -15,6 +15,7 @@ import { canSuggest } from "./SuggestionsPanel";
 import { VenuePhoto } from "./VenuePhoto";
 import { EventCard } from "./EventCard";
 import { VotePanel } from "./VotePanel";
+import { tableLine } from "../planDisplay";
 import { AgentAvatar, Avatar, AvatarStack, Badge, Button, Caption, IconButton, toneFor } from "./ui";
 
 type Props = {
@@ -317,21 +318,6 @@ function PinnedRsvp({ me, planId, tick, onSuggest }: { me: User; planId: string;
         onSuggest={onSuggest && canSuggest(plan, me.user_id) ? () => onSuggest(planId) : undefined} />
     </View>
   );
-}
-
-// The options card's table line (readiness plan A6), from the scout's check at the booking service: a table at the
-// time asked for, the closest open times, or "not checked". Cards from before the check (or a saved plan's) have none.
-const clock = (hhmm: string) => {
-  const [h, m] = hhmm.split(":").map(Number);
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-};
-function tableLine(c?: { status: string; near?: string | null; times?: string[]; party?: number | null }): [string, string] | null {
-  if (!c) return null;
-  const party = c.party ? `for ${c.party} ` : "";
-  if (c.status === "open") return [c.near ? `Table ${party}at ${clock(c.near)} ✓` : `Tables ${party}at ${(c.times ?? []).slice(0, 3).map(clock).join(", ")}`, "#2F7A4D"];
-  if (c.status === "other_times" && c.times?.length) return [`No table${c.near ? ` at ${clock(c.near)}` : ""} · closest ${c.times.slice(0, 3).map(clock).join(", ")}`, "#A36218"];
-  if (c.status === "unknown") return ["Tables not checked right now", "#9A8F86"];
-  return null;
 }
 
 // Why SeatAll spoke up on its own (agent_triggers kinds, app/agents/triggers.py), for the "spoke up · …" tag.

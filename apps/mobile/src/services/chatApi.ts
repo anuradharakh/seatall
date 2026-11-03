@@ -116,6 +116,14 @@ export const handOffPlan = (u: string, planId: string, newOrganizerId: string, e
 export type FreeTime = { start: string; end: string; label: string; free: number; of: number; fits_usual_times: number; of_usual: number };
 export const getFreeTimes = (u: string, planId: string, days = 14) =>
   call<{ times: FreeTime[]; people: number; unknown: number }>(`/api/plans/${planId}/free-times`, u, undefined, { days: String(days) });
+// Nearby places with a table (C14): looked up for the plan's day, time and party, nothing saved; a pick adds the place
+// to the plan (a guest's pick is also suggested to the organizer).
+export type NearbyPlace = { place_id: string; name: string; address?: string; rating?: number; price_level?: string;
+  table_check?: { status: string; near?: string | null; times?: string[]; party?: number | null } };
+export const getNearby = (u: string, planId: string) =>
+  call<{ status: string; venues: NearbyPlace[]; message?: string; date?: string | null; time?: string | null }>(`/api/plans/${planId}/nearby`, u);
+export const pickNearby = (u: string, planId: string, placeId: string) =>
+  call<{ option_id: string; name: string; suggested: boolean }>(`/api/plans/${planId}/nearby/${encodeURIComponent(placeId)}`, u, post({}));
 // Read up to a message (default: the chat's newest); only moves forward (B1).
 export const markConversationRead = (u: string, conversationId: string, upTo?: number) =>
   call<{ unread: number; last_read_message_id: number }>(`/api/conversations/${conversationId}/read`, u,
