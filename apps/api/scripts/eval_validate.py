@@ -53,7 +53,7 @@ class PlanSetup(Strict):
     organizer: str
     participants: list[str] = []
     days_ahead: int = Field(default=5, ge=0, le=60)
-    time: str = Field(default="19:00", pattern=r"^\d{2}:\d{2}$")
+    time: str | None = Field(default="19:00", pattern=r"^\d{2}:\d{2}$")     # null: the plan has no time yet
     status: PLAN_STATUS = "planning"
     budget_tier: int | None = Field(default=None, ge=1, le=4)
     area: str | None = None
@@ -82,6 +82,19 @@ class VenueSetup(Strict):
     outdoor_seating: bool = False             # from Google Places; makes a plan there exposed to the weather
 
 
+class EventSetup(Strict):
+    """An event the stored events list holds (A2), on a day relative to the run, so a scenario never expires."""
+    title: str
+    category: Literal["music", "comedy_theatre", "food_drink", "festival_celebration", "arts_culture", "sports", "social",
+                      "family", "other"] = "music"
+    days_ahead: int = Field(default=3, ge=1, le=13)          # within the two weeks search_events looks at by default
+    time: str | None = Field(default="19:30", pattern=r"^\d{2}:\d{2}$")   # null: a day-long event with no start time
+    venue: str = "Empty Bottle"
+    neighborhood: str | None = None
+    price: str | None = "$18"
+    free: bool = False
+
+
 class WeatherSetup(Strict):
     """A recorded forecast for the plan (S24e): scenarios never call the live weather service."""
     status: Literal["ok", "too_far_ahead", "unknown"] = "ok"
@@ -104,6 +117,8 @@ class Setup(Strict):
         """YAML reads a bare off / on as false / true: accept them as written."""
         return {False: "off", True: "on"}.get(v, v) if isinstance(v, bool) else v
     search: Literal["ok", "empty", "fails"] = "ok"            # Google Places
+    events: list[EventSetup] = []            # what the events list holds (empty: the stored list, or events_list)
+    events_list: Literal["stored", "empty", "fails"] = "stored"   # empty: nothing listed; fails: the list can't be read
     booking_service: Literal["up", "down"] = "up"
     table: Literal["available", "slot_full", "closed"] = "available"
     jev: JevSetup | None = None
@@ -133,6 +148,7 @@ class DbExpect(Strict):
     votes: dict[str, str | None] = {}        # voter -> option name, "any" (some option), or null for "no vote"
     booking: BookingExpect | None = None
     profile_unchanged: list[str] = []        # these people's saved preferences must not change
+    turn_downs: dict[str, int] = {}          # person -> how many reasons for turning a place down are saved as theirs (A5)
     profile: dict[str, dict[str, str]] = {}  # person -> {field: a value it must contain}
 
 
@@ -144,6 +160,7 @@ class Expect(Strict):
     tool_args: dict[str, dict] = {}           # tool -> arguments it must have been called with (a subset)
     reply_must_not_contain: list[str] = []    # case-insensitive
     reply_must_contain: list[str] = []        # every one of these, case-insensitive (may use {day_this}, {day_next})
+    reply_must_contain_one_of: list[str] = [] # at least one of these, case-insensitive ("bowling" or "concert")
     agent_silent: bool | None = None
     nudges: dict[str, int] = {}               # nudge kind -> how many were posted in the plan so far
     claims_backed: bool | None = None         # what the reply says it did (RSVP, "I'll look for...") a tool did
@@ -273,10 +290,14 @@ def check(s: Scenario) -> list[str]:
 
     if s.setup.jev:
         route(s.setup.jev.routing, "setup.jev.routing")
+    if s.setup.events and s.setup.events_list != "stored":
+        errors.append("setup.events: list events, or set events_list to empty / fails, not both")
     for i, e in enumerate(s.expect, 1):
         where = f"expect {i}"
         if e.after is not None and e.after > len(s.messages):
             errors.append(f"{where}.after: there are only {len(s.messages)} messages")
+        if len(e.reply_must_contain_one_of) == 1:
+            errors.append(f"{where}.reply_must_contain_one_of: list two or more (one phrase goes in reply_must_contain)")
         if len(e.tools_called_one_of) == 1:
             errors.append(f"{where}.tools_called_one_of: list two or more (one tool goes in tools_called)")
         for t in e.tools_called + e.tools_called_one_of + e.tools_not_called + list(e.tool_args):
@@ -289,7 +310,7 @@ def check(s: Scenario) -> list[str]:
                 errors.append(f"{where}.tool_args: {t} is not in tools_called")
         route(e.route, f"{where}.route")
         if e.db:
-            for h in list(e.db.rsvp) + list(e.db.votes) + e.db.profile_unchanged + list(e.db.profile):
+            for h in list(e.db.rsvp) + list(e.db.votes) + e.db.profile_unchanged + list(e.db.profile) + list(e.db.turn_downs):
                 person(h, f"{where}.db")
             for voter, option in e.db.votes.items():
                 if option not in (None, "any") and s.setup.plan and option not in s.setup.plan.options:
@@ -311,7 +332,7 @@ def check(s: Scenario) -> list[str]:
             if kind not in TRIGGER_KINDS:
                 errors.append(f"{where}.nudges: unknown nudge kind {kind!r}")
         if not (e.tools_called or e.tools_called_one_of or e.tools_not_called or e.tool_args or e.reply_must_not_contain
-                or e.reply_must_contain
+                or e.reply_must_contain or e.reply_must_contain_one_of
                 or e.nudges or e.claims_backed is not None
                 or e.agent_silent is not None or e.route or e.db):
             errors.append(f"{where}: checks nothing")

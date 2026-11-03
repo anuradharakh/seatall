@@ -151,7 +151,7 @@
 | `cuisines_like` | text[] | No | | | Most liked first | Onboarding 2 + chat | PR-03 |
 | `cuisines_dislike` | text[] | No | | No overlap with `cuisines_like` (API) | Adding a dislike removes it from likes | Onboarding + chat | PR-04 |
 | `vibes` | text[] | No | | e.g. `cozy`, `lively`, `quiet` | Optional | Later / per plan | PR-05 |
-| `activity_interests` | text[] | No | | | What you love to do: activity ids from `app/registry/outings.yaml` (onboarding's tiles, `PUT /api/me/preferences`, UX v2 B-V2). Tri-state like the other lists. The agent doesn't read it yet | Onboarding + profile | PR-17 |
+| `activity_interests` | text[] | No | | | What you love to do: activity ids from `app/registry/outings.yaml` (onboarding's tiles, `PUT /api/me/preferences`, UX v2 B-V2). Tri-state like the other lists. The agent sees it counted (never who) while no outing is named (A1, `agents/outing_ideas.py`) | Onboarding + profile | PR-17 |
 | `budget_tier` | smallint | No | | 1–4 | Single budget | Onboarding 3 | PR-06 |
 | `home_address` | text | No | | | **Visible only to the user** | Onboarding 3 | PR-20 |
 | `home_lat`, `home_lng` | numeric(9,6) | No | | Both or neither | Geocoded from address | System | PR-20 |
@@ -610,7 +610,7 @@ Kept 90 days. Delivered live as an SSE `notification` event.
 | `type` | text | Yes | | e.g. `plan_created`, `rsvp_changed`, `suggestion_resolved`, `organizer_changed`, `booking_confirmed`, `login_failed` | | |
 | `payload` | jsonb | Yes | `'{}'` | | | |
 
-Kept 1 year. Feeds the activity feed and the analytics funnel (SYS-10).
+Kept 1 year. Feeds the activity feed and the analytics funnel (SYS-10). `option_turned_down` (A5): `{option_id, reason}` when someone says why a place doesn't work for them; `reason` is their own short phrase (no fixed list; the same meaning shares one phrase, `app/memory/turn_downs.py`), never their full words; it feeds `rejects:<reason>` in `user_signals`.
 
 ---
 

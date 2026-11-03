@@ -5,22 +5,23 @@ docs/DATA_MODEL.md v2. Emails are not stored here: users get <handle>@example.co
 seed/accounts.local.json (git-ignored) maps the handle to a test Gmail account.
 
 Preference lists are tri-state: None = never answered, [] = answered "none".
+`activity_interests` = what they love doing (the outing sheet's activity ids, onboarding).
 `declined` = fields the user chose not to share; `inferred` = values learned by SeatAll, not stated.
 Group norms with "source": "inferred" were learned from past outings and get confirmed before use.
 """
 
 USERS = [
     {"handle": 'alberto', "name": 'Alberto', "last_name": None, "timezone": 'America/Chicago', "persona": 'complete_vegetarian',
-     "prefs": {"dietary": ['vegetarian'], "cuisines_like": ['Japanese', 'Italian', 'Indian'], "cuisines_dislike": ['Seafood'], "vibes": ['casual', 'quiet'], "budget_tier": 2, "home_area": 'West Loop', "preferred_times": ['monday_evening', 'tuesday_evening', 'wednesday_evening', 'thursday_evening', 'friday_evening']},
+     "prefs": {"activity_interests": ['activity_venue', 'museum_gallery_exhibit'], "dietary": ['vegetarian'], "cuisines_like": ['Japanese', 'Italian', 'Indian'], "cuisines_dislike": ['Seafood'], "vibes": ['casual', 'quiet'], "budget_tier": 2, "home_area": 'West Loop', "preferred_times": ['monday_evening', 'tuesday_evening', 'wednesday_evening', 'thursday_evening', 'friday_evening']},
      "updated": '2026-09-20', "friends": ['beste', 'minhae', 'anu', 'samchen', 'maya', 'tom', 'aisha']},
     {"handle": 'beste', "name": 'Beste', "last_name": None, "timezone": 'America/Chicago', "persona": 'complete_no_restrictions',
-     "prefs": {"dietary": [], "cuisines_like": ['Japanese', 'Mexican', 'Pizza'], "cuisines_dislike": [], "vibes": ['lively', 'casual'], "budget_tier": 3, "home_area": 'South Loop', "preferred_times": ['monday_evening', 'tuesday_evening', 'wednesday_evening', 'thursday_evening', 'friday_evening', 'saturday_evening', 'sunday_evening']},
+     "prefs": {"activity_interests": ['activity_venue', 'concert_festival', 'karaoke'], "dietary": [], "cuisines_like": ['Japanese', 'Mexican', 'Pizza'], "cuisines_dislike": [], "vibes": ['lively', 'casual'], "budget_tier": 3, "home_area": 'South Loop', "preferred_times": ['monday_evening', 'tuesday_evening', 'wednesday_evening', 'thursday_evening', 'friday_evening', 'saturday_evening', 'sunday_evening']},
      "updated": '2026-09-25', "friends": ['alberto', 'minhae', 'anu', 'sam', 'samchen', 'priya', 'diego', 'maya', 'jordan', 'aisha']},
     {"handle": 'minhae', "name": 'Minhae', "last_name": None, "timezone": 'America/Chicago', "persona": 'no_calendar_has_preferred_times',
-     "prefs": {"dietary": ['vegan'], "cuisines_like": ['Thai', 'Korean', 'Mediterranean'], "cuisines_dislike": ['Steakhouse'], "vibes": ['cozy', 'quiet'], "budget_tier": 1, "home_area": 'Logan Square', "preferred_times": ['saturday_morning', 'sunday_morning', 'monday_evening', 'tuesday_evening', 'wednesday_evening', 'thursday_evening', 'friday_evening']},
+     "prefs": {"activity_interests": ['concert_festival', 'park_beach_lakefront', 'activity_venue'], "dietary": ['vegan'], "cuisines_like": ['Thai', 'Korean', 'Mediterranean'], "cuisines_dislike": ['Steakhouse'], "vibes": ['cozy', 'quiet'], "budget_tier": 1, "home_area": 'Logan Square', "preferred_times": ['saturday_morning', 'sunday_morning', 'monday_evening', 'tuesday_evening', 'wednesday_evening', 'thursday_evening', 'friday_evening']},
      "updated": '2026-09-18', "friends": ['alberto', 'beste', 'anu', 'samchen', 'priya', 'diego', 'maya', 'jordan', 'aisha']},
     {"handle": 'anu', "name": 'Anu', "last_name": None, "timezone": 'America/Chicago', "persona": 'declined_budget',
-     "prefs": {"dietary": ['gluten_free'], "cuisines_like": ['Indian', 'Thai', 'Italian'], "cuisines_dislike": [], "vibes": ['lively'], "home_area": 'Wicker Park'},
+     "prefs": {"activity_interests": ['show_theater_comedy_drag_opera', 'concert_festival'], "dietary": ['gluten_free'], "cuisines_like": ['Indian', 'Thai', 'Italian'], "cuisines_dislike": [], "vibes": ['lively'], "home_area": 'Wicker Park'},
      "declined": ['budget_tier'], "updated": '2026-09-22', "friends": ['alberto', 'beste', 'minhae', 'sam', 'samchen', 'maya', 'jordan']},
     {"handle": 'sam', "name": 'Sam', "last_name": 'Rivera', "timezone": 'America/Chicago', "persona": 'brand_new_user',
      "prefs": {},

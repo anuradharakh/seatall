@@ -7,12 +7,13 @@ private venue feedback becomes weighted signals in `user_signals`:
     does:<activity>         the kinds of outing they go on (plans.subcategory, the outing sheet's activity id,
                             set by routing): does:bar, does:activity_venue (2026-11-02)
     dislikes:<place type>   from a 👎 on a venue
+    rejects:<reason>        why they turned a place down, in their own words ("too far", "no parking"; A5,
+                            app/memory/turn_downs.py): no fixed list, the same meaning shares one phrase
     price_tier:<1-4>        the price level of venues they vote for / attend
 
 Weight = points / (points + 3), where each piece of evidence adds points and loses half its
 value every HALF_LIFE_DAYS. Recomputed from scratch each run, so it is idempotent and
-deleted evidence disappears. Not yet used: option rejection reasons — nothing records who
-rejected an option until the "Suggest a change" flow (S15).
+deleted evidence disappears.
 """
 
 import math
@@ -22,11 +23,11 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models import Plan, PlanOption, PlanParticipant, PlanVote, User, UserSignal, VenueFeedback
+from app.db.models import ActivityEvent, Plan, PlanOption, PlanParticipant, PlanVote, User, UserSignal, VenueFeedback
 from app.db.session import session_scope
 
 HALF_LIFE_DAYS = 180
-POINTS = {"vote": 1.0, "chosen": 2.0, "attended": 3.0, "thumbs_up": 3.0, "thumbs_down": 3.0}
+POINTS = {"vote": 1.0, "chosen": 2.0, "attended": 3.0, "thumbs_up": 3.0, "thumbs_down": 3.0, "turned_down": 2.0}
 MAX_WEIGHT = 0.999   # Numeric(4,3) column
 
 
@@ -90,6 +91,13 @@ def compute(session, user_id, now: datetime | None = None) -> dict[str, tuple[fl
     for fb, plan, option in feedback:
         for sig in _signals_for(option, polarity=fb.rating):
             add(sig, "thumbs_up" if fb.rating > 0 else "thumbs_down", fb.created_at)
+
+    # why they turned places down, in their own words (A5)
+    from app.memory.turn_downs import TYPE
+    for reason, when in session.execute(select(ActivityEvent.payload["reason"].astext, ActivityEvent.created_at).where(
+            ActivityEvent.type == TYPE, ActivityEvent.actor_id == user_id)):
+        if reason:
+            add(f"rejects:{reason}", "turned_down", when)
 
     return {sig: (min(MAX_WEIGHT, pts / (pts + 3.0)), count[sig], seen[sig]) for sig, pts in points.items() if pts > 0}
 

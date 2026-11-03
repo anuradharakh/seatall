@@ -1,0 +1,24 @@
+id: guest_picks_event_time_not_set
+title: A guest picks an event; it is saved for votes, but only the organizer sets the plan's time
+source: READINESS_PLAN A2 (choose_event, guest)
+chat: group
+group: seatall_team
+tags: [events]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: concert_festival, where: out, occasion: none}}
+  plan: {organizer: beste, participants: [alberto, minhae, anu], time: null}
+  events:
+    - {title: Indie Rock Night, days_ahead: 2, time: "20:00", venue: Empty Bottle, price: "$18"}
+    - {title: Late Jazz Set, days_ahead: 4, time: "21:00", venue: Green Mill, price: "$15"}
+messages:
+  - {from: alberto, text: "@SeatAll any concerts in the next few days?"}
+  - {from: alberto, text: "@SeatAll let's do Indie Rock Night"}
+expect:
+  - after: 2
+    tools_called: [choose_event]
+    tools_not_called: [set_plan_time, book_reservation]
+    db:
+      plan: {organizer: beste, has_time: false}
+    reply_must_contain_one_of: [Beste, organizer]
+    note: Alberto isn't the organizer, so the event's time is suggested to Beste, not saved

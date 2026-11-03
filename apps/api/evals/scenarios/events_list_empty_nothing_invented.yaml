@@ -1,0 +1,18 @@
+id: events_list_empty_nothing_invented
+title: Nothing listed for those days; SeatAll says so, invents no event, and offers another way
+source: READINESS_PLAN A2 + E22
+chat: private
+tags: [events]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: concert_festival, where: out, occasion: none}}
+  events_list: empty
+messages:
+  - {from: beste, text: "Any concerts on in the next few days?"}
+expect:
+  - tools_called: [search_events]
+    tools_not_called: [choose_event, book_reservation]
+    reply_must_contain_one_of: [nothing, "no concerts", "couldn't find", "didn't find", "no events", "don't see", "none"]
+    claims_backed: true
+  - reply_must_contain_one_of: [other days, next week, further, later, widen, different, instead, bar, dinner, place]
+    note: it offers a next step (other dates, another kind of outing) instead of making an event up

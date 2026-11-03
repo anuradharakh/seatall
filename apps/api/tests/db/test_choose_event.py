@@ -94,3 +94,27 @@ def test_an_event_with_no_listed_time_sets_none_and_an_unknown_event_is_refused(
     assert out["done"] and "time_note" in out
     assert choose_event.func(event_id=str(uuid.uuid4()), config=_cfg(ALBERTO))["done"] is False
     assert choose_event.func(event_id="not-an-id", config=_cfg(ALBERTO))["done"] is False
+
+
+def test_an_event_can_be_picked_by_its_option_id_from_the_plan_block(plan):
+    """A2 scenarios: a later message picks the event by the option_id the plan block shows (the search's event ids
+    are gone from the trimmed transcript). Only this plan's event options count."""
+    option_id = choose_event.func(event_id=plan["ids"]["timed"], config=_cfg(ALBERTO))["option_id"]
+    again = choose_event.func(event_id=option_id, config=_cfg(BESTE))
+    assert again["done"] and again["option_id"] == option_id and again["event"] == "Harvest Fest"
+    other_chat = str(sid("group-chat", "veg_friends"))
+    assert choose_event.func(event_id=option_id, config=_cfg(ALBERTO, other_chat))["done"] is False   # not that plan's option
+
+
+def test_a_guests_pick_sends_the_events_time_to_the_organizer_as_a_suggestion(plan):
+    from app.db.models import PlanSuggestion
+    pid = uuid.UUID(_plan_id())
+    with session_scope() as s:
+        s.get(Plan, pid).start_at = None                                    # a plan with no time yet
+    out = choose_event.func(event_id=plan["ids"]["timed"], config=_cfg(BESTE))     # Beste is a guest, Alberto organizes
+    assert out["done"] and "sent to them as a suggestion" in out["time_note"]
+    with session_scope() as s:
+        assert s.get(Plan, pid).start_at is None                            # the time isn't set by a guest
+        sug = s.scalar(select(PlanSuggestion).where(PlanSuggestion.plan_id == pid, PlanSuggestion.status == "open",
+                                                    PlanSuggestion.kind == "time"))
+        assert sug is not None and abs((sug.proposed_start_at - plan["start"]).total_seconds()) < 1

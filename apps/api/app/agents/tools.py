@@ -1176,6 +1176,29 @@ def cast_my_vote(option_id: str, config: RunnableConfig = None) -> dict:
     return {"voted": True, "voted_for": name, **card}
 
 
+# ── 9c2. Why a place doesn't work ─────────────────────────────────────────────
+@tool
+def note_why_not(option_id: str, reason: str, about_speaker: bool, config: RunnableConfig = None) -> dict:
+    """The SPEAKER says why one of the plan's options doesn't work for them ("Avec is too far for me", "no parking
+    there"): remember the reason, so SeatAll learns what they tend to turn down. `option_id` from the plan block;
+    `reason` is their reason as a short plain phrase in their own terms ("too far", "no parking", "too loud for a
+    birthday"), never a category you pick. `about_speaker`: true when the reason is the speaker's own ("too far for
+    me"), false when they say it about someone else ("Anu would find it too far"): only a person's own reason is kept.
+    Not for dietary or health needs (remember_preference keeps those privately). It changes nothing in the plan: carry
+    on (offer another option or search again).
+    """
+    from app.memory import turn_downs
+    if not about_speaker:
+        # A5 scenario: "Anu would find it too far" was saved as the speaker's own reason
+        return {"done": False, "saved": False, "message": "Nothing saved: only a person's own reason is kept. Don't say "
+                "you noted it; carry on with the plan (they can say it themselves)."}
+    user_id, chat_id = current_ids(config)
+    plan_id = _plan_id_or_none(config, chat_id)
+    if not plan_id:
+        return {"done": False, "message": "There is no plan in this chat yet."}
+    return turn_downs.record(plan_id, option_id, user_id, reason)
+
+
 # ── 9d. Recommend a place ─────────────────────────────────────────────────────
 @tool
 def recommend_place(option_id: str, config: RunnableConfig = None) -> dict:
@@ -1783,20 +1806,36 @@ def _with_group_fit(config, events: list[dict]) -> list[dict]:
     return scored + [e for e in out if "group_match_score" not in e]
 
 
+def _event_of_option(config, chat_id: str, option_id: str) -> str | None:
+    """The stored event's id behind one of this plan's event options (A2: a later message picks the event by the
+    option_id the plan block shows, since the search's event ids are gone from the trimmed transcript)."""
+    from sqlalchemy import select
+    from app.db.models import PlanOption
+    from app.persistence.messages import _uuid
+    plan_id, oid = _uuid(_plan_id_or_none(config, chat_id) or ""), _uuid(option_id)
+    if plan_id is None or oid is None:
+        return None
+    with session_scope() as s:
+        return s.scalar(select(PlanOption.external_id).where(PlanOption.id == oid, PlanOption.plan_id == plan_id,
+                                                             PlanOption.source == "events"))
+
+
 @tool
 def choose_event(event_id: str, config: RunnableConfig = None) -> dict:
     """The group (or the person) wants to go to one of the events search_events returned: save it on the plan as an
-    option, so people can vote and say they're in. Pass the event's `id` from the search result, exactly.
+    option, so people can vote and say they're in. Pass the event's `id` from the search result, or its `option_id`
+    when it is already one of the plan's options (the plan block lists them), exactly.
 
     If the plan has no time yet and the speaker is its organizer, the plan's time becomes the event's start (the event
-    sets the time; a day-long event with no listed time sets none). If the plan already has a different time, nothing is
+    sets the time; a day-long event with no listed time sets none); anyone else's pick sends the event's start to the
+    organizer as a time suggestion. If the plan already has a different time, nothing is
     moved: say so, and the organizer decides with set_plan_time. Events are not booked here: the people get tickets or
     sign up on the event's link (`tickets`), so never offer to book one.
     """
     from datetime import datetime, timezone
     from app.services import events_search
     user_id, chat_id = current_ids(config)
-    found = events_search.get_event(event_id)
+    found = events_search.get_event(event_id) or events_search.get_event(_event_of_option(config, chat_id, event_id) or "")
     if found is None:
         return {"done": False, "message": "That event isn't in the list any more (or the id is wrong): search again and pass an id from the results."}
     event = events_search.present(found)
@@ -1816,7 +1855,15 @@ def choose_event(event_id: str, config: RunnableConfig = None) -> dict:
         except Exception:
             out["time_note"] = "The plan's time could not be set from the event: ask the organizer."
     elif _start(plan_id) is None:
-        out["time_note"] = f"The event starts {event['when']}: only the organizer sets the plan's time, so suggest it to them."
+        # a guest's pick: the event's start goes to the organizer as a time suggestion (A2: the reply said "I've
+        # suggested it to Beste" with nothing sent), so the organizer decides with one tap
+        try:
+            made = _guarded(lambda: plan_suggestions.create(plan_id, user_id, "time", start.isoformat(), None, None))
+        except Exception:
+            made = {"done": False}
+        out["time_note"] = (f"The event starts {event['when']}. Only the organizer sets the plan's time, so it was sent to them "
+                            "as a suggestion: say so; they decide." if made.get("done", True) else
+                            f"The event starts {event['when']}: only the organizer sets the plan's time, so mention it to them.")
     else:
         out["time_note"] = f"The event starts {event['when']}; the plan already has a time, which was not changed."
     out["next_step"] = ("Tell them it is saved with vote buttons and where to get tickets; ask who else is coming if the plan has no "
@@ -1842,6 +1889,7 @@ ALL_TOOLS = [
     set_my_rsvp,
     get_plan_status,
     cast_my_vote,
+    note_why_not,
     remind_to_vote,
     recommend_place,
     suggest_change,

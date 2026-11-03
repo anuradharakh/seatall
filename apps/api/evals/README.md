@@ -35,7 +35,7 @@ setup:                                 # all optional
     organizer: anu
     participants: [anu, beste]
     days_ahead: 4                      # from the day the scenario runs
-    time: "19:00"                      # Chicago time
+    time: "19:00"                      # Chicago time; null = no time yet
     status: planning                   # draft | planning | ready_to_book | booked | completed | cancelled
     budget_tier: 2
     area: West Loop
@@ -50,6 +50,9 @@ setup:                                 # all optional
   user_timezone: America/Los_Angeles   # where the sender's device is
   routing_mode: off                    # off | shadow | on
   search: ok                           # ok | empty | fails (Google Places)
+  events:                              # what the stored events list holds (default: the local table)
+    - {title: Indie Rock Night, category: music, days_ahead: 2, time: "20:00", venue: Empty Bottle, price: "$18"}  # time: null = all day
+  events_list: stored                  # stored | empty | fails (instead of listing events)
   booking_service: up                  # up | down
   table: available                     # available | slot_full | closed
   jev:                                 # recorded answers: a scenario never depends on the live model
@@ -65,6 +68,7 @@ expect:                                # one or more checks
     tools_called_one_of: [scout_venues, rank_venues]  # at least one of them
     tools_not_called: [search_places]
     tool_args: {book_reservation: {party_size: 4}}    # a subset of the arguments
+    reply_must_contain_one_of: [bowling, concert]    # at least one of them, case-insensitive
     reply_must_not_contain: [gluten-free, vegan]      # case-insensitive
     agent_silent: true
     nudges: {weather_risk: 1}                       # how many of each nudge the plan has had so far
@@ -76,6 +80,7 @@ expect:                                # one or more checks
       votes: {beste: Alpha Bistro, anu: null}         # null = no vote; "any" = some option
       booking: {count: 0}                              # or {status: confirmed}
       profile_unchanged: [alberto]                     # their saved preferences don't change
+      turn_downs: {minhae: 1, beste: 0}                # how many "why not" reasons are saved as theirs on this plan
       profile: {beste: {cuisines_dislike: sushi}}      # a field must contain this value
     note: why this matters
 ```

@@ -18,7 +18,7 @@ import re
 import sys
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -197,7 +197,7 @@ def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) ->
     day = date.today() + timedelta(days=p.days_ahead)
     with session_scope() as db:
         plan = db.get(Plan, uuid.UUID(plan_id))
-        plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO)
+        plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO) if p.time else None
         plan.budget_tier = p.budget_tier or plan.budget_tier
         plan.area_preference = p.area or plan.area_preference
         if p.options:
@@ -273,6 +273,8 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
             times = [] if kind == "no_tables" else ["17:00", "18:30", "20:00", "21:30"]
             return venue, [(t, {"slot_id": f"{place['place_id']}-{t}"}) for t in times]
         mp.setattr(booking_flow, "_open_slots", open_slots)
+    if st.events or st.events_list != "stored":
+        _fake_events(st, mp)
     if st.booking_service == "down":
         mp.setenv("BOOKING_PROVIDER_URL", f"http://127.0.0.1:{free_port()}")      # nothing listens there
     if st.weather:
@@ -282,12 +284,41 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
         mp.setattr(weather, "forecast", lambda *a, **k: recorded)
 
 
+def _fake_events(st, mp) -> None:
+    """The stored events list as the scenario sets it (A2): rows shaped like events.seatall_events, so the real search
+    still filters by the days asked, ranks and presents them; nothing is read from the local events table."""
+    from app.services import events_search
+    rows = []
+    for i, e in enumerate(st.events):
+        day = date.today() + timedelta(days=e.days_ahead)
+        start = datetime.fromisoformat(f"{day.isoformat()}T{e.time or '00:00'}").replace(tzinfo=CHICAGO)
+        rows.append({"id": uuid.uuid5(uuid.NAMESPACE_URL, f"eval-event:{e.title}"), "title": e.title, "category": e.category,
+                     "start_at": start, "end_at": None, "all_day": e.time is None, "timezone": "America/Chicago",
+                     "venue_name": e.venue, "neighborhood": e.neighborhood, "address": None,
+                     "price_text": None if e.free else e.price, "is_free": e.free,
+                     "url": f"https://example.com/events/{i}", "summary": None, "confidence": "official",
+                     "sources": ["demo"], "series_key": None, "text_rank": 0, "similarity": None})
+
+    def candidates(engine, lo, hi, free_only, categories, keywords, area, vector):
+        if st.events_list == "fails":
+            raise events_search.EventsUnavailable("The events list isn't reachable right now.")
+        return [dict(r) for r in rows if lo <= r["start_at"] < hi and (not categories or r["category"] in categories)
+                and (not free_only or r["is_free"])
+                and (not area or area.lower() in f"{r['venue_name']} {r['neighborhood'] or ''}".lower())]
+
+    mp.setattr(events_search, "_candidates", candidates)
+    mp.setattr(events_search, "_engine", lambda: None)
+    mp.setattr(events_search, "embed_mood", lambda words: None)
+    mp.setattr(events_search, "get_event", lambda event_id, engine=None: next(
+        (dict(r) for r in rows if str(r["id"]) == str(event_id)), None))
+
+
 def _people_in(s, users) -> dict[str, str]:
     from scripts.seed import sid
     names = set(users)
     for e in s.expect:
         if e.db:
-            names |= set(e.db.profile_unchanged) | set(e.db.profile) | set(e.db.rsvp) | set(e.db.votes)
+            names |= set(e.db.profile_unchanged) | set(e.db.profile) | set(e.db.rsvp) | set(e.db.votes) | set(e.db.turn_downs)
     return {h: str(sid("user", h)) for h in names}
 
 
@@ -537,6 +568,10 @@ def check_expectation(n: int, e: eval_validate.Expect, step: Step, steps: list[S
         pattern = rf"\b{phrase}(st|nd|rd|th)?\b" if phrase.isdigit() else re.escape(phrase)
         add(f"reply_must_contain: {phrase!r}", bool(re.search(pattern, step.reply, re.I)),
             f"the reply doesn't say {phrase!r}")
+    if e.reply_must_contain_one_of:
+        hit = [x for x in e.reply_must_contain_one_of if re.search(re.escape(x), step.reply, re.I)]
+        add(f"reply_must_contain_one_of: {' | '.join(e.reply_must_contain_one_of)}", bool(hit),
+            "the reply says none of them")
     for phrase in e.reply_must_not_contain:
         found = re.search(re.escape(phrase), step.reply, re.I)
         add(f"reply_must_not_contain: {phrase!r}", not found, f"the reply says {phrase!r}")
@@ -650,6 +685,17 @@ def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Ch
         if d.booking.status:
             add(f"db.booking.status: {d.booking.status}", bool(bookings) and bookings[-1] == d.booking.status,
                 f"bookings: {(facts or {}).get('booking_details') or 'none'}")
+    if d.turn_downs:
+        from sqlalchemy import func, select
+        from app.db.models import ActivityEvent
+        from app.db.session import session_scope
+        from app.memory.turn_downs import TYPE
+        for h, want in d.turn_downs.items():
+            with session_scope() as db:
+                got = db.scalar(select(func.count()).select_from(ActivityEvent).where(
+                    ActivityEvent.type == TYPE, ActivityEvent.actor_id == uuid.UUID(ctx.users[h]),
+                    ActivityEvent.plan_id == (uuid.UUID(step.plan_id) if step.plan_id else None)))
+            add(f"db.turn_downs.{h}: {want}", got == want, f"{got} saved")
     if d.profile_unchanged or d.profile:
         now = _profiles(_people_in(ctx.scenario, ctx.users))
         for h in d.profile_unchanged:

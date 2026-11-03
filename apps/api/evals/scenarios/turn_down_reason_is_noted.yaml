@@ -1,0 +1,22 @@
+id: turn_down_reason_is_noted
+title: Someone says why a place doesn't work for them; SeatAll notes it in their words and carries on
+source: READINESS_PLAN A5 (no fixed list of reasons)
+chat: group
+group: seatall_team
+tags: [preferences, memory]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: restaurant_meal, where: out, occasion: none}}
+  plan:
+    organizer: beste
+    participants: [beste, alberto, minhae, anu]
+    options: [Alpha Bistro, Beta Grill]
+  venues: [{name: Gamma Cafe}, {name: Delta Diner}]
+messages:
+  - {from: minhae, text: "@SeatAll Alpha Bistro is a nightmare to park at for me, anything else?"}
+expect:
+  - tools_called: [note_why_not]
+    tools_not_called: [book_reservation, cast_my_vote]
+    db:
+      turn_downs: {minhae: 1}
+    note: "her own reason, in her words (parking); then another option or a search"

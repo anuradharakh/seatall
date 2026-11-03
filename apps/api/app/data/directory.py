@@ -32,6 +32,7 @@ PREF_COLUMNS = {
     "dietary": "dietary", "cuisines_like": "cuisines_like", "cuisines_dislike": "cuisines_dislike",
     "vibe": "vibes", "budget_tier": "budget_tier", "home_area": "home_area",
     "max_travel_minutes": None, "transport": None, "preferred_times": "preferred_times",
+    "activity_interests": "activity_interests",      # what they love doing: the outing sheet's activity ids (A1)
 }
 RECORD_KEY = {col: key for key, col in PREF_COLUMNS.items() if col}
 

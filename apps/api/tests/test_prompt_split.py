@@ -41,6 +41,11 @@ INTENDED = {
         # 6b run: "before anything else" back as its own line (routing off skipped resolve_participants)
         '- Call resolve_participants before anything else whenever people, a friend or a group are named, and in a group chat whenever someone says "us", "we" or "let\'s go out" (that means the group in this chat: don\'t ask who\'s joining).',
         "- In a private chat, when the plan is for more than one person but nobody is named, ask who's coming first (a named restaurant is no exception): you need them to check calendars and send reminders.",
+        # A1 outing ideas (readiness plan P3; Beste approves the wording with the A1 commit, 2026-11-02)
+        '- When the outing block has "Ideas" (no outing named yet), the reply names one or two of them, also when it proposes a time: a time alone leaves the group with nothing to say yes to.',
+        # A5 why a place doesn't work (readiness plan P3; Beste asked for no fixed reason list, 2026-11-02)
+        '- note_why_not: the speaker says why one of the plan\'s options doesn\'t work for them ("too far for me", "no parking"): keeps their reason as a short phrase in their own terms, so SeatAll learns what they tend to turn down. Their own reason only; never dietary or health needs. It changes nothing in the plan.',
+        "- When someone says why a place doesn't work for them, note_why_not for that place with their reason in a few of their own words, then carry on (another option, or search again).",
     ],
     "removed": [
         '- A "Heads up" in the summary (people haven\'t answered, most votes went elsewhere): say it plainly and let the organizer decide; votes are advisory.',

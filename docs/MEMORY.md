@@ -63,6 +63,8 @@ Postgres tables (truth) ──────────────┬───�
 |---|---|---|---|---|
 | User — stated | vegetarian, budget $$, dislikes sushi, home area | `user_preferences` | The user (editable) | They're `accepted` or `pending` on the plan |
 | User — learned | Picks Thai often; rejects "too far" | `user_signals` | The user ("What SeatAll remembers") | Same |
+| User — what they turn down | `rejects:too far`, `rejects:no parking`: why they said a place doesn't work for them, in their own short phrase (no fixed list; the same meaning by embeddings, 0.88, shares one phrase); only their own reason (`about_speaker`), never dietary or health | `activity_events` (`option_turned_down`) → `user_signals` (`app/memory/turn_downs.py`) | The user; the agent sees counts only, in groups of 4+ | Same, half-life decay |
+| User — what they love doing (stated) | Bowling, concerts: picked in onboarding or on the Profile | `user_preferences.activity_interests` (the outing sheet's ids) | The user | Same; the agent sees them counted, never who, and only while no outing is named (A1) |
 | User — what they do | `does:bar`, `does:activity_venue`: the outing types of past booked or done plans they said yes to ("attended", or "chosen" if never answered), a 👎 plan skipped | `user_signals` (from `plans.subcategory`, `app/memory/signals.py`) | The user | Same, half-life decay |
 | Group — habits | "Usually: bars, dinners out", how often it meets, days since the last outing | No table: `rhythm.usual_outings` over the group's past plans; `recall_memory` returns it as `group_habits` | Group members (Group info) | Same |
 | User — notes | "Prefers quiet places on weeknights" | Store `("user", id, "notes")` | The user only | Same; used only in aggregate |
