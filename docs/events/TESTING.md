@@ -74,7 +74,7 @@ The match is how many of the plan's people are free for the whole event. It uses
 
 ## For the people who own a source
 
-- **Luma (Alberto):** `python -m scripts.luma_authorize` as the SeatAll Luma account, then `make ingest SOURCE=luma`. Report counts fetched, kept and dropped; whether the queries are the right ones (`tech` and `wellness` map to category `other` and are dropped); hidden addresses stay hidden; duplicates of events other sources have
+- **Luma (Alberto):** `python -m scripts.luma_authorize` as the SeatAll Luma account, then `make ingest SOURCE=luma`. Report counts fetched, kept and dropped; whether the queries are the right ones (an event found by `tech` is dropped; `wellness` names no category; `python -m app.category_report` scores the rules on the labelled events); hidden addresses stay hidden; duplicates of events other sources have
 - **Muse (Alberto):** `make webhook`, expose it (ngrok), `python -m scripts.muse_show_urls <public url>` (URLs are shown once; hashes are stored), paste into Muse, send real posts. Then send us the raw bodies from `SELECT received_at, format, raw_body FROM muse_deliveries ORDER BY received_at DESC;` so the parser can match Muse's real format
 - **Booking (Alberto):** with an event option in a plan, run the venue-cancel demo (`POST /api/demo/plans/{id}/venue-cancel`, needs `SEATALL_DEMO_TOOLS`) and check the event option is ignored
 - **Grok / X (Anu):** `make ingest SOURCE=grok` only after agreeing the spend; it should add free-food, get-together and pop-up events (category `social`)

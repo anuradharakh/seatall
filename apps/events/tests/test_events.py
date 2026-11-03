@@ -35,6 +35,8 @@ def test_categories_map_from_a_sources_own_words():
     assert map_category("Holiday Market") == "festival_celebration"
     assert map_category("Zoo Brews") == "family" and map_category("???") == "other"
     assert map_category("Tuesday Trivia Night") == "social" and map_category("Wicker Park Run Club") == "social"
+    assert map_category("Startup Party") == "other" and map_category("Artists at Night") == "arts_culture"   # "art" starts a word
+    assert map_category("Turkey Trot 5K") == "sports" and map_category("JT Bingo Bash") == "social"
 
 
 def test_dedupe_key_ignores_punctuation_case_and_time_of_day_but_not_day_or_venue():

@@ -148,6 +148,20 @@ public event data only.
   (create_event, invite_guests, create_blast, …). The service calls only a fixed allowlist
   (`luma_client.ALLOWED_TOOLS`). Use a dedicated SeatAll Luma account, not a personal one.
 
+## How a Luma event gets its category (2026-11-02)
+
+Luma gives no category, so `luma_category()` in `__init__.py` picks one:
+
+1. **Work events are `other`** (the scope filter drops them): found by the `tech` query even once (`WORK_QUERIES`), or work words
+   (`scope.is_work`: founders, VC, alumni, panel, AI, ...) in the title, the hosts or the Luma calendar it is listed on.
+2. **Else the title's own words** (`map_category`), because Luma's search is loose (`art` also finds founder panels).
+3. **Else the most specific query that found it** (`QUERY_ORDER`: comedy, jazz, concert, live music, film, run club, wine, food,
+   dance party, art), not the first in alphabetical order. `wellness` names no category; `run club` is `social`.
+
+`python -m app.category_report` scores the rules on 72 hand-labelled events from the first live run
+(`tests/fixtures/luma_category_labels.json`): 56 right (19 with the old rule), 9 work events still kept, 2 good events dropped.
+The misses it lists are what a model would have to fix (step L2 in `docs/events/LUMA_CATEGORY_PLAN.md`).
+
 ## Where the sign-in is saved
 
 Locally: files under `.luma_tokens` (git-ignored). On Cloud Run (no durable disk): `LUMA_TOKEN_STORE=gcp` keeps it in the

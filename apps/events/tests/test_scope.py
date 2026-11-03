@@ -32,6 +32,20 @@ def test_professional_class_civic_and_kids_events_go_even_in_a_fun_category(titl
     assert reason_to_drop(make(title), "friends") == "professional, class or civic event"
 
 
+@pytest.mark.parametrize("title", ["Startup Pitch Events Chicago: 5 Founders on Stage", "PACE Alumni Happy Hour",
+                                   "West Town Best Town: A Chamber Leadership Academy Panel", "Oncology Dinner in Chicago",
+                                   "The Future of AI in Customer Analytics", "Volunteer with SparkShop", "Loaf's co-work club",
+                                   "Scripture & Sweat: Bible Study And Mat Workout", "Chicago Private Wealth & Tax Dinner"])
+def test_work_events_go_too(title):
+    assert reason_to_drop(make(title), "friends") == "professional, class or civic event"
+
+
+@pytest.mark.parametrize("title", ["Ai Weiwei: Exhibition Opening", "Founders Brewing Tap Takeover", "Adventure Film Night",
+                                   "Taxidermy Art Show"])
+def test_look_alike_words_stay(title):
+    assert reason_to_drop(make(title), "friends") is None
+
+
 def test_get_togethers_stay_in_the_default_scope():
     assert reason_to_drop(make("Trivia night with free pizza", "social"), "friends") is None
 

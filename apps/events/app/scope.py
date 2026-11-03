@@ -1,7 +1,8 @@
 """What kind of event we keep: fun things a group of friends would do together.
 
 Decided 2026-10-19: music, comedy and theatre, food and drink, festivals and celebrations, arts and culture,
-sports, get-togethers (`social`, added 2026-10-28). Dropped: professional events (conferences, summits, networking, trade shows), classes and workshops, civic
+sports, get-togethers (`social`, added 2026-10-28). Dropped: professional events (conferences, summits, networking, trade shows;
+since 2026-11-02 also founder, investor, alumni, panel, AI and industry meetups), classes and workshops, civic (and volunteering)
 and religious events, kids-only programs, and anything we cannot classify (`other`). Family events are kept only
 when EVENTS_SCOPE=friends_family; EVENTS_SCOPE=all keeps everything. Also Chicago only: an event whose coordinates are more than EVENTS_RADIUS_MILES (default 30) from the Loop is dropped; one
 without coordinates cannot be checked and is kept. Applied to every provider at ingest, so a
@@ -19,8 +20,19 @@ from app.events import Event
 FRIENDS_CATEGORIES = {"music", "comedy_theatre", "food_drink", "festival_celebration", "arts_culture", "sports", "social"}
 EXCLUDE = re.compile(
     r"\b(conferences?|symposi(?:um|a)|summits?|webinars?|seminars?|workshops?|networking|trade shows?|career fairs?|job fairs?|"
-    r"classes|class|courses?|tutoring|support groups?|town halls?|board meetings?|rallies|rally|worship|church services?|"
-    r"toddlers?|preschool|story ?time)\b", re.I)
+    r"classes|class|courses?|tutoring|support groups?|town halls?|board meetings?|rallies|rally|worship|church services?|bible study|"
+    r"toddlers?|preschool|story ?time|volunteer(?:s|ing)?|"
+    # work events (added 2026-11-02 for Luma, where most results are meetups for a profession)
+    r"founders?(?! brewing)|investors?|venture|vcs?|operators?|executives?|ciso|cfos?|ceos?|leaders(?:hip)?|alumni|panel|roundtable|"
+    r"fireside chat|b2b|saas|fintech|startups?|entrepreneurs?|business owners?|small business|pitch (?:events?|night|day|competition)|"
+    r"demo day|hackathon|buildathon|user group|co-?working|co-?work|chamber of commerce|customer appreciation|recruiting|"
+    r"oncology|radiology|wealth|tax)\b", re.I)
+AI = re.compile(r"\bAI\b")                       # case-sensitive: "AI Builders" goes, Ai Weiwei stays
+
+
+def is_work(text: str) -> bool:
+    """True when the words say professional, class or civic event (titles, venues; Luma also checks hosts and calendar)."""
+    return bool(EXCLUDE.search(text) or AI.search(text))
 
 
 # The Chicago area: this far from the Loop, in miles (EVENTS_RADIUS_MILES; 0 turns the check off).
@@ -66,7 +78,7 @@ def reason_to_drop(event: Event, mode: str | None = None) -> str | None:
             return f"outside the Chicago area ({miles:.0f} mi from the Loop)"      # an event with no coordinates is kept
     if mode == "all":
         return None
-    if EXCLUDE.search(f"{event.title} {event.venue_name or ''}"):
+    if is_work(f"{event.title} {event.venue_name or ''}"):
         return "professional, class or civic event"
     allowed = FRIENDS_CATEGORIES | ({"family"} if mode == "friends_family" else set())
     if event.category not in allowed:

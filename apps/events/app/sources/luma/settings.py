@@ -21,10 +21,15 @@ DEFAULT_TOKEN_DIR = Path(__file__).resolve().parents[3] / ".luma_tokens"        
 SYNC_QUERIES = ["live music", "comedy", "food", "wine", "art", "dance party", "run club", "tech", "film", "wellness"]
 SYNC_WINDOW_DAYS = 7     # one search per query per window
 
-# Our category for what a query found (the query is the best hint Luma gives); `other` is dropped by the scope filter.
+# Our category for what a query found (Luma has no category of its own). Used only when the title names none: Luma's
+# search is loose ("art" also finds founder panels), so the title is the better hint. `wellness` has no category: it
+# finds yoga classes and breathwork, but also a 5K and a brunch, so those keep whatever their other query or title says.
 QUERY_CATEGORY = {"live music": "music", "jazz": "music", "concert": "music", "comedy": "comedy_theatre", "food": "food_drink", "wine": "food_drink",
-                  "art": "arts_culture", "dance party": "music", "run club": "sports", "film": "arts_culture",
-                  "tech": "other", "wellness": "other"}
+                  "art": "arts_culture", "dance party": "music", "run club": "social", "film": "arts_culture"}
+# When the title names no category and several queries found the event, the most specific query wins (not the alphabet).
+QUERY_ORDER = ["comedy", "jazz", "concert", "live music", "film", "run club", "wine", "food", "dance party", "art"]
+# A query whose events are work events: found by it even once, the event is `other` (dropped by the scope filter).
+WORK_QUERIES = {"tech"}
 
 
 def mcp_url() -> str:
