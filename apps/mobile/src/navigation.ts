@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 
 import { getGroups, getMyPlans, getPrivateChat, markNotificationsRead } from "./services/chatApi";
 import { useSession } from "./session";
-import { AppNotification, ConversationItem, MyGroup, PlanSummary } from "./types";
+import { AppNotification, ConversationItem, CuratedEvent, CuratedSection, MyGroup, PlanSummary } from "./types";
 
 export function useNav() {
   const router = useRouter();
@@ -92,6 +92,14 @@ export function useNav() {
     router.push({ pathname: "/chat/[id]", params: { ...chat, ...(prefill ? { prefill } : {}) } });
   }, [findGroup, goToPlan, router]);
 
+  // A curated event's "Let's go" (C6): the group's chat (or your private chat) with the request typed, not sent.
+  const openCuratedEvent = useCallback((sec: CuratedSection, e: CuratedEvent) => {
+    const text = `@SeatAll let's go to ${e.title} (${e.when})`;
+    if (sec.kind === "group" && sec.conversation_id) {
+      router.push({ pathname: "/chat/[id]", params: { id: sec.conversation_id, title: sec.name ?? "Group", ...(sec.group_id ? { groupId: sec.group_id } : {}), prefill: text } });
+    } else goToPlan(text.replace("@SeatAll ", ""));
+  }, [goToPlan, router]);
+
   // The Messages hub: a past 1:1 chat reopens the private chat; anything else opens its conversation.
   const openFromHub = useCallback(async (c: ConversationItem) => {
     if (c.kind === "private" && c.plan_id) {
@@ -112,6 +120,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo }),
-    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent]);
 }

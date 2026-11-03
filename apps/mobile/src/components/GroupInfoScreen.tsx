@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { addGroupMember, getFriends, getGroups, getMyPlans, leaveGroup, makeGroupAdmin, setGroupRhythm } from "../services/chatApi";
 import { FriendPerson, MyGroup, PlanSummary, User } from "../types";
-import { Avatar, AvatarStack, Body, Button, Caption, ComingSoon, EmptyState, Sheet, Skeleton, toneFor, useToast } from "./ui";
+import { Avatar, AvatarStack, Body, Button, Caption, EmptyState, Sheet, Skeleton, toneFor, useToast } from "./ui";
 import { PlanCover, outingLabel } from "./PlanCover";
 import { VenuePhoto } from "./VenuePhoto";
 import { placeLine, planName } from "../planDisplay";
@@ -16,7 +16,8 @@ import { placeLine, planName } from "../planDisplay";
 // marked), Open chat (one button: all the group's plans live in its chat), the group's open plan and its past nights, + Add (any member adds one of their
 // friends), Make admin (the admin only, from a member's sheet) and Leave group. The admin can't leave while others
 // remain, nor can the organizer of one of its open plans: the server says why and the sheet shows it. Leaving
-// answers "can't make it" on the group's open plans. SeatAll nudges (mute per person) waits for B-V7: coming soon.
+// answers "can't make it" on the group's open plans. No mute for SeatAll's nudges: they're capped in code (READINESS_PLAN C8,
+// later, with push notifications).
 
 type Props = {
   user: User;
@@ -171,15 +172,6 @@ export default function GroupInfoScreen({ user, groupId, onBack, onOpenChat, onO
           </View>
 
           <View style={s.box}>
-            <View style={s.boxRow} accessibilityState={{ disabled: true }}>
-              <View style={[s.boxIcon, { backgroundColor: colors.brandPrimary }]}><Text style={s.sGlyph}>S</Text></View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={s.boxTitle}>SeatAll nudges</Text>
-                <Text style={s.boxSub}>It speaks up when the plan needs a push</Text>
-              </View>
-              <ComingSoon inline />
-            </View>
-            <View style={s.divider} />
             <Pressable onPress={() => open("leave")} style={s.boxRow} testID="group-info-leave">
               <View style={[s.boxIcon, { backgroundColor: "#F6F3F2" }]}><Feather name="log-out" size={18} color={colors.inkSoft} /></View>
               <Text style={[s.boxTitle, { flex: 1, fontFamily: fonts.regular }]}>Leave group</Text>
@@ -305,9 +297,7 @@ const useStyles = makeStyles((colors) => ({
   box: { backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.lg, overflow: "hidden" },
   boxRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 14, paddingHorizontal: spacing.lg },
   boxIcon: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  sGlyph: { fontFamily: fonts.displayItalic, fontSize: 22, color: "#FFFFFF", marginTop: -2 },
   boxTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
-  boxSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   divider: { height: 1, backgroundColor: colors.hairSoft, marginHorizontal: spacing.lg },
   addRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: radius.md, paddingVertical: spacing.smd, paddingHorizontal: spacing.md },
   usually: { fontFamily: fonts.regular, fontSize: 13.5, color: colors.inkSoft, marginTop: -spacing.sm },

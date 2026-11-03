@@ -34,7 +34,7 @@ Delete account, "Invite" someone not on SeatAll.
 | B-V4 | **Built**: `trigger_kind` on every chat message (history, live event, replay, hub): the `agent_triggers.kind` whose `message_id` is that message, else null. The nudge is linked in the same transaction as the message (`save_message(trigger_id=)`), so the live event already carries it | Dashed "spoke up · …" bubbles in the group chat | none |
 | B-V5 | 1:1 chats between people (a new conversation kind) | Friend profile Message, Messages "Direct" filter | new kind + CHECK, Anu |
 | B-V6 | **Built**: add a member (any member, a friend of theirs), hand on admin, leave (refused for the admin while others remain and for an open plan's organizer; declines the group's open plans; the last one out archives it); system lines in the group chat; `is_admin` read from the role. Rules decided 2026-11-02, in `docs/DATA_MODEL.md` §group_members. "Pick friends" plans with them in the private chat (no new group); a group from a selection was already V13 | Start a plan "Pick friends", Group info | none (`group_members.status` exists) |
-| B-V7 | Mute SeatAll nudges per person per group; `group_quiet` trigger for Home's "SeatAll noticed" | Group info toggle, Home card | new column, new trigger kind, Anu |
+| B-V7 | (Later, with push notifications: READINESS_PLAN C8, 2026-11-02) Mute SeatAll nudges per person per group; `group_quiet` trigger for Home's "SeatAll noticed" | Group info toggle, Home card | new column, new trigger kind, Anu |
 | B-V8 | The majority Book rule (D2: for the team, not built until decided) | Design round 2 | none |
 
 ## Screens (build order; one commit each, checked in the browser)

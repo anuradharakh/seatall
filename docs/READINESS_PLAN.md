@@ -22,23 +22,23 @@ real, but after the demo (stays "coming soon"); **Drop** = remove it from the sc
 | C3 | Find my friends / Sync Contacts (Find friends, Friends) | Google People API scope (a web app can't read phone contacts) | **Drop** | A big new permission for little gain; @username and email work |
 | C4 | Verify by text (booking sheet) | An SMS provider (Twilio), cost | **Drop** | The demo provider doesn't need it; the phone stays as typed |
 | C5 | Profile photo (onboarding, Profile) | Upload + storage (GCS bucket), moderation | **Later** | Initials avatars are fine for the demo |
-| C6 | Curated events feed (Home card, curated screen) | Master's events service + the group's tastes; no schema | **Build** | Events exist now: show the 3 best events for your groups, each opening the chat with "Let's go to X" ready |
+| C6 | Curated events feed (Home card, curated screen) — **built (P5)**: for each of your groups (the 3 you've talked in most recently), the 3 best events of the next two weeks from the events list: closest in meaning to what the group loves doing (its interests as the search's mood, no category list), then when most of it is free (counts only); someone in no group gets events for their own interests in their private chat (decided 2026-11-02). Home shows the first group's, See all lists every group; "Let's go" types "@SeatAll let's go to …" into the chat, unsent. Nothing invented (`app/services/curated.py`, `GET /api/me/curated`, about 1.5 s) | Master's events service + the group's tastes; no schema | **Build** | Events exist now: show the 3 best events for your groups, each opening the chat with "Let's go to X" ready |
 | C7 | **Rhythm — built (P2)** (Home "SeatAll noticed", Group info, friend profile; decided 2026-11-02) | The group's stated habit (`groups.recurring`, exists: "weekly, Thursday") set in Group info, or the usual gap learned from 3+ past outings; no schema | **Build first in P2** | "You usually meet on Thursdays; nothing's planned this week. Start a plan?" on Home; "usually meets" in Group info; "you go out about monthly" on a friend's profile. The nudge *inside* the group chat needs a plan-less trigger kind: added to B-V7 (Anu) |
-| C8 | SeatAll nudges mute (Group info) | `group_members.nudges_muted_at` (schema, Anu) | **Build** | Small; the nudges already exist and can annoy |
-| C9 | Notification settings (Profile) | `users.notification_prefs` jsonb (schema, Anu) | **Build** | Two switches the alerts code already has places for |
+| C8 | SeatAll nudges mute (Group info) | `group_members.nudges_muted_at` (schema, Anu) | **Later, with push notifications** (decided 2026-11-02) | Not needed yet: nudges are capped in code (4 per plan, 2 h apart, each moment once; offers once a week; "SeatAll noticed" has Not now) and alerts are bell-only, so nothing interrupts anyone; a mute would only hide "the plan is tomorrow". The coming-soon row is gone |
+| C9 | Notification settings (Profile) | `users.notification_prefs` jsonb (schema, Anu) | **Later, with push notifications** (decided 2026-11-02) | With alerts only in the in-app bell, switching one off only means missing it; settings matter once alerts reach phones (then C8 is one more switch there). The coming-soon switches are gone; Profile says "You get every alert in the bell" |
 | C10 | Message a friend (friend profile) | 1:1 chats (B-V5) | **Drop** → "Plan with {name}" | Decided 2026-11-02: SeatAll is a planner; plan chats already cover two people |
 | C11 | Nights out / Together / rhythm (friend profile) | Past plans you both were in, no schema | **Built (P2)** (all three; rhythm restored 2026-11-02, see C7); **Drop** online dot | Real data we already have |
 | C12 | What friends are up to (Home) | An activity feed (S18), privacy rules | **Later** | Needs a privacy decision on what friends may see |
 | C13 | Day-of card (plan details) — **built (P2)**: on the plan's own day only: "Today, 7:00 PM at Beatrix", who's going, the booking code, I'm here / Running late (the plan's chat with it typed, not sent); nothing on other days | The plan's time, place, who's in, directions; no schema | **Build** | On the day the plan screen leads with it; uses data we have |
-| C14 | Nearby places with a table (Suggest alternative) | search + table check for one area and time, no schema | **Build** (medium) | The agent already does it in chat; reuse `scout_venues` |
+| C14 | Nearby places with a table (Suggest alternative) — **built (P5)**: "Find places nearby" on the Place tab runs the agent's search, ranking and table check (`app/services/nearby.py`, `GET /api/plans/{id}/nearby`) near the plan's area, else the leading place, for its day, time and party; nothing is saved by looking; a pick (`POST …/nearby/{place_id}`, looked up again, never taken from the browser) joins the plan's places last, and a guest's pick is also suggested to the organizer; restaurant or bar plans only. Also fixed: the screen took the first-ranked option as the plan's place (now the A10 rule) | search + table check for one area and time, no schema | **Build** (medium) | The agent already does it in chat; reuse `scout_venues` |
 | C15 | Delete account (Profile) | S19 retention and deletion rules | **Later** | Needs the data-retention decision first |
 | C16 | Invite someone not on SeatAll (Create group) | S14 guest links | **Later** | Real, but its own rollout step |
 | C17 | Pick friends / curated "who's joining → review" | done (Pick friends) / covered by C6 | — | — |
 
 **Decided (Beste, 2026-11-02):** the verdicts as above. **Done in P0:** the drops C3 (the landing's "See which friends
 are here", the Find friends screen and the Sync Contacts card are gone), C4 (Verify by text), C10 (the friend profile's
-button is "Plan with {name}") and rhythm. **Still to decide:** what C6 shows when a person is in no group. **Anu:** the
-two columns in C8 and C9.
+button is "Plan with {name}") and rhythm. **Decided:** C6 for someone in no group shows events for their own interests, opened in their private chat. **Anu:** the
+two columns in C8 and C9 (later, with push notifications).
 
 ---
 
@@ -152,7 +152,7 @@ preference edit; the events card → Get tickets (E17).
 | **P1 Test harness** (2–3 days) | D1 events seed; D2 booking seed; D5 `make demo`; L3 Playwright set-up with the first 3 flows; write §4.1 cases into QA_TEST_PLAN §5d | — |
 | **P2 Cheap real features** (2–3 days) | **C7 + C11 rhythm first**, then C1, C13, A6, A7 (no schema); demo past outings in the seed so rhythm can be seen | — |
 | **P3 Agent** (3–4 days) | A1, A2 (+ E22), A5; run `make eval-scenarios` 3× and record | Gemini access |
-| **P4 Schema features** (2 days) | C8 mute, C9 notification settings | Anu's review |
+| **P4 Schema features** | ~~C8 mute, C9 notification settings~~ → **Later, with push notifications** (decided 2026-11-02): the coming-soon rows removed, no schema | — |
 | **P5 Bigger features** | C6 curated feed, C14 nearby places | P1 events seed |
 | **P6 Login** | C2 / S12, which closes A3 and E29–E30 | Anu: session design |
 | **P7 Acceptance** | L4 two-browser run with the team (S10 + E26–E28); fix what it finds | everything above |
@@ -161,8 +161,22 @@ GCP (S3, S11, S13, BK7) stays where it is: Anu's call, and nothing here depends 
 
 ## 6. What we need from people
 
-- **Team:** the verdicts in §1 (especially the drops), the stale-plan rule (D4), A4 (plans from plain chat), and the
-  still-open majority Book rule (B-V8, not in this plan).
-- **Anu:** review of C8 and C9 columns; the session design for S12; events seed approach (D1).
-- **Alberto:** booking seed with brunch/lunch (D2) and the failing test (D3).
-- **Minhae:** owns the manual run (L4) and reviews §4.1 for cases we missed.
+Updated 2026-11-03, after P5. What blocks the plan now: **Anu's session design (P6)** and **Minhae's two-browser run (P7)**.
+
+- **Anu:**
+  - **Blocks P6:** the session design for S12 login (C2). Our proposal is email + password for the test people (one shared dev password), Google sign-in, and cookie sessions. Anu approves or changes it because it adds a sessions table and changes how every endpoint knows who is calling. Until it lands, the user picker stands in and `user_id` travels in the URL, so A3 and E29–E30 stay partly open.
+  - **GCP (S3, S11, S13, BK7):** her explicit approval, before anything is deployed. Nothing in this plan needs it; BK8 follows it.
+  - **Reviews:** every change before it merges (now PR #55: C14, C6; no schema).
+  - **Later, with push notifications (her schema):** C8 `group_members.nudges_muted_at`, C9 `users.notification_prefs`, and the B-V7 plan-less trigger, so the rhythm nudge can appear inside the group chat.
+  - **Her call, optional:** removing the four real emails from git history. It needs a history rewrite and a force-push.
+- **Minhae:**
+  - **Blocks P7:** owns the L4 two-browser run: S10 (the pre-run is in QA_TEST_PLAN §7), E26–E28, and the E42 dietary-privacy checklist (§5d). It covers what tests can't: two people live at once, how it feels, and the wording.
+  - Reviews §4.1 for cases we missed. Still open: E3, E4, E6, E17, E19, E25, E27.
+- **Team:**
+  - The majority Book rule (B-V8). Today's rule stays until decided: at least one vote and the top choice.
+  - Whether 1:1 chats ever come back (B-V5; dropped as C10).
+  - Privacy and retention before C12 (what friends may see) and C15 (delete account, S19).
+- **Done, nothing waiting:**
+  - **Alberto:** D2 settled (`make demo` re-registers the venues with brunch and lunch) and D3 fixed.
+  - **Anu:** D1 built (`make seed-events`).
+  - **Team:** the §1 verdicts, D4 and A4 decided (2026-11-02).

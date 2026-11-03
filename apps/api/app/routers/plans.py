@@ -231,6 +231,20 @@ def get_free_times(plan_id: str, user_id: str, days: int = 14):
     return _act(availability_store.free_times, plan_id, user_id, days)
 
 
+@router.get("/{plan_id}/nearby")
+def get_nearby(plan_id: str, user_id: str):
+    """Nearby places with a table for the plan's day, time and party (C14): looked up, nothing saved."""
+    from app.services import nearby
+    return _act(nearby.find, plan_id, user_id)
+
+
+@router.post("/{plan_id}/nearby/{place_id}")
+def pick_nearby(plan_id: str, place_id: str, user_id: str):
+    """Add a nearby place to the plan; a guest's pick is suggested to the organizer too."""
+    from app.services import nearby
+    return _act(nearby.pick, plan_id, user_id, place_id)
+
+
 @router.post("/{plan_id}/complete")
 def complete_plan(plan_id: str, user_id: str, background: BackgroundTasks):
     """The organizer marks a booked plan as done; SeatAll then learns from it in the background."""

@@ -129,6 +129,10 @@ export type Rhythm = {
   last_at: string | null; days_since: number | null; overdue: boolean;
   usually?: { key: string; name: string; count: number }[];   // a group's usual kinds of outing (past outings)
 };
+// Curated events (C6): the best events of the next two weeks for one of your groups (or just you), counts only.
+export type CuratedEvent = { id: string; title: string; category?: string; when: string; venue?: string | null; price?: string | null;
+  is_free?: boolean | null; link?: string | null; fits?: string | null; confirmed?: boolean };
+export type CuratedSection = { kind: "group" | "you"; group_id: string | null; name: string | null; conversation_id: string | null; events: CuratedEvent[] };
 export type Noticed = { group_id: string; group_name: string; conversation_id: string | null; rhythm: Rhythm; faces: string[] };
 export type Together = { nights_out: number; rhythm: Rhythm; outings: { plan_id: string; title: string; venue: string | null; start_at: string }[] };
 
