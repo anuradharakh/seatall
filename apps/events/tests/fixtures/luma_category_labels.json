@@ -1,0 +1,1041 @@
+{
+ "about": "Hand-labelled Luma events (public listings, captured 2026-11-02): the category we want, or drop. Draft labels by Claude, to be reviewed by Alberto. Used by app.category_report and tests/test_luma_category.py.",
+ "events": [
+  {
+   "event_id": "evt-Ex22KsBObtrEikk",
+   "title": "1871 Events: Tech The Halls Holiday Party",
+   "venue": null,
+   "hosts": [
+    "1871 Events"
+   ],
+   "calendar": "1871 Events",
+   "queries": [
+    "dance party",
+    "live music",
+    "tech"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-DDhlhHtb8DzK7gZ",
+   "title": "2026 Holiday Party",
+   "venue": "Harry Caray's Italian Steakhouse",
+   "hosts": [
+    "Sebastiaan Gybels"
+   ],
+   "calendar": "Chicago CISO of the Year",
+   "queries": [
+    "dance party",
+    "tech"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-FuRNXiT1CVDi8KP",
+   "title": "2026 IBM Storage Scale User Group Meeting at Supercomputing 2026 in Chicago!",
+   "venue": "IBM Chicago Office",
+   "hosts": [
+    "Paul Zakoor"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club",
+    "tech",
+    "wellness"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-C6nt3qLmGM5FnGp",
+   "title": "2026 Shortcut 100 Film Festival: Awards & Closing Night 🌸",
+   "venue": null,
+   "hosts": [
+    "Rujanee at Pixquid",
+    "Jared Hoffa",
+    "Oksana Sudoma"
+   ],
+   "calendar": "PIXQUID EVENTS",
+   "queries": [
+    "film"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-orx5WBNpfDLppHd",
+   "title": "34th Annual Whimsy Games",
+   "venue": "Movement on Montrose",
+   "hosts": [
+    "First Step Social Club"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party",
+    "live music",
+    "run club"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-xG7vo0MFAjE3w7T",
+   "title": "5TH ANNUAL TURKEY TROT",
+   "venue": "The Garage Chicago Gym - Group Training",
+   "hosts": [
+    "The Garage Chicago"
+   ],
+   "calendar": "The Garage Chicago",
+   "queries": [
+    "food",
+    "run club"
+   ],
+   "label": "sports"
+  },
+  {
+   "event_id": "evt-g5EJUGH0f75hCET",
+   "title": "(AAIF Chicago) The State of AI: From Hype to Production-Ready Agentic Systems",
+   "venue": "Microsoft Midwest District",
+   "hosts": [
+    "Indira Pai",
+    "Agentic AI Foundation",
+    null
+   ],
+   "calendar": "AAIF Community Chicago",
+   "queries": [
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-u8JCLxBTDauarqU",
+   "title": "Afternoon Yoga For All",
+   "venue": "Homegrown Studio",
+   "hosts": [
+    "Looch Yoga"
+   ],
+   "calendar": "Homegrown Studio Yoga",
+   "queries": [
+    "art"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-YRWlJOkrHdVEp2q",
+   "title": "AI Leader + Dev Social: Chicago",
+   "venue": "Ranalli's Pizza Bar - West Loop, Chicago",
+   "hosts": [
+    "Zach Strack",
+    "Brad",
+    null,
+    "Lindsay Franklin",
+    "Thomas Halloran"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "tech"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-HKkaZLysDC9sB3E",
+   "title": "An Evening with Imagen Radiology at RSNA 2026: Bulls vs. Knicks",
+   "venue": "United Center",
+   "hosts": [
+    "Avish Patel"
+   ],
+   "calendar": "Imagen Technologies",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-BTKm9GUJOx6MT01",
+   "title": "Art & Longevity: An Evening at the Photography Museum",
+   "venue": "Museum of Contemporary Photography",
+   "hosts": [
+    "Longevity Cities",
+    "Laura Pezza"
+   ],
+   "calendar": "Longevity Cities",
+   "queries": [
+    "art"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-ZYTbYVzxEO20a6c",
+   "title": "At the Table x Matilda",
+   "venue": "Matilda Restaurant",
+   "hosts": [
+    "Nylani R"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food"
+   ],
+   "label": "food_drink"
+  },
+  {
+   "event_id": "evt-bQVJIHNxDE4NonL",
+   "title": "Bears Watch Party with Bleacher Nation & Ankin Law",
+   "venue": "Jefferson Tap & Grille",
+   "hosts": [
+    "Connor Allen",
+    "Michael Cerami"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-zf3kxKgtTel9XI8",
+   "title": "Becker’s Chicago: Exclusive Michelin Dinner | BOKA",
+   "venue": "Boka",
+   "hosts": [
+    "Anka"
+   ],
+   "calendar": "Team_ankaHealth.ai",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-fbDC0zzCk2ux3Wl",
+   "title": "Bits In Bio Presents, Billiards and Brews in Chicago",
+   "venue": "Lincoln Tap Room",
+   "hosts": [
+    "Aaron Blotnick",
+    "Garrett Arrowsmith",
+    "Eric Gobst"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club",
+    "tech",
+    "wellness",
+    "wine"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-sa61qNE8faxjjAq",
+   "title": "Body Gratitude Brunch, Collaging & Photoshoot",
+   "venue": "Present Company",
+   "hosts": [
+    "Gorls Who Eat",
+    "Audrey Connelly"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food",
+    "wellness"
+   ],
+   "label": "food_drink"
+  },
+  {
+   "event_id": "evt-AAoMVFKAvOQ0OiF",
+   "title": "Books & Bottles",
+   "venue": "Birch Road (Lincoln Park)",
+   "hosts": [
+    "Season Crawford"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "wine"
+   ],
+   "label": "food_drink"
+  },
+  {
+   "event_id": "evt-EjTHQzxp3IorK7f",
+   "title": "BREW TO THE RHYTHM",
+   "venue": null,
+   "hosts": [
+    "djeddie Santiago"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party",
+    "live music"
+   ],
+   "label": "music"
+  },
+  {
+   "event_id": "evt-N7BzU4AMjqh5BFp",
+   "title": "Brunch with Founders",
+   "venue": null,
+   "hosts": [
+    "Joel Medina"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food",
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-SjssQ9beAtDuLH1",
+   "title": "Build & Tell - Chicago (Claude Code Meetup)",
+   "venue": "Bitter Pops",
+   "hosts": [
+    "Build & Tell"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-iM7JUp04XlOEng1",
+   "title": "Captello Rooftop Happy Hour",
+   "venue": "VU Rooftop",
+   "hosts": [
+    "Captello"
+   ],
+   "calendar": "Captello",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-I0nTZExUEWe5YrI",
+   "title": "Chicago 30s/40s Mixer at the Art Institute of Chicago",
+   "venue": "The Art Institute of Chicago",
+   "hosts": [
+    "Early Burdz"
+   ],
+   "calendar": "Early Burdz",
+   "queries": [
+    "art"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-sXdU3K43Xmbhj2A",
+   "title": "Chicago Sprint Club",
+   "venue": null,
+   "hosts": [
+    "Nathan Banuelos",
+    "Olivia Paige",
+    "Eliana Meligas",
+    "Tony Pascolla",
+    "Eric Frontzak"
+   ],
+   "calendar": "Chicago Sprint Club",
+   "queries": [
+    "run club"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-JqIQ3O6dEw448lg",
+   "title": "Chicago ~ Women in Recruiting Choc-Tail Hour at Hotel Chocolat",
+   "venue": "Hotel Chocolat",
+   "hosts": [
+    "Edie Greenberg",
+    "Talent Collective"
+   ],
+   "calendar": "Talent Collective",
+   "queries": [
+    "dance party"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-6Kh3OD07lE1lUd4",
+   "title": "Chicken & Waffles with Herbal Alchemy",
+   "venue": "Fabrik Chicago",
+   "hosts": [
+    "Joshua Magee"
+   ],
+   "calendar": "Herbal Alchemy",
+   "queries": [
+    "food"
+   ],
+   "label": "food_drink"
+  },
+  {
+   "event_id": "evt-mdZt5ylkQyr1Qq1",
+   "title": "Color & Crunch: Chicago’s New Kind of Night Out",
+   "venue": null,
+   "hosts": [
+    "Elajah Esco",
+    "Studio15 Chicago"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-QRC7D7UoAFU0hlQ",
+   "title": "Communication That Moves The Needle",
+   "venue": "The Ivy Hotel",
+   "hosts": [
+    "Wanda Williamson-Jackson"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-KO2DP12QbThwI7W",
+   "title": "Dance 4 a Cause",
+   "venue": null,
+   "hosts": [
+    "alex azul"
+   ],
+   "calendar": "dreamland",
+   "queries": [
+    "art",
+    "dance party",
+    "live music"
+   ],
+   "label": "music"
+  },
+  {
+   "event_id": "evt-ISiFhLh4RjteVhD",
+   "title": "Dinner & Dialogue with Confido Health",
+   "venue": null,
+   "hosts": [
+    "Kevin Iraheta",
+    "Raihan Faroqui"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-bvOJJob3L15CIaC",
+   "title": "Endless Imagination: A Solo Exhibition by Jason Hayth",
+   "venue": "Dragonfly Gallery and Creative Spaces",
+   "hosts": [
+    "Jason Hayth"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-Y8BklfyMJ48uxDB",
+   "title": "Finance Leaders Dinner | Chicago — Hosted by Taxwire",
+   "venue": null,
+   "hosts": [
+    "laura",
+    "Max Beauroyre",
+    "Pau Grabuleda",
+    "Steve Lorenzo"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art",
+    "food",
+    "wine"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-tCoHzprNU3eCLtg",
+   "title": "Ghar More Pardesiya (extended version) Kathak Session",
+   "venue": null,
+   "hosts": [
+    "Chicago Kathak"
+   ],
+   "calendar": "Chicago Kathak",
+   "queries": [
+    "dance party"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-3ld09vVmSXgJTmS",
+   "title": "GIRL DINNER ✨",
+   "venue": null,
+   "hosts": [
+    "CLUB SAMMY"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-R8vkP98WTjzvUiF",
+   "title": "Gonzalez Group 5K Run Walk",
+   "venue": "Montrose Beach",
+   "hosts": [
+    "RJ Curington",
+    "Luis"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "live music",
+    "run club",
+    "wellness"
+   ],
+   "label": "sports"
+  },
+  {
+   "event_id": "evt-sDTYIFHJ0Tyboz3",
+   "title": "Happy Hour | Chicago Sports Tech",
+   "venue": "PB&J: Pizza Beer and Jukebox",
+   "hosts": [
+    "Mike Lynch"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food",
+    "tech"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-ENTWRgxY0jsWZNQ",
+   "title": "Heart And Soul “The Tasting” By Chef Dee",
+   "venue": null,
+   "hosts": [
+    "Detra Walker",
+    "Tatiana Frankl",
+    "Byron Walker"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food",
+    "live music"
+   ],
+   "label": "food_drink"
+  },
+  {
+   "event_id": "evt-WLokLe9HYW5XEXL",
+   "title": "Hops & Flops: Happy Hour with VAST & ByteBridge",
+   "venue": "Fatpour McCormick: Ultimate Chicago Sports Bar",
+   "hosts": [
+    "VAST Data",
+    "ByteBridge Event"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club",
+    "tech"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-zT5sAvJ6aKlk37F",
+   "title": "Hyde Park Venture Partners Founder Breakfast Club ☕",
+   "venue": null,
+   "hosts": [
+    "Caroline McManus",
+    "Greg Barnes",
+    "Guy Turner",
+    "Allison Lechnir",
+    "Parker Hanks",
+    "William Robinson"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food",
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-UYDLbxbZ5AR2IPX",
+   "title": "Intro to Backgammon @ Last Place on Earth",
+   "venue": "Last Place on Earth",
+   "hosts": [
+    "Second City Backgammon Club"
+   ],
+   "calendar": "Second City Backgammon Club",
+   "queries": [
+    "run club"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-lNBMqEzUmYZIiAJ",
+   "title": "Invest Ghana Business Roundtable",
+   "venue": "mHUB",
+   "hosts": [
+    "Ghana National Council of Chicago",
+    "Region 17",
+    "Rosca",
+    "Maabena"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-PrA7YaCFcyvgPl6",
+   "title": "I Saw The TV Glow Film Discussion",
+   "venue": "Larry's at The Lawrence House",
+   "hosts": [
+    "Chicago Movie Club"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "film",
+    "run club"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-HJKCzClNrPjzp6a",
+   "title": "Jalsa Social: A Festival Of Lights",
+   "venue": null,
+   "hosts": [
+    "Eliza ",
+    "Mehal House"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art",
+    "dance party",
+    "food",
+    "live music"
+   ],
+   "label": "festival_celebration"
+  },
+  {
+   "event_id": "evt-Z8McMYDYAYr0hQM",
+   "title": "JT Bingo Bash",
+   "venue": null,
+   "hosts": [
+    "Tricia"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party",
+    "live music"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-AQMjBfzqDWNKKCn",
+   "title": "Karaoke Night ✨",
+   "venue": null,
+   "hosts": [
+    "CLUB SAMMY"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party",
+    "live music",
+    "run club"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-masLw3P2WkSeCN8",
+   "title": "Kellogg VC, Founder, and Operator Fall Alumni Happy Hour",
+   "venue": "West Loop",
+   "hosts": [
+    "Percy Sukavut",
+    "Ana Bolio",
+    "Mia Hirsch"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-5W1salNqnGJHXTy",
+   "title": "Kit Kat Club - Holiday Menu Launch Party! <3",
+   "venue": "Kit Kat Club",
+   "hosts": [
+    "2 Girls 1 Windy City"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party",
+    "run club"
+   ],
+   "label": "food_drink"
+  },
+  {
+   "event_id": "evt-oo7F4nJMNz34NnX",
+   "title": "Knightcap at Union Padel",
+   "venue": "Union Padel Club",
+   "hosts": [
+    "Knightcap Chess Club",
+    "Hamza",
+    "Christina Appleton",
+    "Fabian Gosselin"
+   ],
+   "calendar": "KNIGHTCAP Chicago",
+   "queries": [
+    "run club"
+   ],
+   "label": "sports"
+  },
+  {
+   "event_id": "evt-NgC42VenHoiUZe9",
+   "title": "Koios Medical Customer Appreciation & Anniversary Event",
+   "venue": "The Scout Waterhouse + Kitchen",
+   "hosts": [
+    "Chad McClennan"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-qz1zlsSr2X9jJNG",
+   "title": "Kpop Club Night in Chicago Dec 4",
+   "venue": "Stereo Nightclub",
+   "hosts": [
+    "Kpop Club Night USA"
+   ],
+   "calendar": "KPOP CLUB NIGHT",
+   "queries": [
+    "dance party",
+    "live music",
+    "run club"
+   ],
+   "label": "music"
+  },
+  {
+   "event_id": "evt-3JKJFFyefw3fqTl",
+   "title": "LAN JAM",
+   "venue": null,
+   "hosts": [
+    "Ferris Chicago",
+    "Dev Bharel"
+   ],
+   "calendar": "Ferris Chicago Events",
+   "queries": [
+    "run club",
+    "tech",
+    "wellness"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-4ZAkveEwOWPziIX",
+   "title": "MINI-GAME BATTLE PARTY! (GameShow Labs X House Party Hotline)",
+   "venue": "Bar Moxy",
+   "hosts": [
+    "Sunny Shah"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "dance party"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-FKHnCGz9QIraPB2",
+   "title": "Oncology Dinner in Chicago",
+   "venue": "The Palm - Chicago",
+   "hosts": [
+    "Parker Patton"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-KoT0vVtHl6tjjcy",
+   "title": "One Concept, More Possibilities | Meshy × MassPersona",
+   "venue": null,
+   "hosts": [
+    "Meshy AI",
+    "MassPersona"
+   ],
+   "calendar": "Meshy AI",
+   "queries": [
+    "live music",
+    "tech"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-6l94UvOQByZUo9A",
+   "title": "PACE Alumni Happy Hour",
+   "venue": null,
+   "hosts": [
+    "Elizabeth Andie",
+    "Maya Nevels"
+   ],
+   "calendar": "PACE",
+   "queries": [
+    "film",
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-OAjI0gLfC94E6AE",
+   "title": "PMM Dinner in Chicago | Blue Manta x Troupe",
+   "venue": "MingHin Cuisine - Lakeshore East",
+   "hosts": [
+    "Blue Manta Consulting"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-EFWX4f8v9Z91tY3",
+   "title": "Polsky Exchange Fireside Chat with Chef Erick Williams",
+   "venue": "Polsky Exchange North",
+   "hosts": [
+    "Barbara Agyapong",
+    "Isra Omar"
+   ],
+   "calendar": "Polsky Center for Entrepreneurship and Innovation",
+   "queries": [
+    "food",
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-vpNUCCU764cQtYb",
+   "title": "RSNA 2026: Tacos & Cocktails with Imagen Radiology",
+   "venue": "Frontera Grill",
+   "hosts": [
+    "Avish Patel"
+   ],
+   "calendar": "Imagen Technologies",
+   "queries": [
+    "food",
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-6LCOhHD6KTlwUJi",
+   "title": "Run Club - Chicago Sports Tech",
+   "venue": "Oak Street Beach",
+   "hosts": [
+    "Mike Lynch"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "run club",
+    "tech"
+   ],
+   "label": "social"
+  },
+  {
+   "event_id": "evt-GtsvtCgxT2pZSWO",
+   "title": "Scripture & Sweat: Bible Study And Mat Workout",
+   "venue": "Solarium Oak Park",
+   "hosts": [
+    "Amber Pugh"
+   ],
+   "calendar": "Scripture & Sweat",
+   "queries": [
+    "live music",
+    "wellness"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-h9eWEqCqszBpHGh",
+   "title": "Seeing Sounds Book Launch",
+   "venue": "Da Book Joint",
+   "hosts": [
+    "Rashieda"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art",
+    "live music"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-GUb6os6a4GVCVyf",
+   "title": "Standing Room Only: The Official NYC Fintech Women Chicago Chapter Launch Party",
+   "venue": null,
+   "hosts": [
+    "NYC Fintech Women",
+    "Shana Leyva",
+    "John Thomas Lang",
+    "Roopa Chander"
+   ],
+   "calendar": "NYC Fintech Women",
+   "queries": [
+    "dance party",
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-de887WqZ0WMxc38",
+   "title": "Startup Pitch Events Chicago: 5 Founders on Stage",
+   "venue": "Joy District",
+   "hosts": [
+    "Ascent Valley"
+   ],
+   "calendar": "Ascent Valley Community Events",
+   "queries": [
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-pjNVr7i4gfpTqtZ",
+   "title": "The Bling Ring Film Discussion",
+   "venue": "Larry's at The Lawrence House",
+   "hosts": [
+    "Chicago Movie Club"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "film",
+    "run club"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-Mu5ywDoUyb8v2zH",
+   "title": "THE CITY: Solo Exhibition Opening Reception",
+   "venue": null,
+   "hosts": [
+    "Xilin Wei"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art"
+   ],
+   "label": "arts_culture"
+  },
+  {
+   "event_id": "evt-72jmVR8QkYuisob",
+   "title": "The Future of AI in Customer Analytics: Chicago",
+   "venue": "LUXBAR",
+   "hosts": [
+    "Jack Ready",
+    "Megan Fiorendino",
+    "Hardik Gupta"
+   ],
+   "calendar": "aiRA by Capillary",
+   "queries": [
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-SaZZRqJReUjiaOK",
+   "title": "The Songs That Raised Us - Disney Night",
+   "venue": null,
+   "hosts": [
+    "Andréa Ranae"
+   ],
+   "calendar": "The Songs That Raised Us",
+   "queries": [
+    "live music"
+   ],
+   "label": "music"
+  },
+  {
+   "event_id": "evt-n3Cylkib69zv6gs",
+   "title": "The Trust Gap: An Evening of Conversation and Community",
+   "venue": "Haymarket House",
+   "hosts": [
+    "Alexandra Prassas, PhD",
+    "Angela Howard"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "live music"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-ntOOZ8lgTPCE1K0",
+   "title": "Third Person VIP Operators Dinner | Chicago",
+   "venue": "Chicago Cut Steakhouse",
+   "hosts": [
+    "Matt Hertz",
+    "Katie Lentile"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-olCWwX5bQiVvQwB",
+   "title": "Volunteer with Little Brothers - Friends of the Elderly (Volunteering Untapped Chicago)",
+   "venue": null,
+   "hosts": [
+    "Lucia Mourad"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-0ygAERzHc0xRsIV",
+   "title": "West Town Best Town: A Chamber Leadership Academy Panel",
+   "venue": "West Town Chicago Chamber of Commerce",
+   "hosts": [
+    "West Town Chamber of Commerce"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "art"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-BZN21f9LuGZHlW2",
+   "title": "Women Founders and Business Owners Lunch, Chicago Loop",
+   "venue": null,
+   "hosts": [
+    "Dawn Jain"
+   ],
+   "calendar": "Personal",
+   "queries": [
+    "food",
+    "run club"
+   ],
+   "label": "drop"
+  },
+  {
+   "event_id": "evt-AEYA9ykuTe5OTqn",
+   "title": "Worship Night | Come to the Well",
+   "venue": "Green Tomato Cafe",
+   "hosts": [
+    "Wellspring Youth United"
+   ],
+   "calendar": "Wellspring Youth United",
+   "queries": [
+    "food",
+    "live music",
+    "wellness"
+   ],
+   "label": "drop"
+  }
+ ]
+}

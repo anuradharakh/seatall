@@ -9,6 +9,7 @@ import asyncio
 from datetime import date, timedelta
 
 from app.events import Event, map_category
+from app.scope import is_work
 from app.sources.base import Window
 from app.sources.luma import settings
 from app.sources.luma.client import connect, search_args, search_events
@@ -24,6 +25,20 @@ def windows(start: date, days: int, size: int) -> list[tuple[date, date]]:
         out.append((day, last))
         day = last + timedelta(days=1)
     return out
+
+
+def luma_category(title: str, hosts: list[str], calendar: str | None, queries: list[str]) -> str:
+    """Our category for a Luma event, which has none of its own. `other` (dropped by the scope filter) for a work event:
+    found by a work query, or work words in the title, hosts or the calendar it is listed on. Otherwise what the title
+    says, else the most specific query that found it."""
+    if settings.WORK_QUERIES & set(queries) or is_work(" | ".join(t for t in (title, *hosts, calendar) if t)):
+        return "other"
+    named = map_category(title)
+    if named != "other":
+        return named
+    ordered = sorted((q for q in queries if q in settings.QUERY_CATEGORY), key=lambda q: settings.QUERY_ORDER.index(q)
+                     if q in settings.QUERY_ORDER else len(settings.QUERY_ORDER))
+    return settings.QUERY_CATEGORY[ordered[0]] if ordered else "other"
 
 
 class LumaAdapter:
@@ -72,7 +87,7 @@ class LumaAdapter:
         if luma is None or luma.location_type == "online" or not window.contains(luma.start_at.date()):
             return None                                               # no id/title/time, an online event, or out of the window
         queries = list(item.get("_queries") or [])
-        category = next((settings.QUERY_CATEGORY[q] for q in queries if q in settings.QUERY_CATEGORY), None) or map_category(luma.title)
+        category = luma_category(luma.title, luma.hosts, (item.get("calendar") or {}).get("name"), queries)
         hosts = ", ".join(luma.hosts[:2])
         try:
             return Event(

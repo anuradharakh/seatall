@@ -87,12 +87,13 @@ def test_a_failing_query_is_partial_and_all_failing_is_an_error():
         adapter(FakeLuma(BODIES, failing={"food", "jazz", "tech"})).fetch(WINDOW)
 
 
-def test_a_raw_entry_becomes_an_official_event_with_the_category_of_the_query_that_found_it():
+def test_a_raw_entry_becomes_an_official_event_with_the_category_its_title_names_else_the_query_that_found_it():
     luma = adapter(FakeLuma(BODIES))
     items = {i["api_id"]: i for i in luma.fetch(WINDOW)}
-    event = luma.normalize(items["evt-kOMj2YMN7HUirpl"], WINDOW)
-    assert (event.source, event.confidence, event.category) == ("luma", "official", "music")
+    event = luma.normalize(items["evt-kOMj2YMN7HUirpl"], WINDOW)                              # "Spoonerism Chicago Popup", found by jazz
+    assert (event.source, event.confidence, event.category) == ("luma", "official", "food_drink")
     assert event.url.startswith("https://luma.com/") and event.source_id == "evt-kOMj2YMN7HUirpl" and event.source_url == event.url
+    assert luma.normalize(items["evt-mMHNUJQH5me8M1H"], WINDOW).category == "music"         # a title with no category words
     techs = [i for i in items.values() if i["_queries"] == ["tech"]]
     assert techs and all(luma.normalize(t, WINDOW).category == "other" for t in techs)         # dropped later by the scope filter
 

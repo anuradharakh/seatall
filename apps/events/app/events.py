@@ -27,12 +27,14 @@ _CATEGORY_WORDS = (
     ("food_drink", ("food", "drink", "dining", "restaurant", "brunch", "tasting", "beer", "wine", "cocktail", "pop-up", "popup", "supper")),
     ("comedy_theatre", ("comedy", "theatre", "theater", "musical", "improv", "stand-up", "standup")),
     ("music", ("music", "concert", "jazz", "blues", "band", "dj ", "tour", "symphony", "opera", "live at", "festival of music")),
-    ("social", ("meetup", "meet-up", "trivia", "game night", "board game", "run club", "block party", "mixer", "social club", "get-together", "get together", "happy hour", "karaoke", "open mic", "watch party")),
+    ("social", ("meetup", "meet-up", "trivia", "game night", "board game", "run club", "block party", "mixer", "social club", "get-together", "get together", "happy hour", "karaoke", "open mic", "watch party", "bingo")),
     ("festival_celebration", ("festival", "fest", "celebration", "parade", "holiday", "market", "christkindl", "lights", "halloween", "diwali", "pride")),
-    ("sports", ("sport", "game", "marathon", "bulls", "bears", "cubs", "blackhawks", "fire fc")),
+    ("sports", ("sport", "5k", "run walk", "turkey trot", "padel", "pickleball", "game", "marathon", "bulls", "bears", "cubs", "blackhawks", "fire fc")),
     ("family", ("family", "kids", "children", "zoo")),
     ("arts_culture", ("art", "museum", "exhibit", "gallery", "film", "culture", "history", "tour of")),
 )
+# Short words that must start a word: "art" is in "startup" and "party", "band" in "husband", "game" in "endgame".
+_WORD_START = {"art", "band", "game", "tour"}
 
 
 def clean_text(value, limit: int) -> str | None:
@@ -64,7 +66,7 @@ def map_category(*labels) -> str:
     """Our category for a source's own labels (category names, title); `other` when nothing matches."""
     blob = " ".join(str(x).lower() for x in labels if x)
     for category, words in _CATEGORY_WORDS:
-        if any(w in blob for w in words):
+        if any(re.search(rf"\b{w}", blob) if w in _WORD_START else w in blob for w in words):
             return category
     return "other"
 
