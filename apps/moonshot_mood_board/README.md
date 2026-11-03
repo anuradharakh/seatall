@@ -48,6 +48,7 @@ For this capstone we use the lowest-risk approach that still uses Places photos:
 4. Request `authorAttributions` with photos, and show attribution if a photo appears in the app.
 5. Hard negatives and any demo venues that need persistent images use photos we own or have a license for (our own, Wikimedia / Flickr Creative Commons with the license recorded, partner-supplied).
 6. State in the capstone writeup that photos were fetched at run time and not stored.
+7. **One exception (2026-11-02, for review by Minhae):** a demo screenshot of the app's own cards in the root `README.md` may show Places photos, with a caption saying they are loaded live from Google Places, belong to their contributors, and are shown for demonstration. Nothing else is stored.
 
 Other sources considered: the Yelp Open Dataset (academic, non-commercial; photos plus Ambience labels, useful to validate the method, but it probably does not cover Chicago and must not feed anything that ships) and structured Places attributes with venue-written text as a photo-free baseline.
 
