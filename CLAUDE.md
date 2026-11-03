@@ -119,6 +119,6 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 - **Availability-first:** partly done in S24d: `scout_venues` checks the top 5 places for a table before they're shown (`app/services/venue_scout.py`). Every demo restaurant has dinner seatings (17:00, 18:30, 20:00, 21:30); brunch (10:00, 11:00) and lunch (every 30 minutes, 12:00–15:00) only where Google's `servesBrunch` / `servesLunch` say so (a fixed share by place ID when Google doesn't say), picked once at the venue's first registration. Still open: brunch only on weekends needs a day-of-week column on `booking.slot_templates`.
 - Booking needs at least one vote and the top choice (a tie for the top is fine), in chat and on the button (decided 2026-10-26; `plan_status.vote_refusal`). The organizer's "Remind to vote" is built (button and `@SeatAll remind everyone to vote`, PR #34).
 - Tagging friends in chat; web screens for notes; group rename; starting a plan from plain chat.
-- `ChatRequest.user_id` and `agents/context.py` default to `"user_001"` (no longer exists) → S12.
+- `/chat` needs a real user since A3 (no `"user_001"` fallback); proving who they are waits for S12 login.
 - Four real emails remain in git history (`tests/fixtures/mock_users.py` was fixed in 688f5de); removing them needs a history rewrite and force-push, which needs Anu's approval.
 - `make migrate-redo` and `make db-reset` wipe the dev database (keep using `make reset-demo` for a clean chat).

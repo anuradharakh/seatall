@@ -6,7 +6,7 @@ from typing import Optional
 
 class ChatRequest(BaseModel):
     group_id: str = "demo_group"
-    user_id: str = "user_001"
+    user_id: str                      # who is sending: a real SeatAll user (A3; S12 login replaces the user picker)
     message: str
     # The IANA timezone of the device sending this message (e.g. "America/New_York").
     # Decides what "today"/"tomorrow"/"next Thursday" mean for THIS user — someone

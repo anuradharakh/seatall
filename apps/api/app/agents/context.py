@@ -19,7 +19,7 @@ def current_ids(config: RunnableConfig) -> tuple[str, str]:
     the agent's memory key: that is `thread_id`, which is the plan's id once the chat has a plan.
     """
     cfg = (config or {}).get("configurable", {}) or {}
-    user_id = cfg.get("user_id") or "user_001"
+    user_id = cfg.get("user_id") or ""          # no made-up fallback person (A3): a tool with no user acts for nobody
     chat_id = cfg.get("chat_id") or cfg.get("group_id") or cfg.get("thread_id") or "default"
     return user_id, chat_id
 

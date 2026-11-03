@@ -207,9 +207,20 @@ def availability(user_ids: str, days_ahead: int = 7):
 SORRY = "Sorry, I couldn't finish that. Please try again."
 
 
+def _known_user(user_id: str) -> None:
+    """The sender must be a real SeatAll user (A3): no fallback person, no ghost runs."""
+    from app.data import directory
+    if user_id in directory.USERS:
+        return
+    directory.refresh()                     # someone added since the 30 s cache was filled
+    if user_id not in directory.USERS:
+        raise HTTPException(status_code=400, detail="Unknown user: pick who you are first.")
+
+
 @app.post("/chat")
 def chat(req: ChatRequest):
     from app.agents.runner import run_agent
+    _known_user(req.user_id)
     try:
         result = run_agent(req.user_id, req.group_id, req.message, req.user_timezone)
     except Exception:
@@ -236,6 +247,7 @@ def chat_stream(req: ChatRequest):
     """Same agent as /chat, but streams each real step as the agent runs (Server-Sent Events), then a final
     'result' event with the reply and venues. A turn that fails ends with an 'error' event, not a broken stream."""
     from app.agents.runner import run_agent_stream
+    _known_user(req.user_id)
 
     def agent_events():
         try:
