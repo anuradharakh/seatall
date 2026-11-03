@@ -161,8 +161,22 @@ GCP (S3, S11, S13, BK7) stays where it is: Anu's call, and nothing here depends 
 
 ## 6. What we need from people
 
-- **Team:** the verdicts in §1 (especially the drops), the stale-plan rule (D4), A4 (plans from plain chat), and the
-  still-open majority Book rule (B-V8, not in this plan).
-- **Anu:** the session design for S12 (C8 and C9 wait for push notifications); events seed approach (D1).
-- **Alberto:** booking seed with brunch/lunch (D2) and the failing test (D3).
-- **Minhae:** owns the manual run (L4) and reviews §4.1 for cases we missed.
+Updated 2026-11-03, after P5. What blocks the plan now: **Anu's session design (P6)** and **Minhae's two-browser run (P7)**.
+
+- **Anu:**
+  - **Blocks P6:** the session design for S12 login (C2). Our proposal is email + password for the test people (one shared dev password), Google sign-in, and cookie sessions. Anu approves or changes it because it adds a sessions table and changes how every endpoint knows who is calling. Until it lands, the user picker stands in and `user_id` travels in the URL, so A3 and E29–E30 stay partly open.
+  - **GCP (S3, S11, S13, BK7):** her explicit approval, before anything is deployed. Nothing in this plan needs it; BK8 follows it.
+  - **Reviews:** every change before it merges (now PR #55: C14, C6; no schema).
+  - **Later, with push notifications (her schema):** C8 `group_members.nudges_muted_at`, C9 `users.notification_prefs`, and the B-V7 plan-less trigger, so the rhythm nudge can appear inside the group chat.
+  - **Her call, optional:** removing the four real emails from git history. It needs a history rewrite and a force-push.
+- **Minhae:**
+  - **Blocks P7:** owns the L4 two-browser run: S10 (the pre-run is in QA_TEST_PLAN §7), E26–E28, and the E42 dietary-privacy checklist (§5d). It covers what tests can't: two people live at once, how it feels, and the wording.
+  - Reviews §4.1 for cases we missed. Still open: E3, E4, E6, E17, E19, E25, E27.
+- **Team:**
+  - The majority Book rule (B-V8). Today's rule stays until decided: at least one vote and the top choice.
+  - Whether 1:1 chats ever come back (B-V5; dropped as C10).
+  - Privacy and retention before C12 (what friends may see) and C15 (delete account, S19).
+- **Done, nothing waiting:**
+  - **Alberto:** D2 settled (`make demo` re-registers the venues with brunch and lunch) and D3 fixed.
+  - **Anu:** D1 built (`make seed-events`).
+  - **Team:** the §1 verdicts, D4 and A4 decided (2026-11-02).
