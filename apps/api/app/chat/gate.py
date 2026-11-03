@@ -117,6 +117,10 @@ def _log(conversation_id: str, user_id: str, text: str, d: GateDecision, latency
 
 def gate_then_run(conversation_id: str, user_id: str, text: str, user_timezone: str | None, message_id: int | None) -> None:
     """Background task: ask the gate, and run the agent on this message only if it says so."""
-    from app.chat import agent_runner
-    if decide(conversation_id, user_id, message_id, text).run:
+    from app.chat import agent_runner, offer
+    d = decide(conversation_id, user_id, message_id, text)
+    if d.run:
         agent_runner.run_for_message(conversation_id, user_id, text, user_timezone, message_id)
+    elif d.reason == "jev":
+        # not a request to SeatAll; friends agreeing on an outing get one offer to start a plan (A4)
+        offer.maybe_offer(conversation_id, user_id, message_id, text)
