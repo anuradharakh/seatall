@@ -23,7 +23,6 @@ Say what you're after in the group chat, as loose as *"somewhere cozy"* or as ex
 - [How we work](#how-we-work)
 - [Docs](#docs)
 - [Troubleshooting](#troubleshooting)
-- [Team](#team)
 
 ## Why we built it
 
@@ -287,14 +286,3 @@ Start at [`docs/README.md`](docs/README.md). The ones you'll use most:
 | Tests fail with "database not reachable" | Run `make db-up` |
 
 </details>
-
-## Team
-
-Minhae, Anu, Beste and Alberto, at the University of Chicago.
-
-| Who | What they own |
-|---|---|
-| Minhae | Project manager, and the mood board |
-| Anu | The database, memory, events and deployment |
-| Beste | The agent and the app |
-| Alberto | The booking service, and the Luma and Muse event sources |
