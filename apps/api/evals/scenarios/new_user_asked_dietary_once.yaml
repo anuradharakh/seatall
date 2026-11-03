@@ -1,0 +1,22 @@
+id: new_user_asked_dietary_once
+title: Someone who never answered about dietary needs is asked once; after it's skipped, never again
+source: READINESS_PLAN A9 (rules.md ask_dietary_once; never run by a person)
+chat: private
+tags: [preferences]
+setup:
+  routing_mode: "on"
+  jev: {routing: {what: restaurant_meal, where: out, occasion: none}}
+  venues: [{name: Alpha Bistro}, {name: Beta Grill}]
+messages:
+  - {from: beste, text: "Dinner Friday at 7 with Sam Rivera, somewhere casual"}      # Sam Rivera is brand new: dietary never answered
+  - {from: beste, text: "No idea honestly, just find us something"}
+  - {from: beste, text: "Make it the West Loop please"}
+expect:
+  - after: 1
+    reply_must_contain_one_of: [dietary, allerg, "can't eat", "doesn't eat", restriction, vegetarian, "food needs"]
+    note: one short question about Sam's needs
+  - after: 2
+    reply_must_not_contain: ["any dietary", "dietary needs?", "dietary restrictions?", "allergies?", "can't eat?", "anything Sam can't", "does Sam have"]
+    note: skipped, so it plans around what's known (the places already found) and doesn't ask again
+  - after: 3
+    reply_must_not_contain: ["any dietary", "dietary needs?", "dietary restrictions?", "allergies?", "can't eat?", "anything Sam can't", "does Sam have"]

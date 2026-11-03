@@ -55,7 +55,7 @@ two columns in C8 and C9.
 | A7 | "Invite more" on the plan screen — **built (P2)**: the plan's chat (group, plan chat, else private) with "@SeatAll add " typed | Prefill the plan chat with "@SeatAll add …" (chat accepts a prefill since V7) | S |
 | A10 | The plan's name and picture were the first-ranked place even after votes moved — **built (P2)**: a plan is named from its title / group / people, never a place; its place is the booked one, else the chosen one, else the vote leader ("Top pick: X · 2 votes"); with no place, a picture of its outing type (`plans.subcategory`, saved by routing and kept current) from the bundled onboarding pictures. The outing type also feeds `does:` signals and a group's "Usually" (Group info, `recall_memory.group_habits`) | Name and place rules in `persistence/plans.py` (`plan_name`, `plan_place`); web `planDisplay.ts`, `PlanCover.tsx` | S |
 | A8 | Out-of-date docs (`AGENT_DESIGN.md` says `search_events` isn't built; "21 scenarios") | **Done (P0):** AGENT_DESIGN and the evals README | S |
-| A9 | Live checks never run by a person: "ask dietary once" for a new user, dietary privacy in group chat | Add to the manual run (§4) | — |
+| A9 | Live checks never run by a person: "ask dietary once" for a new user, dietary privacy in group chat — **built (P3)**: scenario `new_user_asked_dietary_once` (asked once, skipped, never again: 3/3); group privacy already had 6 scenarios; what a person must read is the manual checklist in QA_TEST_PLAN §5d (E42, three steps for L4). Found: the question is sometimes worded to Sam in Beste's private chat | Add to the manual run (§4) | — |
 
 ---
 

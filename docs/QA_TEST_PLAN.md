@@ -396,6 +396,16 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E39 | "Let's do something Saturday, any ideas?" in a group whose members love bowling and concerts → SeatAll suggests one or two of them, never says who loves what; once it has asked, no more ideas; "find us dinner" pushes nothing else | L1, L2 | `test_outing_ideas`, scenarios `vague_outing_suggests_interests`, `clear_dinner_ignores_interests` | ✓ |
 | E40 | Events: "what's on" lists only stored events, never offers to book; the organizer's pick becomes an option and sets the time; a guest's pick is saved and its time goes to the organizer as a suggestion; a pick in a later message works by the option id | L1, L2 | `test_choose_event`, scenarios `events_whats_on`, `event_sets_the_time_for_the_organizer`, `guest_picks_event_time_not_set` | ✓ |
 | E41 | "Alpha Bistro is a nightmare to park at for me" → saved as her reason in her words (any reason, no list) and learned as `rejects:…`; "too expensive" joins an earlier "too pricey"; "Anu would find it too far" (said by Beste) saves nothing for anyone | L1, L2 | `test_turn_downs`, scenarios `turn_down_reason_is_noted`, `someone_elses_reason_is_not_noted` | ✓ |
+| E42 | A brand-new person (dietary never answered) is in a food plan → one short question about dietary needs; skipped → planned around what's known, never asked again in that chat | L2, L4 | scenario `new_user_asked_dietary_once` (3/3) | ✓ L2; the wording a person reads: L4 |
+
+**Manual checks for the team's two-browser run (L4, READINESS_PLAN A9).** The scenarios check words; a person checks
+how it reads:
+1. Sign in as Sam Rivera's friend (Beste), plan dinner with Sam: SeatAll asks about dietary needs once, in a way
+   that makes sense to Beste (it asks *her* about Sam, or says it will ask Sam in the plan chat; not "Sam, do you…"
+   in her private chat, seen in 2 of 3 scenario runs, 2026-11-02). Skip it: never asked again.
+2. In the SeatAll Team group chat, plan dinner: the reply names the group's needs only in aggregate ("one vegan,
+   one gluten-free"), never whose they are; then Minhae says "I'm vegan" herself: SeatAll may now say it's hers.
+3. Read both chats as the other person (second browser): nothing private from the first person's profile shows.
 
 Browser end-to-end tests today (`apps/mobile/e2e/`): **E2E-01** sign in from the landing screen; **E2E-02** an invitation
 opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave. They make and remove their own
