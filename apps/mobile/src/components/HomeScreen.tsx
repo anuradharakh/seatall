@@ -8,16 +8,18 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { placeLine, planName } from "../planDisplay";
 import { getMyPlans, getMyPreferences, getNoticed } from "../services/chatApi";
-import { Noticed, PlanSummary } from "../types";
+import { CuratedEvent, CuratedSection, Noticed, PlanSummary } from "../types";
 import { planWhen } from "./cards";
 import { AvatarStack, Body, Button, Card, ComingSoon, Skeleton, toneFor } from "./ui";
+import { CuratedEventCard, sectionTitle, useCurated } from "./CuratedEvents";
 import { PlanCover } from "./PlanCover";
 import { VenuePhoto } from "./VenuePhoto";
 
 // Home (the v2 design handoff, screen 4). Real: the hero's Start a plan, Quick ideas (each opens your private chat
 // with the idea typed in, never sent), Coming up (your next plan) and "SeatAll noticed" (a group past its usual
-// rhythm, readiness plan C7; hidden when there's nothing to notice). Coming soon (decision D3): curated discovery and
-// "What friends are up to"; none invents an event or a friend's activity. The "Set up your preferences" card offers onboarding (B4b).
+// rhythm, readiness plan C7; hidden when there's nothing to notice) and curated events (C6: picked for your most active
+// group from the events list, "Let's go" types it into the chat). Coming soon: "What friends are up to"; nothing invents
+// an event or a friend's activity. The "Set up your preferences" card offers onboarding (B4b).
 
 type Props = {
   userId: string;
@@ -27,7 +29,8 @@ type Props = {
   onViewAll?: () => void;           // the Plans tab
   onSetUpPrefs?: () => void;        // onboarding, offered to someone who has answered nothing (B4b)
   onStartPlan?: () => void;         // "Who's this plan with?" (V5); else straight to the private chat
-  onOpenCurated?: () => void;       // how curated events will work (V6, coming soon)
+  onOpenCurated?: () => void;       // every group's curated events (C6)
+  onGoToEvent?: (sec: CuratedSection, e: CuratedEvent) => void;   // "Let's go": the chat with it typed in
   onPlanInGroup?: (n: Noticed) => void;   // "SeatAll noticed": the group's chat with "@SeatAll " typed in
 };
 
@@ -81,7 +84,9 @@ const STATUS: Record<string, [string, string, string]> = {         // label, bac
   draft: ["Draft", "#EBDDC4", "#3F362E"],
 };
 
-export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated, onPlanInGroup }: Props) {
+export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated, onGoToEvent, onPlanInGroup }: Props) {
+  const curated = useCurated(userId);
+  const firstPicks = curated.sections.find((x) => x.events.length > 0);
   const startPlan = onStartPlan ?? (() => onStartChat());
   const setUp = useSetUpOffer(userId);
   const { noticed, dismiss: dismissNoticed } = useNoticed(userId);
@@ -159,20 +164,24 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         </View>
       )}
 
-      {/* Curated discovery: coming soon */}
+      {/* Curated events (C6): the best events of the next two weeks for your most active group (or you) */}
       <View style={s.section}>
-        <View style={s.sectionHead}><Feather name="star" size={12} color={colors.muted} /><Text style={s.kicker}>SeatAll curated discovery</Text></View>
-        <Pressable style={s.curated} testID="home-curated" onPress={onOpenCurated} disabled={!onOpenCurated}
-          accessibilityRole={onOpenCurated ? "button" : undefined}>
-          <View style={s.curatedGlow} />
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <View style={s.curatedPill}><View style={s.curatedDot} /><Text style={s.curatedPillText}>Curated matches</Text></View>
-            <ComingSoon onDark inline />
+        <View style={s.sectionHead}>
+          <Feather name="star" size={12} color={colors.muted} />
+          <Text style={[s.kicker, { flex: 1 }]}>{firstPicks ? `Picked ${sectionTitle(firstPicks).toLowerCase()}` : "SeatAll curated discovery"}</Text>
+          {!!firstPicks && !!onOpenCurated && <Pressable onPress={onOpenCurated} hitSlop={8} testID="home-curated-all"><Text style={s.link}>See all</Text></Pressable>}
+        </View>
+        {curated.status === "loading" ? <Skeleton height={190} /> : firstPicks ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.smd }} testID="home-curated">
+            {firstPicks.events.map((e) => <CuratedEventCard key={e.id} event={e} onGo={() => onGoToEvent?.(firstPicks, e)} />)}
+          </ScrollView>
+        ) : (
+          <View style={s.curated} testID="home-curated">
+            <View style={s.curatedGlow} />
+            <Text style={s.curatedTitle}>Nights out, picked for your groups.</Text>
+            <Text style={s.curatedSub}>{curated.status === "ok" ? "Nothing on the events list for the next two weeks yet." : "The events list isn't reachable right now."}</Text>
           </View>
-          <Text style={s.curatedTitle}>Hand-picked nights out in Chicago, matched to your group.</Text>
-          <Text style={s.curatedSub}>Events you can say yes to together. Not live yet.</Text>
-          {!!onOpenCurated && <Text style={s.curatedLink}>See how it will work ›</Text>}
-        </Pressable>
+        )}
       </View>
 
       {/* Quick ideas */}
@@ -263,11 +272,7 @@ const useStyles = makeStyles((colors) => ({
   noticedTitle: { fontFamily: fonts.display, fontSize: 24, lineHeight: 27, color: colors.onSurface },
   noticedBody: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.inkSoft },
   curated: { padding: spacing.lg, borderRadius: radius.xl, overflow: "hidden", backgroundColor: "#1C1917", gap: spacing.md, borderWidth: 1, borderColor: "rgba(67,20,7,0.4)" },
-  curatedLink: { fontFamily: fonts.semibold, fontSize: 14, color: "#F1C6A8" },
   curatedGlow: { position: "absolute", right: -40, top: -47, width: 160, height: 160, borderRadius: 80, backgroundColor: "rgba(126,40,0,0.3)" },
-  curatedPill: { flexDirection: "row", alignItems: "center", gap: 6, height: 25, paddingHorizontal: spacing.smd, borderRadius: radius.pill, backgroundColor: "rgba(255,219,207,0.2)", borderWidth: 1, borderColor: "rgba(255,219,207,0.3)" },
-  curatedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#FFDBCF" },
-  curatedPillText: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.5, textTransform: "uppercase", color: "#FFDBCF" },
   curatedTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 25, color: "#FFFFFF" },
   curatedSub: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, color: "#D6D3D1" },
   idea: { width: 150, height: 110, borderRadius: 18, overflow: "hidden", justifyContent: "flex-end", padding: spacing.md },

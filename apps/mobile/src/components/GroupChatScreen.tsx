@@ -247,6 +247,7 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
         <TextInput
           style={s.input}
           placeholder="Message the group… (@SeatAll to ask the planner)"
+          testID="group-chat-input"
           value={text}
           onChangeText={setText}
           placeholderTextColor={colors.faint}

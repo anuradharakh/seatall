@@ -399,6 +399,7 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E42 | A brand-new person (dietary never answered) is in a food plan → one short question about dietary needs; skipped → planned around what's known, never asked again in that chat | L2, L4 | scenario `new_user_asked_dietary_once` (3/3) | ✓ L2; the wording a person reads: L4 |
 | E43 | "let's go bowling saturday!" in a group chat, nothing planned → one line "Want me to start a plan for …? Just say yes.", nothing created; anyone's yes within 30 min starts it and they organize; a second yes starts nothing more; no / small talk / a late yes: nothing; no offer while a plan is open, for a request to SeatAll (answered instead), or twice in a week | L1, L4 | `test_plan_offer` | ✓ L1; L4: how it reads in a real chat |
 | E44 | Suggest a change → Different place → Find places nearby: up to 3 places near the plan's area with "Table for 2 at 6:30 PM ✓", none already in the plan, nothing saved by looking; the organizer's Add puts it under "Already in this plan"; a guest's Suggest also sends it to the organizer; a made-up place id is refused; bowling plans get "ask @SeatAll" | L1, browser | `test_nearby`; checked in the browser 2026-11-02 (real Places, demo booking service) | ✓ L1; L3 to do (needs a fake Places) |
+| E45 | Home shows "Picked for <group>" with up to 3 events from the events list (none invented; none → "Nothing on the events list…"; list down → "isn't reachable"); "Let's go" opens that group's chat with "@SeatAll let's go to … (when)" typed, unsent; See all lists every group; someone in no group gets their own picks and their private chat | L1, L3 | `test_curated`, `e2e/curated.spec.ts` (E2E-04) | ✓ |
 
 **Manual checks for the team's two-browser run (L4, READINESS_PLAN A9).** The scenarios check words; a person checks
 how it reads:
@@ -410,7 +411,7 @@ how it reads:
 3. Read both chats as the other person (second browser): nothing private from the first person's profile shows.
 
 Browser end-to-end tests today (`apps/mobile/e2e/`): **E2E-01** sign in from the landing screen; **E2E-02** an invitation
-opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave. They make and remove their own
+opened moves to Drafts; **E2E-03** Group info: add a member, hand on admin, leave; **E2E-04** a curated event's Let's go types it into the group chat. They make and remove their own
 "E2E …" data (`apps/api/scripts/e2e_seed.py`), with no agent.
 
 ## 6. Not in scope — features the team cut

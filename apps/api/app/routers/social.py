@@ -149,6 +149,14 @@ def get_noticed(user_id: str):
     return {"noticed": _call(service.noticed, user_id)}
 
 
+@router.get("/me/curated")
+def get_curated(user_id: str):
+    """Home's curated events (C6): the best events of the next two weeks for each of your groups (or just you)."""
+    from app.services import curated
+    _call(service.me, user_id)                       # a real user, or the usual 404
+    return curated.for_me(user_id)
+
+
 @router.get("/me/friends/{friend_id}/together")
 def get_together(friend_id: str, user_id: str):
     """You and a friend: nights out together, your rhythm, the recent ones (a friend's profile, C11)."""
