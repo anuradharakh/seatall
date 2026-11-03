@@ -14,8 +14,8 @@ import { AgentAvatar, Avatar, Badge, Caption, ComingSoon, toneFor, useToast } fr
 
 // The Profile (the v2 design handoff, screen 18): who you are, your preference tiles, your usual week, your moods,
 // "What SeatAll remembers" (the "Save to profile?" suggestions from chat and the notes it keeps, which you can
-// forget), the Google Calendar connection (free/busy only), past plans, and the account. Notification settings and
-// deleting an account have no backend yet, so they're shown as coming soon (decision D3).
+// forget), the Google Calendar connection (free/busy only), past plans, and the account. Notification settings wait for push
+// notifications (READINESS_PLAN C9, later); deleting an account has no backend yet, so it's shown as coming soon.
 
 type Props = {
   user: User;
@@ -271,20 +271,8 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenP
       </View>
 
       <View style={{ gap: 4 }}>
-        <View style={[s.sectionHead, { marginBottom: spacing.sm }]}>
-          <Text style={s.sectionTitle}>Notifications</Text>
-          <ComingSoon inline />
-        </View>
-        {[["Plan updates", "Get notified when a group plan changes"], ["Invite responses", "When friends accept or decline your plans"]].map(([title, sub], i) => (
-          <View key={title} style={[s.notif, i > 0 && s.divider]} accessibilityState={{ disabled: true }}>
-            <View style={{ flex: 1, opacity: 0.6 }}>
-              <Text style={s.notifTitle}>{title}</Text>
-              <Text style={s.notifSub}>{sub}</Text>
-            </View>
-            <View style={s.toggle}><View style={s.knob} /></View>
-          </View>
-        ))}
-        <Caption>For now you get every alert in the bell.</Caption>
+        <Text style={[s.sectionTitle, { marginBottom: spacing.xs }]}>Notifications</Text>
+        <Caption>You get every alert in the bell. Settings come with push notifications.</Caption>
       </View>
 
       <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
@@ -342,11 +330,6 @@ const useStyles = makeStyles((colors) => ({
   calBoxOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   calName: { flex: 1, fontFamily: fonts.regular, fontSize: 13.5, color: colors.onSurface },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
-  notif: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: 14 },
-  notifTitle: { fontFamily: fonts.regular, fontSize: 16, color: colors.onSurface },
-  notifSub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
-  toggle: { width: 52, height: 32, borderRadius: 16, backgroundColor: colors.border, opacity: 0.6 },
-  knob: { position: "absolute", top: 3, left: 3, width: 26, height: 26, borderRadius: 13, backgroundColor: "#FFFFFF" },
   divider: { borderTopWidth: 1, borderTopColor: colors.hairSoft },
   list: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.hairSoft, overflow: "hidden" },
   pastRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
