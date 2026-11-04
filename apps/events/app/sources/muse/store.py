@@ -1,12 +1,13 @@
-"""Muse in Postgres: the events a user's Muse sent (events.muse_events) and the log of every delivery (events.muse_deliveries).
+"""Muse in Postgres: the events Muse sent (events.muse_events) and the log of every delivery (events.muse_deliveries).
 
-An event is identified by (user, title, date), so the same event sent twice is skipped and two users sharing one event
-each keep their own row (the compile merges them into one seatall event). Rejected deliveries are logged without a body.
+Every delivery comes from one sender, `muse` (settings.SENDER). Rows from before that (user_001 ... user_004, when each
+person had a URL) stay; the compile merges an old row and a new one for the same event into one seatall event.
+An event is identified by (sender, title, date), so the same event sent twice is skipped. Rejected deliveries are logged
+without a body.
 """
 
 import hashlib
 import json
-import secrets
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -65,7 +66,7 @@ def log_rejection(engine: Engine, delivery: dict) -> None:
         conn.execute(text(
             "INSERT INTO events.muse_deliveries (user_ref, outcome, reason, content_type, user_agent) "
             "VALUES (:u, 'rejected', :r, :ct, :ua)"),
-            {"u": delivery.get("user_id"), "r": delivery.get("reason"), "ct": delivery.get("content_type"), "ua": delivery.get("user_agent")})
+            {"u": delivery.get("user_ref"), "r": delivery.get("reason"), "ct": delivery.get("content_type"), "ua": delivery.get("user_agent")})
 
 
 def events_for(engine: Engine, user_ref: str) -> list[dict]:
@@ -82,44 +83,3 @@ def deliveries_for(engine: Engine, user_ref: str, limit: int = 20) -> list[dict]
             "FROM events.muse_deliveries WHERE user_ref = :u ORDER BY received_at DESC LIMIT :n"), {"u": user_ref, "n": limit}).mappings().all()
     return [dict(r) for r in reversed(rows)]
 
-
-# --- webhook tokens: shown once, kept as SHA-256 hashes -------------------------------------------------
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def issue_token(engine: Engine, user_ref: str) -> str:
-    """A new token for the user, replacing any old one (the old URL stops working). Returns it: this is the only time it is visible."""
-    token = secrets.token_urlsafe(24)
-    save_token_hash(engine, user_ref, _hash(token))
-    return token
-
-
-def import_token(engine: Engine, user_ref: str, token: str) -> None:
-    """Keep a token that already exists elsewhere (the old local file) so URLs already pasted into Muse keep working."""
-    save_token_hash(engine, user_ref, _hash(token))
-
-
-def save_token_hash(engine: Engine, user_ref: str, token_hash: str) -> None:
-    with engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO events.muse_tokens (user_ref, token_hash) VALUES (:u, :h) "
-            "ON CONFLICT (user_ref) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now()"), {"u": user_ref, "h": token_hash})
-
-
-def user_for_token(engine: Engine, token: str | None) -> str | None:
-    if not token:
-        return None
-    with engine.connect() as conn:
-        return conn.execute(text("SELECT user_ref FROM events.muse_tokens WHERE token_hash = :h"), {"h": _hash(token)}).scalar_one_or_none()
-
-
-def revoke_token(engine: Engine, user_ref: str) -> bool:
-    with engine.begin() as conn:
-        return conn.execute(text("DELETE FROM events.muse_tokens WHERE user_ref = :u"), {"u": user_ref}).rowcount > 0
-
-
-def users_with_tokens(engine: Engine) -> set[str]:
-    with engine.connect() as conn:
-        return {r[0] for r in conn.execute(text("SELECT user_ref FROM events.muse_tokens"))}

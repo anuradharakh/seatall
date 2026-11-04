@@ -1,7 +1,7 @@
 # SeatAll Muse Webhook
 
-A small FastAPI endpoint that a user's **Meta Muse agent can POST events to**
-through Muse's webhook setting. SeatAll stores the events per user so we can
+A small FastAPI endpoint that SeatAll's **Meta Muse account can POST events to**
+through Muse's webhook setting. SeatAll stores the events so we can
 use them for outing planning. It runs on **port `8097`** and is meant to be
 exposed through an **ngrok** public URL.
 
@@ -24,17 +24,19 @@ ngrok config add-authtoken <your token from dashboard.ngrok.com>
 ngrok http 8097
 ```
 
-ngrok prints a public URL like `https://abcd-1234.ngrok-free.app`. Print each
-user's webhook URL with:
+ngrok prints a public URL like `https://abcd-1234.ngrok-free.app`. One Muse
+account sends every event, so there is one webhook URL:
 
-```bash
-cd apps/events && python -m scripts.muse_show_urls https://abcd-1234.ngrok-free.app
+```text
+https://abcd-1234.ngrok-free.app/v1/inbox/<MUSE_WEBHOOK_TOKEN>
 ```
 
-Paste a user's URL into **that user's** Muse webhook setting. Each URL
-contains a secret token that identifies the user, so treat it like a
-password. On ngrok's free plan the URL changes every time ngrok restarts;
-when it does, rerun `scripts.muse_show_urls` and update Muse.
+Paste it into that Muse account's webhook setting. `MUSE_WEBHOOK_TOKEN` is set
+in `apps/events/.env` locally and is the Secret Manager secret of the same name
+in prod. Make one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+It must be at least 32 characters; without it every call answers 503. The URL
+contains the secret, so treat it like a password. On ngrok's free plan the host
+changes every time ngrok restarts; when it does, update Muse.
 
 ## Endpoints
 
@@ -42,11 +44,11 @@ when it does, rerun `scripts.muse_show_urls` and update Muse.
 |--------|--------------------------------------|-----------------------------------------------------|
 | POST   | `/v1/inbox/{token}`                  | Muse posts here (token in the URL)                  |
 | POST   | `/v1/inbox`                          | Same, with `Authorization: Bearer <token>`          |
-| GET    | `/v1/inbox/{token}/events`           | Events saved for that user                          |
-| GET    | `/v1/inbox/{token}/deliveries`       | Raw deliveries for that user (see Muse's real format) |
+| GET    | `/v1/inbox/{token}/events`           | Events saved                                        |
+| GET    | `/v1/inbox/{token}/deliveries`       | Raw deliveries (see Muse's real format)             |
 | GET    | `/health`                            | Liveness check                                      |
 
-Every data route needs a user's token. The interactive docs (`/docs`) are
+Every data route needs the token. The interactive docs (`/docs`) are
 turned off because the server is public.
 
 ### Accepted bodies
@@ -66,7 +68,7 @@ The reply is JSON: `events_saved`, `duplicates_skipped` (same title and
 date as a stored event), `invalid_events`, and `saved_titles`. A body with no
 recognizable events is still accepted and kept, so nothing Muse sends is lost.
 
-Limits: 256 KB per body. Requests with a bad or missing token get 401. They
+Limits: 256 KB per body. Requests with a bad or missing token get 401; with no token configured, 503. They
 are logged without their body.
 
 ## Test it with curl
@@ -79,9 +81,9 @@ curl "https://<ngrok-domain>/v1/inbox/<token>/events"
 
 ## Data and secrets
 
-Tokens live in `events.muse_tokens` as SHA-256 hashes: a URL is shown once, when `python -m scripts.muse_show_urls` issues it (`--rotate USER`, `--revoke USER`, `--status`; an old `data/tokens.json` is imported on the first run). Events land in
+Every delivery is stored under the one sender `muse` (rows from before, `user_001`–`user_004`, are kept). Events land in
 `events.muse_events` and every delivery in `events.muse_deliveries` (raw body kept for accepted ones, never for rejected
-ones); each delivery is then compiled into `events.seatall_events` as `unconfirmed`. To revoke a URL use `--revoke`.
+ones); each delivery is then compiled into `events.seatall_events` as `unconfirmed`. To switch the URL off, change `MUSE_WEBHOOK_TOKEN` and restart the webhook.
 
 ## Tests
 
@@ -94,10 +96,9 @@ make test-events      # tests/test_muse_webhook.py
 ```text
 apps/events/
 ├── webhook/main.py                 FastAPI app and routes (port 8097)
-├── scripts/muse_show_urls.py       prints each user's webhook URL
 ├── app/sources/muse/
 │   ├── __init__.py                 MuseAdapter: stored event -> Event (unconfirmed)
-│   ├── settings.py                 settings, test users, token generation
+│   ├── settings.py                 settings, the one token (MUSE_WEBHOOK_TOKEN)
 │   ├── payload.py                  turns any body into events
 │   ├── store.py                    muse_events / muse_deliveries in Postgres
 │   └── extraction/                 regex extractor (copied from apps/archive/muse_inbound)

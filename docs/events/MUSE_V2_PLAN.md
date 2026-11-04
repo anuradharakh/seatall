@@ -1,6 +1,6 @@
 # Muse v2: one sender, a fuller format, shown on its own: plan
 
-**Status:** plan written 2026-11-03 (Alberto). Nothing built yet. Four steps, one local commit each, each stops for "approved, commit".
+**Status:** plan written 2026-11-03 (Alberto). M1 committed; M2 built. Four steps, one local commit each, each stops for "approved, commit".
 Hosting on Cloud Run comes after, as its own step, and needs Anu's approval (it changes GCP).
 
 ## What changes and why

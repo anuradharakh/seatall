@@ -158,7 +158,7 @@ embed: events-venv ## Embed events that have no vector yet (Vertex AI; needs gcl
 mood: events-venv ## Try a mood on the stored events:  make mood Q="cozy date night"  (or make mood ARGS=--all)
 	@cd $(EVENTS_DIR) && $(EPY) -m app.mood $(if $(Q),"$(Q)",) $(ARGS)
 
-webhook: events-venv ## Start the Muse webhook on :8097 (expose it with ngrok; print each user's URL: cd apps/events && python -m scripts.muse_show_urls <ngrok url>)
+webhook: events-venv ## Start the Muse webhook on :8097 (needs MUSE_WEBHOOK_TOKEN; expose it with ngrok; Muse posts to <public url>/v1/inbox/<token>)
 	@cd $(EVENTS_DIR) && $(EPY) -m uvicorn webhook.main:app --port 8097
 
 test-events: events-venv ## Events Scout tests (needs db-up)
