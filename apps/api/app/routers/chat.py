@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.chat import again, agent_runner, gate, offer, reads, reply_classifier, service
+from app.chat import dispatch, reads, reply_classifier, service
 from app.chat.service import ChatError
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
@@ -31,27 +31,12 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
         message, created, kind = service.post_message(user_id, conversation_id, body.text, body.client_msg_id)
     except ChatError as exc:
         _raise(exc)
-    again_waiting = again.pending(conversation_id) if created and kind == "group" else None
-    if again_waiting and message["mentions_agent"]:
-        # an @SeatAll reply to "Last time you did …" ("@SeatAll yes but Friday"): the agent is told what it offered
-        background.add_task(agent_runner.run_for_message, conversation_id, user_id,
-                            again.with_context(message["text"], again_waiting), body.user_timezone, message["id"])
-        return {"message": message, "created": created}
-    waiting = again_waiting or (offer.pending(conversation_id) if created and kind == "group" and not message["mentions_agent"] else None)
-    if waiting and offer.says_yes(message["text"], waiting, user_id):
-        # a yes to SeatAll's "Want me to start a plan for …?" (A4) or "Plan it again": whoever says yes starts it
-        # and organizes
-        background.add_task(offer.accept, conversation_id, user_id, waiting, body.user_timezone, message["id"])
-        return {"message": message, "created": created}
-    answers = (created and kind != "assistant" and not message["mentions_agent"]
-               and agent_runner.answers_agent_question(conversation_id, user_id, message["id"], message["text"]))
-    if created and (agent_runner.should_run(kind, message["mentions_agent"]) or answers):
-        background.add_task(agent_runner.run_for_message, conversation_id, user_id, message["text"], body.user_timezone,
-                            message["id"])
-    elif created and kind in ("group", "plan"):
-        # Not tagged and not an answer: Jev decides, live, whether it was meant for SeatAll (app/chat/gate.py).
-        background.add_task(gate.gate_then_run, conversation_id, user_id, message["text"], body.user_timezone,
-                            message["id"])
+    answers = False
+    if created:
+        # what runs next: the agent, the plan offer's yes, "Plan it again", or the speak gate (app/chat/dispatch.py)
+        (fn, args), answers = dispatch.next_step(conversation_id, user_id, message, kind, body.user_timezone)
+        if fn is not None:
+            background.add_task(fn, *args)
     if created and kind != "assistant" and not message["mentions_agent"] and reply_classifier.shadow_backend():
         # Shadow mode only: logs a second opinion next to `answers`, never changes it (S21f).
         background.add_task(reply_classifier.shadow, conversation_id, user_id, message["id"], message["text"], bool(answers))

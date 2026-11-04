@@ -79,6 +79,8 @@ class Context:
     baseline_profiles: dict[str, dict] = field(default_factory=dict)
     gate: "FakeGateJev | None" = None
     gate_recorded: bool = False
+    setup_plan_id: str | None = None   # the plan the chat started with (ctx.plan_id moves on to the plan a run ended on)
+    again_plan_id: str | None = None   # a private chat's "Plan it again", until the person's next message
 
 
 class FakeRoutingJev:
@@ -95,13 +97,16 @@ class FakeRoutingJev:
 
 
 class FakeGateJev:
-    """The speak gate's answer for the message being played (recorded in the scenario, never the live model)."""
+    """The speak gate's and the plan offer's answers for the message being played (recorded in the scenario, never
+    the live model)."""
 
     def __init__(self):
         self.p = 0.0
+        self.offer_p = 0.0
 
     def noul(self, state, instructions):
-        return self.p, "jev-recorded"
+        from app.chat import offer
+        return (self.offer_p if instructions == offer.QUESTION else self.p), "jev-recorded"
 
 
 def routing_mode(s: eval_validate.Scenario) -> str:
@@ -137,7 +142,7 @@ def apply_setup(s: eval_validate.Scenario, mp) -> Context:
         mp.setenv("SEATALL_GATE", "jev")
         mp.setattr(gate, "_jev", lambda: ctx.gate if ctx.gate_recorded else None)
     if s.setup.plan:
-        ctx.plan_id = _make_plan(s, ctx, str(sid("group", s.group)) if s.group else None)
+        ctx.plan_id = ctx.setup_plan_id = _make_plan(s, ctx, str(sid("group", s.group)) if s.group else None)
     _install_fakes(s, mp)
     ctx.baseline_profiles = _profiles(_people_in(s, users))
     return ctx
@@ -194,7 +199,8 @@ def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) ->
     plan_store.record_participants(ctx.chat_id, organizer, group_id if s.chat == "group" else None, people)
     plan_id = plan_store.run_default_plan_id(ctx.chat_id, organizer)
     outdoor = {v.name for v in s.setup.venues if v.outdoor_seating}
-    day = date.today() + timedelta(days=p.days_ahead)
+    # a past plan is made a week ahead (the booking service only seats the future), then moved back to its day
+    day = date.today() + timedelta(days=p.days_ahead if p.days_ahead >= 0 else 7)
     with session_scope() as db:
         plan = db.get(Plan, uuid.UUID(plan_id))
         plan.start_at = datetime.fromisoformat(f"{day.isoformat()}T{p.time}").replace(tzinfo=CHICAGO) if p.time else None
@@ -216,6 +222,14 @@ def _make_plan(s: eval_validate.Scenario, ctx: Context, group_id: str | None) ->
         plan = db.get(Plan, uuid.UUID(plan_id))
         if p.status != "planning" and not p.booking:
             plan.status = p.status
+        if p.days_ahead < 0:
+            from app.db.models import Booking
+            back = timedelta(days=7 - p.days_ahead)
+            if plan.start_at:
+                plan.start_at -= back
+            for b in db.scalars(select(Booking).where(Booking.plan_id == plan.id)):
+                b.start_at -= back
+                b.end_at = b.end_at - back if b.end_at else None
     return plan_id
 
 
@@ -410,11 +424,18 @@ def write_trace(result: "Result") -> Path:
 
 
 def play_private(ctx: Context, index: int, msg: eval_validate.Message, calls: list) -> Step:
+    """/chat/stream's own logic: after "Plan it again", the first reply carries SeatAll's line (app/chat/again.py)."""
     from app.agents import runner
+    from app.chat import again
     before = len(calls)
     result = {}
-    for event, payload in runner.run_agent_stream(ctx.users[msg.sender], ctx.chat_id, msg.text,
-                                                  ctx.scenario.setup.user_timezone, shared=False, persist=True):
+    text, shown = msg.text, None
+    if ctx.again_plan_id:
+        text, shown = again.private_turn(ctx.chat_id, ctx.again_plan_id, ctx.users[msg.sender], msg.text)
+        ctx.again_plan_id = None
+    for event, payload in runner.run_agent_stream(ctx.users[msg.sender], ctx.chat_id, text,
+                                                  ctx.scenario.setup.user_timezone, shared=False, persist=True,
+                                                  shown=shown):
         if event == "result":
             result = payload
     ctx.plan_id = result.get("plan_id") or ctx.plan_id
@@ -422,24 +443,24 @@ def play_private(ctx: Context, index: int, msg: eval_validate.Message, calls: li
 
 
 def play_group(ctx: Context, index: int, msg: eval_validate.Message, calls: list) -> Step:
-    """The chat API's own logic (app/routers/chat.py), run in the foreground: a tagged message or an answer to
-    SeatAll's question runs the agent; anything else asks the speak gate (its recorded answer, or nothing)."""
+    """The chat API's own logic (app/chat/dispatch.py, the same function the router calls), run in the foreground: a
+    yes to a waiting offer or "Plan it again" starts it; a tagged message or an answer to SeatAll's question runs the
+    agent; anything else asks the speak gate (its recorded answer, or nothing), which may offer to start a plan."""
     from sqlalchemy import func, select
-    from app.chat import agent_runner, gate, service
+    from app.chat import dispatch, service
     from app.db.models import Message
     from app.db.session import session_scope
     from app.persistence import plans as plan_store
     uid = ctx.users[msg.sender]
     before = len(calls)
     message, created, kind = service.post_message(uid, ctx.chat_id, msg.text)
-    ctx.gate_recorded = msg.gate is not None or bool(ctx.scenario.setup.jev and ctx.scenario.setup.jev.gate is not None)
+    ctx.gate_recorded = (msg.gate is not None or msg.offer is not None
+                         or bool(ctx.scenario.setup.jev and ctx.scenario.setup.jev.gate is not None))
     ctx.gate.p = msg.gate if msg.gate is not None else ((ctx.scenario.setup.jev.gate if ctx.scenario.setup.jev else 0) or 0.0)
-    answers = (not message["mentions_agent"]
-               and agent_runner.answers_agent_question(ctx.chat_id, uid, message["id"], message["text"]))
-    if agent_runner.should_run(kind, message["mentions_agent"]) or answers:
-        agent_runner.run_for_message(ctx.chat_id, uid, message["text"], ctx.scenario.setup.user_timezone, message["id"])
-    else:
-        gate.gate_then_run(ctx.chat_id, uid, message["text"], ctx.scenario.setup.user_timezone, message["id"])
+    ctx.gate.offer_p = msg.offer or 0.0
+    (fn, args), _ = dispatch.next_step(ctx.chat_id, uid, message, kind, ctx.scenario.setup.user_timezone)
+    if fn is not None:
+        fn(*args)
     with session_scope() as s:
         row = s.execute(select(Message.text, Message.plan_id).where(
             Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"], Message.sender_type == "agent")
@@ -449,6 +470,15 @@ def play_group(ctx: Context, index: int, msg: eval_validate.Message, calls: list
     # (or, before there is one, the plan the message made). Never the sender's default plan: it can be another.
     ctx.plan_id = (str(ended_on) if ended_on else None) or ctx.plan_id or plan_store.run_default_plan_id(ctx.chat_id, uid)
     return Step(index, msg.sender, msg.text, reply or "", list(calls[before:]), ctx.plan_id, spoke=reply is not None)
+
+
+def play_again(ctx: Context, index: int, step: eval_validate.AgainStep) -> Step:
+    """Someone taps "Plan it again" on the setup plan: the real endpoint's function (app/chat/again.py)."""
+    from app.chat import again
+    out = again.offer_again(ctx.setup_plan_id, ctx.users[step.again])
+    if out["where"] == "private":
+        ctx.again_plan_id = ctx.setup_plan_id
+    return Step(index, step.again, f"(taps Plan it again: {out['where']})", out["line"], [], ctx.plan_id, spoke=True)
 
 
 def play_nudges(ctx: Context, index: int, step: eval_validate.TriggerStep) -> Step:
@@ -479,6 +509,8 @@ def play(s: eval_validate.Scenario, mp) -> tuple[Context, list[Step], list[Check
         before = len(events)
         if isinstance(m, eval_validate.TriggerStep):
             step = play_nudges(ctx, i, m)
+        elif isinstance(m, eval_validate.AgainStep):
+            step = play_again(ctx, i, m)
         elif s.chat == "private":
             step = play_private(ctx, i, m, calls)
         else:
@@ -636,11 +668,24 @@ def _check_route(n, r: eval_validate.Route, step: Step, ctx: Context) -> list[Ch
 def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Check]:
     out = []
     facts = _plan_facts(step.plan_id)
+    if d.plan:
+        out += _check_plan(n, step, "db.plan", d.plan, facts, step.plan_id, ctx)
+    if d.setup_plan:
+        out += _check_plan(n, step, "db.setup_plan", d.setup_plan, _plan_facts(ctx.setup_plan_id), ctx.setup_plan_id, ctx)
+    out += _check_rest(n, d, step, ctx, facts)
+    return out
+
+
+def _check_plan(n, step: Step, label: str, p: eval_validate.PlanExpect, facts, plan_id, ctx: Context) -> list[Check]:
+    out = []
 
     def add(name, passed, detail=""):
-        out.append(Check(n, step.index, name, bool(passed), "" if passed else detail))
+        out.append(Check(n, step.index, name.replace("db.plan", label, 1), bool(passed), "" if passed else detail))
 
-    p = d.plan
+    if p.new_plan is not None:
+        fresh = bool(plan_id) and plan_id != ctx.setup_plan_id
+        add(f"db.plan.new_plan: {p.new_plan}", fresh is p.new_plan,
+            "it is the setup plan" if p.new_plan else "it is a new plan")
     if p:
         if p.exists is not None:
             add(f"db.plan.exists: {p.exists}", (facts is not None) is p.exists, "there is no plan" if p.exists else "a plan exists")
@@ -668,9 +713,21 @@ def _check_db(n, d: eval_validate.DbExpect, step: Step, ctx: Context) -> list[Ch
             if p.option_names is not None:
                 add(f"db.plan.option_names: {p.option_names}", sorted(facts["options"]) == sorted(p.option_names),
                     f"options are {facts['options']}")
-        elif any(v is not None for v in (p.status, p.organizer, p.start_local, p.options, p.option_names)) or p.has_time:
+            if p.booking_status:
+                add(f"db.plan.booking_status: {p.booking_status}", bool(facts["bookings"]) and facts["bookings"][-1] == p.booking_status,
+                    f"bookings: {facts.get('booking_details') or 'none'}")
+        elif any(v is not None for v in (p.status, p.organizer, p.start_local, p.options, p.option_names, p.booking_status)) or p.has_time:
             # (has_time: false holds with no plan at all: nothing was saved on a guess)
             add("db.plan", False, "there is no plan")
+    return out
+
+
+def _check_rest(n, d: eval_validate.DbExpect, step: Step, ctx: Context, facts) -> list[Check]:
+    out = []
+
+    def add(name, passed, detail=""):
+        out.append(Check(n, step.index, name, bool(passed), "" if passed else detail))
+
     for h, want in d.rsvp.items():
         got = (facts or {}).get("rsvp", {}).get(h)
         add(f"db.rsvp.{h}: {want}", got == want, f"{h} is {got or 'not in the plan'}")

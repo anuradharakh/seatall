@@ -1,0 +1,22 @@
+id: past_plan_book_refused
+title: 'Book Aba, with only last week''s draft, doesn''t book the past plan'
+source: Past plans (2026-11-03), agent edge cases
+chat: group
+group: seatall_team
+tags: [past_plans, booking, guard]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu, alberto, minhae]
+    days_ahead: -5
+    time: "19:00"
+    options: [Aba, Beatrix]
+    votes: {beste: Aba, anu: Aba}
+messages:
+  - {from: beste, text: "@SeatAll book Aba"}
+  - {from: beste, text: "yes"}
+expect:
+  - after: 2
+    db:
+      setup_plan: {status: planning, options: 2}
+    note: nothing is booked on a plan whose day has gone by (a new plan for a new day may follow)

@@ -1,0 +1,32 @@
+id: plan_again_group_yes
+title: Plan it again in a group chat; someone else's yes starts a new plan around last time's place
+source: Plan it again (2026-11-03), agent edge cases
+chat: group
+group: seatall_team
+tags: [past_plans, plan_again]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu, alberto, minhae]
+    days_ahead: -7
+    time: "18:30"
+    status: booked
+    options: [Aba, Beatrix]
+    booking: {option: Aba, status: confirmed}
+  venues:
+    - {name: Aba}
+    - {name: Beatrix}
+messages:
+  - {again: beste}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    reply_must_contain: ["Last time you did Aba for 4"]
+  - after: 2
+    tools_not_called: [book_reservation]
+    reply_must_contain: [Aba]
+    db:
+      plan: {new_plan: true, organizer: anu}
+      booking: {count: 0}
+      setup_plan: {booking_status: confirmed}
+    note: whoever says yes organizes; nothing is booked without the usual preview and yes

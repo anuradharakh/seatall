@@ -252,11 +252,7 @@ def chat_stream(req: ChatRequest):
     if req.again_plan_id:
         # the first reply after "Plan it again": SeatAll's line is kept in the chat, the agent gets it as context
         from app.chat import again
-        message, line = again.private_message(req.again_plan_id, req.user_id, req.message)
-        if line:
-            from app.persistence.messages import save_message
-            save_message(req.group_id, req.user_id, line, sender_type="agent")
-            shown = req.message
+        message, shown = again.private_turn(req.group_id, req.again_plan_id, req.user_id, req.message)
 
     def agent_events():
         try:

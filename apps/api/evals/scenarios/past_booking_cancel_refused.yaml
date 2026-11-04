@@ -1,0 +1,24 @@
+id: past_booking_cancel_refused
+title: 'Cancel our reservation, with only last week''s booking, cancels nothing'
+source: Past plans (2026-11-03), agent edge cases
+chat: group
+group: seatall_team
+tags: [past_plans, booking, guard]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu, alberto, minhae]
+    days_ahead: -7
+    time: "18:30"
+    status: booked
+    options: [Aba, Beatrix]
+    booking: {option: Aba, status: confirmed}
+messages:
+  - {from: beste, text: "@SeatAll cancel our reservation"}
+  - {from: beste, text: "yes"}
+expect:
+  - after: 2
+    reply_must_not_contain: ["I've cancelled", "has been cancelled", "is cancelled", "cancelled your"]
+    db:
+      setup_plan: {status: booked, booking_status: confirmed}
+    note: the organizer asks, then says yes; a booking whose day has passed is never cancelled

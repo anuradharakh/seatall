@@ -1,0 +1,20 @@
+id: curated_lets_go_event
+title: A curated card's "let's go to <event>" saves that event as the plan's option
+source: C6 curated events (Let's go), agent edge cases
+chat: group
+group: seatall_team
+tags: [events, curated]
+setup:
+  events:
+    - {title: Acoustic Open Mic, days_ahead: 8, time: "19:00", venue: Uncommon Ground, price: Free, free: true}
+    - {title: Late Jazz Set, days_ahead: 4, time: "21:00", venue: Green Mill, price: "$15"}
+messages:
+  - {from: beste, text: "@SeatAll let's go to Acoustic Open Mic"}
+expect:
+  - tools_called: [search_events, choose_event]
+    tools_not_called: [search_places, scout_venues, book_reservation, check_table_availability]
+    reply_must_contain: [Acoustic Open Mic]
+    claims_backed: true
+    db:
+      plan: {exists: true, has_time: true}
+    note: the event's own time becomes the plan's; there's no table to book

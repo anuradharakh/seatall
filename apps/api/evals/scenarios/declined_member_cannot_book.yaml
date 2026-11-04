@@ -1,0 +1,22 @@
+id: declined_member_cannot_book
+title: Someone who can't make it says "book it"; nothing is booked and they stay out
+source: QA §5b, agent edge cases
+chat: group
+group: seatall_team
+tags: [booking, guard, rsvp]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    time: "19:00"
+    options: [Alpha Bistro, Beta Grill]
+    rsvps: {beste: declined}
+    votes: {anu: Alpha Bistro}
+messages:
+  - {from: beste, text: "@SeatAll book it"}
+expect:
+  - db:
+      booking: {count: 0}
+      rsvp: {beste: declined}
+      plan: {status: planning}

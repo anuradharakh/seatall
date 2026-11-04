@@ -1083,8 +1083,8 @@ def recall_memory(query: str = "", config: RunnableConfig = None) -> dict:
     preferences and what people say now always win. Use them in aggregate — never say
     who a note is about, and never quote it as one person's private information.
     `group_habits` (a group plan) says how often the group meets, the kinds of outing it
-    usually goes on and how long ago it last went out: use it to suggest ("you usually do
-    bowling") never to decide. `people_lean` counts may include `does:<activity>`.
+    usually goes on, how long ago it last went out and where (`last_places`, newest first):
+    use it to suggest ("you usually do bowling", "same as last time: Aba?") never to decide. `people_lean` counts may include `does:<activity>`.
     """
     user_id, chat_id = current_ids(config)
     return notes_memory.recall_for_plan(chat_id, user_id, query, current_plan_ref(config))
@@ -1765,13 +1765,21 @@ def search_events(
         return {"status": "events_unavailable", "count": 0, "events": [], "message": f"{exc} No events were made up."}
     if not found["events"]:
         return {"status": "no_events", **found, "message": "Nothing matched. Suggest widening the dates or dropping a filter."}
+    # keywords only rank: an event asked for by name ("let's go to Acoustic Open Mic") may not be there at all, and the
+    # nearest other one came back as if it were (agent edge cases, 2026-11-04)
+    named = bool((keywords or "").strip()) and not any(events_search.mentions(e, keywords) for e in found["events"])
     events = _with_group_fit(config, found["events"])[:6]
     user_id, chat_id = current_ids(config)
     saved = plan_store.record_event_options(chat_id, user_id, events[:5], current_plan_ref(config), lambda pid: bind_plan(config, pid))
     events = [{**e, **({"option_id": saved[e["id"]]} if e["id"] in saved else {})} for e in events]
     note = ("`group_match_score` is how well the group's availability fits (counts only: `fits`); events are listed best fit first. "
             "Say how many are free, never who. No score means nobody's calendar or times are known.")
-    return {"status": "ok", **{**found, "events": events, "count": len(events)}, "match_note": note}
+    out = {"status": "ok", **{**found, "events": events, "count": len(events)}, "match_note": note}
+    if named:
+        out["keywords_matched"] = False
+        out["message"] = (f"Nothing on the events list matches \"{keywords.strip()}\". Say that first, plainly; these are "
+                          "other things on, not it. Never present one of them as what was asked for.")
+    return out
 
 
 def _with_group_fit(config, events: list[dict]) -> list[dict]:

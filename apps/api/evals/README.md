@@ -19,8 +19,9 @@ see `scripts/eval_yes.py`. Needs `JEV_API`.
 
 One short chat per file, named after its `id`. `make eval-validate` checks every file without Gemini, Jev or a
 database (it runs in the test suite too). `make eval-scenarios` plays them through the real agent (real Gemini, the
-test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 26 scenarios
-(2026-11-02); none covers the events tools yet (docs/READINESS_PLAN.md A2).
+test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 47 scenarios
+(2026-11-04). Group messages go through `app/chat/dispatch.py`, the same function the chat API calls, so the plan
+offer's yes and "Plan it again" are played for real.
 
 ```yaml
 id: non_organizer_cannot_book          # = the file name
@@ -34,7 +35,7 @@ setup:                                 # all optional
   plan:                                # a plan that exists before the chat; dates are relative, so it never expires
     organizer: anu
     participants: [anu, beste]
-    days_ahead: 4                      # from the day the scenario runs
+    days_ahead: 4                      # from the day the scenario runs; below 0: a past plan
     time: "19:00"                      # Chicago time; null = no time yet
     status: planning                   # draft | planning | ready_to_book | booked | completed | cancelled
     budget_tier: 2
@@ -60,6 +61,8 @@ setup:                                 # all optional
     routing: {what: activity_venue, where: out, occasion: none}
 messages:
   - {from: anu, text: "lol same", gate: 0.05}      # gate: recorded answer for an untagged group message
+  - {from: alberto, text: "let's go bowling!", gate: 0.1, offer: 0.9}   # offer: the plan offer's recorded answer (A4)
+  # - {again: beste}                               # Beste taps Plan it again (needs a past plan: days_ahead below 0)
   - {from: beste, text: "@SeatAll book it"}
   - {trigger: scan, hours_before_start: 20}        # the nudge system runs, 20 hours before the plan starts
 expect:                                # one or more checks
@@ -75,7 +78,9 @@ expect:                                # one or more checks
     route: {what: bar, where: out, occasion: none}
     db:
       plan: {status: planning, start_local: "friday 20:00", timezone: America/Chicago, organizer: anu, exists: true, options: 2,
-             option_names: [Beta Grill, Alpha Bistro]}       # exactly these options, any order
+             option_names: [Beta Grill, Alpha Bistro],       # exactly these options, any order
+             new_plan: true, booking_status: confirmed}      # not the setup plan; its newest booking
+      setup_plan: {status: booked, booking_status: confirmed}   # the plan the chat started with, checked the same way
       rsvp: {beste: declined}
       votes: {beste: Alpha Bistro, anu: null}         # null = no vote; "any" = some option
       booking: {count: 0}                              # or {status: confirmed}

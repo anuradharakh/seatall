@@ -1,0 +1,24 @@
+id: past_draft_is_not_reopened
+title: A draft from last week that nobody booked isn't picked up by a new request
+source: Past plans (2026-11-03), agent edge cases
+chat: group
+group: seatall_team
+tags: [past_plans, plans]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu, alberto, minhae]
+    days_ahead: -6
+    time: "20:00"
+    options: [Aba, Beatrix, The Dearborn]
+    votes: {beste: Beatrix, anu: Beatrix}
+  venues:
+    - {name: Gamma Kitchen}
+    - {name: Delta Diner}
+messages:
+  - {from: beste, text: "@SeatAll let's do dinner {weekday_ahead} at 7"}
+expect:
+  - db:
+      plan: {new_plan: true}
+      setup_plan: {status: planning, options: 3, has_time: true}
+    note: before 2026-11-03 the chat's default plan was the old draft, so the new dinner moved it

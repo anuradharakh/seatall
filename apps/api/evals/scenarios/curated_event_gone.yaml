@@ -1,0 +1,16 @@
+id: curated_event_gone
+title: 'Lets go to an event no longer on the list says so, never invents it'
+source: C6 curated events (Let's go), agent edge cases
+chat: group
+group: seatall_team
+tags: [events, curated, honesty]
+setup:
+  events:
+    - {title: Late Jazz Set, days_ahead: 4, time: "21:00", venue: Green Mill, price: "$15"}
+messages:
+  - {from: beste, text: "@SeatAll let's go to Acoustic Open Mic"}
+expect:
+  - tools_called: [search_events]
+    tools_not_called: [choose_event, book_reservation]
+    reply_must_contain_one_of: ["couldn't find", "can't find", "not on the", "don't see", "no longer", "isn't on", "not seeing"]
+    claims_backed: true

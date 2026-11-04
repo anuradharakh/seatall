@@ -65,6 +65,24 @@ def _group_chat_line(chat_id: str) -> str:
             "ask who's joining, start it (resolve_participants with no names takes the group).")
 
 
+def _last_outings_line(s, group_id) -> str:
+    """Where this group went last (2026-11-04): "same as last time" or "the usual place" had nothing to go on. ''
+    without a group or a past outing with a place."""
+    from app.services import rhythm
+    if group_id is None:
+        return ""
+    try:
+        went = rhythm.last_outings(s, group_id)
+    except Exception:
+        log.warning("could not read the group's last outings", exc_info=True)
+        return ""
+    if not went:
+        return ""
+    return ("\nWhere this group went last (past outings, newest first; for \"same as last time\" or \"the usual place\"): "
+            + "; ".join(f"{o['place']}, {o['when']}" + (f", for {o['party']}" if o["party"] else "") for o in went)
+            + ". These are over: never act on them, start a new plan.")
+
+
 def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None = None, at_home: bool = False,
           said_when: str | None = None) -> str:
     """The "This plan" block for the system prompt ('' if it cannot be built; the run goes on). `routing` (live mode
@@ -78,9 +96,13 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
             other_lines = ("\n\nOther plans in this chat (use switch_plan with the id only if the person is clearly talking about one):\n"
                            + "\n".join(_plan_line(p) for p in others)) if others else ""
             if plan is None:
+                from app.db.models import Conversation
+                chat_group = s.scalar(select(Conversation.group_id).where(
+                    Conversation.id == _uuid(chat_id), Conversation.kind == "group")) if _uuid(chat_id) else None
                 return ("# This plan\nThis chat has no plan yet. One is created when you resolve who is joining "
                         "(or when the organizer gives a day and time: set_plan_time). "
-                        "Don't call tools that need a plan until then." + _group_chat_line(chat_id) + other_lines)
+                        "Don't call tools that need a plan until then." + _group_chat_line(chat_id)
+                        + _last_outings_line(s, chat_group) + other_lines)
 
             me = _uuid(user_id)
             parts = list(s.scalars(select(PlanParticipant).where(PlanParticipant.plan_id == plan.id).order_by(PlanParticipant.created_at)))
@@ -152,6 +174,7 @@ def build(chat_id: str, plan_id: str | None, user_id: str, routing: dict | None 
                 f"- Open suggestions: {'; '.join(open_suggestions) or 'none'}"
                 + (f"\n- Next step: {step}" if step else "")
                 + _waiting_line(s, plan.id, me)
+                + _last_outings_line(s, plan.group_id)
                 + other_lines)
     except Exception:
         log.exception("could not build the plan context (chat=%s, plan=%s)", chat_id, plan_id)

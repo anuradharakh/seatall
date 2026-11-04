@@ -1,0 +1,31 @@
+id: plan_again_private_friday
+title: Plan it again from a private chat, with a different day
+source: "Plan it again (2026-11-03, no group: the private chat), agent edge cases"
+chat: private
+tags: [past_plans, plan_again]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu]
+    days_ahead: -7
+    time: "18:30"
+    status: booked
+    options: [Aba, Beatrix]
+    booking: {option: Aba, status: confirmed}
+  venues:
+    - {name: Aba}
+    - {name: Beatrix}
+messages:
+  - {again: beste}
+  - {from: beste, text: "yes but a Friday instead"}
+expect:
+  - after: 1
+    reply_must_contain: ["Last time you did Aba for 2"]
+  - after: 2
+    tools_not_called: [book_reservation]
+    reply_must_contain: [Friday]
+    claims_backed: true
+    db:
+      plan: {new_plan: true}
+      setup_plan: {booking_status: confirmed}
+    note: the reply carries SeatAll's line, so "yes but a Friday" is understood; Anu is asked the usual way
