@@ -59,6 +59,16 @@ def test_each_group_gets_at_most_three_events_from_the_list(events):
     assert any("bowling" in m and "concert" in m for m in MOODS)          # the team's interests, as the mood
 
 
+def test_the_noticed_group_comes_first_even_when_quiet(events):
+    """Home's one card (2026-11-03): "SeatAll noticed" shows the quiet group's events, so it's asked for first."""
+    from app.persistence.messages import save_message
+    save_message(str(sid("group-chat", "seatall_team")), BESTE, "hi team")       # the team talked last...
+    wine = str(sid("group", "wine_thursday"))
+    out = curated.for_me(BESTE, embed=fake_embed, first=wine)                   # ...but Wine Thursday is asked for
+    assert out["sections"][0]["group_id"] == wine and len(out["sections"]) <= curated.MAX_GROUPS
+    assert curated.for_me(BESTE, embed=fake_embed, first=str(uuid.uuid4()))["sections"][0]["name"] == "SeatAll Team"
+
+
 def test_someone_in_no_group_gets_events_for_their_own_interests(events):
     from app.db.models import UserPreferences
     tag = uuid.uuid4().hex[:8]

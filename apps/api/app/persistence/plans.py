@@ -27,7 +27,7 @@ STALE_AFTER_DAYS = 14                              # no time, no booking, nothin
 
 
 def is_past(plan: Plan) -> bool:
-    """The plan's time has gone by (and the outing is over): it moves from Home to the Profile's past plans and is
+    """The plan's time has gone by (and the outing is over): it moves from Home to the Plans tab's Past chip and is
     read-only in the app. Worked out from the time, so a booked plan nobody marked done still counts."""
     from datetime import datetime, timedelta, timezone
     return plan.start_at is not None and plan.start_at <= datetime.now(timezone.utc) - timedelta(hours=PAST_AFTER_HOURS)
@@ -46,10 +46,18 @@ def current_plan(session, thread_id: str, plan_id: str | None = None) -> Plan | 
         return plan if plan is not None and plan.thread_id == thread_id and plan.status in CURRENT else None
     return session.scalar(
         select(Plan)
-        .where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
+        .where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT), _not_past())
         .order_by((Plan.status == "booked").asc(), Plan.created_at.desc())
         .limit(1)
     )
+
+
+def _not_past():
+    """A plan whose day hasn't gone by (is_past, in SQL). A past plan is never a chat's default: "Plan it again"
+    and any new message start a new plan, not the old draft (2026-11-03)."""
+    from datetime import datetime, timedelta, timezone
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=PAST_AFTER_HOURS)
+    return (Plan.start_at.is_(None)) | (Plan.start_at > cutoff)
 
 
 def current_plan_id(thread_id: str, plan_id: str | None = None) -> str | None:
@@ -64,16 +72,18 @@ def run_default_plan_id(thread_id: str, user_id: str) -> str | None:
     from app.persistence.messages import last_agent_plan
     focus = last_agent_plan(thread_id, user_id)
     if focus:
-        picked = current_plan_id(thread_id, focus)
+        with session_scope() as s:
+            plan = current_plan(s, thread_id, focus)
+            picked = str(plan.id) if plan is not None and not is_past(plan) else None
         if picked:
             return picked
     return current_plan_id(thread_id)
 
 
 def chat_plans(session, thread_id: str) -> list[Plan]:
-    """Every plan of this chat that is still going (being planned or booked), default first."""
+    """Every plan of this chat that is still going (being planned or booked, and not past), default first."""
     return list(session.scalars(
-        select(Plan).where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT))
+        select(Plan).where(Plan.thread_id == thread_id, Plan.status.in_(CURRENT), _not_past())
         .order_by((Plan.status == "booked").asc(), Plan.created_at.desc())))
 
 

@@ -55,16 +55,16 @@ const weeks = (d: number) => (d < 14 ? `${d} days` : `${Math.round(d / 7)} weeks
 const noticedTitle = (n: Noticed) => n.rhythm.source === "stated"
   ? `${n.group_name} usually meets ${n.rhythm.label?.startsWith("every") || n.rhythm.label?.startsWith("monthly") || n.rhythm.label === "weekly" ? n.rhythm.label : `on ${n.rhythm.label}`}.`
   : `${n.group_name} usually goes out ${n.rhythm.label}.`;
-const noticedBody = (n: Noticed) => `It's been ${weeks(n.rhythm.days_since ?? 0)} since you last went out, and nothing's planned. Want to float something?`;
+const noticedBody = (n: Noticed) => `It's been ${weeks(n.rhythm.days_since ?? 0)} since you last went out, and nothing's planned.`;
 
 function useNoticed(userId: string) {
-  const [items, setItems] = useState<Noticed[]>([]);
+  const [items, setItems] = useState<Noticed[] | null>(null);       // null until loaded
   const [, rerender] = useState(0);              // after Not now, look again for the next one
   useFocusEffect(useCallback(() => { getNoticed(userId).then(setItems).catch(() => setItems([])); }, [userId]));
   const store = typeof localStorage !== "undefined" ? localStorage : null;
-  const shown = items.find((n) => !store?.getItem(NOTICED_KEY(userId, n)));
+  const shown = (items ?? []).find((n) => !store?.getItem(NOTICED_KEY(userId, n)));
   const dismiss = () => { if (shown) store?.setItem(NOTICED_KEY(userId, shown), "1"); rerender((n) => n + 1); };
-  return { noticed: shown, dismiss };
+  return { noticed: shown, loaded: items !== null, dismiss };
 }
 
 const HERO = require("../../assets/moods/tapas-wine.jpg");
@@ -85,11 +85,13 @@ const STATUS: Record<string, [string, string, string]> = {         // label, bac
 };
 
 export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, onViewAll, onSetUpPrefs, onStartPlan, onOpenCurated, onGoToEvent, onPlanInGroup }: Props) {
-  const curated = useCurated(userId);
-  const firstPicks = curated.sections.find((x) => x.events.length > 0);
   const startPlan = onStartPlan ?? (() => onStartChat());
   const setUp = useSetUpOffer(userId);
-  const { noticed, dismiss: dismissNoticed } = useNoticed(userId);
+  const { noticed, loaded: noticedLoaded, dismiss: dismissNoticed } = useNoticed(userId);
+  // One card (2026-11-03): "SeatAll noticed" carries that group's curated events; with nothing noticed it's the picks
+  const curated = useCurated(userId, noticed?.group_id, noticedLoaded);
+  const firstPicks = curated.sections.find((x) => x.events.length > 0);
+  const noticedPicks = noticed ? curated.sections.find((x) => x.group_id === noticed.group_id && x.events.length > 0) : undefined;
   const s = useStyles();
   const { colors } = useTheme();
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
@@ -142,8 +144,10 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
         </Card>
       )}
 
-      {/* SeatAll noticed: a group past its usual rhythm with nothing planned (readiness plan C7) */}
-      {!!noticed && (
+      {/* One card (2026-11-03). SeatAll noticed: a group past its usual rhythm with nothing planned (readiness plan C7),
+          with that group's curated events, each with Let's go, and "Something else" for anything else. Nothing
+          noticed: the curated picks (C6). Never two cards that both ask you to plan. */}
+      {!!noticed ? (
         <View style={s.noticed} testID="home-noticed">
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
             <View style={s.dashedMark}><Text style={s.dashedMarkText}>S</Text></View>
@@ -154,17 +158,34 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
             </Pressable>
           </View>
           <Text style={s.noticedTitle}>{noticedTitle(noticed)}</Text>
-          <Text style={s.noticedBody}>{noticedBody(noticed)}</Text>
+          <Text style={s.noticedBody}>
+            {noticedBody(noticed)}{noticedPicks ? " Here's what's on:" : curated.status === "loading" ? "" : " Want to float something?"}
+          </Text>
+          {curated.status === "loading" ? <Skeleton height={190} /> : !!noticedPicks && (
+            <>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.smd }} testID="home-noticed-picks">
+                {noticedPicks.events.map((e) => <CuratedEventCard key={e.id} event={e} onGo={() => onGoToEvent?.(noticedPicks, e)} />)}
+              </ScrollView>
+            </>
+          )}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md }}>
             <AvatarStack people={noticed.faces.map((n) => ({ name: n, avatar_tone: toneFor(n) }))} size={28} max={4} />
-            {!!onPlanInGroup && !!noticed.conversation_id && (
-              <Button title="Plan something" small onPress={() => onPlanInGroup(noticed)} testID="home-noticed-plan" />
-            )}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.lg }}>
+              {!!noticedPicks && !!onOpenCurated && (
+                <Pressable onPress={onOpenCurated} hitSlop={12} testID="home-curated-all"><Text style={s.link}>See all</Text></Pressable>
+              )}
+              {!!onPlanInGroup && !!noticed.conversation_id && (noticedPicks ? (
+                <Pressable onPress={() => onPlanInGroup(noticed)} hitSlop={12} testID="home-noticed-plan"
+                  accessibilityLabel="Something else: opens the group chat with @SeatAll typed in">
+                  <Text style={s.link}>Something else ›</Text>
+                </Pressable>
+              ) : curated.status !== "loading" && (
+                <Button title="Plan something" small onPress={() => onPlanInGroup(noticed)} testID="home-noticed-plan" />
+              ))}
+            </View>
           </View>
         </View>
-      )}
-
-      {/* Curated events (C6): the best events of the next two weeks for your most active group (or you) */}
+      ) : (
       <View style={s.section}>
         <View style={s.sectionHead}>
           <Feather name="star" size={12} color={colors.muted} />
@@ -183,6 +204,7 @@ export default function HomeScreen({ userId, userName, onStartChat, onOpenPlan, 
           </View>
         )}
       </View>
+      )}
 
       {/* Quick ideas */}
       <View style={{ gap: spacing.smd }}>

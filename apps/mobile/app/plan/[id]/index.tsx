@@ -22,5 +22,5 @@ export default function Plan() {
     onSuggest={() => nav.openPlanStep(id, "change")} onSuggestStep={(step) => nav.openPlanStep(id, step)}
     onMoveTime={() => nav.openPlanStep(id, "time", { mode: "move" })}
     onInviteMore={() => nav.openPlanConversation(summary, "@SeatAll add ")}
-    onSay={(text) => nav.openPlanConversation(summary, text)} />;
+    onSay={(text) => nav.openPlanConversation(summary, text)} onPlanAgain={nav.openPlanAgain} />;
 }

@@ -130,7 +130,7 @@ function SignedInChrome({ pathname }: { pathname: string }) {
 
 // The 1:1 chat with SeatAll ("Start a plan"). Mounted once per person, hidden when not on /concierge.
 function PrivateChat({ visible }: { visible: boolean }) {
-  const { user, starterText, setStarterText, resume, setResume } = useSession();
+  const { user, starterText, setStarterText, resume, setResume, again, setAgain } = useSession();
   const nav = useNav();
   // Unread counts: while it's showing, SeatAll's replies here are read (one marker for every private chat).
   useEffect(() => {
@@ -155,6 +155,8 @@ function PrivateChat({ visible }: { visible: boolean }) {
         onOpenSharedChat={(conversationId, title) => nav.openChat(conversationId, title)}
         resume={resume}
         onResumeConsumed={() => setResume(null)}
+        again={again}
+        onAgainConsumed={() => setAgain(null)}
       />
     </View>
   );

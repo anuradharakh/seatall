@@ -183,7 +183,7 @@ export type PlanSummary = {
   party_size?: number | null; i_voted?: boolean; created_at?: string | null;
   group_id: string | null; group_name: string | null;
   plan_chat_id: string | null; // the plan's own shared chat, for plans not made in a group chat
-  is_past?: boolean;           // its time has gone by: listed under the Profile's past plans, read-only
+  is_past?: boolean;           // its time has gone by: the Plans tab's Past chip, read-only (PastPlan)
   seen?: boolean;              // you've opened it (or organize it): no longer an invitation on the Plans tab
   decided?: boolean;           // booked, or an event picked with a time: Upcoming on the Plans tab
   stale?: boolean;
@@ -216,3 +216,7 @@ export type ConversationItem = {
 };
 
 export type PrivateChat = { plan_id: string; thread_id: string; title: string; messages: ConvMessage[] };
+
+// "Plan it again" on a past plan (POST /api/plans/{id}/again): where SeatAll's line went
+export type PlanAgain = { where: "group" | "private"; conversation_id: string | null; line: string };
+export type AgainPrompt = { planId: string; line: string };     // the private chat opening with that line

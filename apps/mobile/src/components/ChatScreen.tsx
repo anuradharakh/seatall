@@ -14,7 +14,7 @@ import {
 
 import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { Message, Place, PrivateChat, Reservation, User } from "../types";
+import { AgainPrompt, Message, Place, PrivateChat, Reservation, User } from "../types";
 import RichText from "./RichText";
 import { priceLabel } from "../constants/price";
 import { setAreaNearMe, stepPlanBudget } from "../services/chatApi";
@@ -31,6 +31,10 @@ type Props = {
   // A past 1:1 chat to reopen (from the Messages hub): its history and the chat id to continue with.
   resume?: PrivateChat | null;
   onResumeConsumed?: () => void;
+  // "Plan it again" on a past plan with no group: a fresh chat that opens with SeatAll's line; the first reply carries
+  // the plan's id, so the server gives the agent the line and what it offered (app/chat/again.py)
+  again?: AgainPrompt | null;
+  onAgainConsumed?: () => void;
   onBack?: () => void;
 };
 
@@ -53,6 +57,8 @@ export default function ChatScreen({
   onOpenSharedChat,
   resume,
   onResumeConsumed,
+  again,
+  onAgainConsumed,
   onBack,
 }: Props) {
   const styles = useStyles();
@@ -66,6 +72,8 @@ export default function ChatScreen({
   const [conversationId, setConversationId] = useState<string>(newConversationId);
   // The plan this chat is working on (from the last reply), so buttons can act on it directly.
   const [planId, setPlanId] = useState<string | null>(null);
+  // the past plan SeatAll just offered to plan again, until the person's first reply
+  const [againPlanId, setAgainPlanId] = useState<string | null>(null);
 
   const welcome = (): Message => ({
     id: "welcome_user",
@@ -83,7 +91,16 @@ export default function ChatScreen({
     setSteps([]);
     setText("");
     setPlanId(null);
+    setAgainPlanId(null);
   };
+
+  useEffect(() => {
+    if (!again) return;
+    startNewChat();
+    setMessages([{ id: `again_${again.planId}`, sender: "agent", text: again.line }]);
+    setAgainPlanId(again.planId);
+    onAgainConsumed?.();
+  }, [again]);
 
   // Reopen a past private chat: same chat id, so SeatAll carries on with the same plan and memory.
   useEffect(() => {
@@ -178,6 +195,8 @@ export default function ChatScreen({
     setText("");
     setSteps([]);
     setLoading(true);
+    const againFor = againPlanId;
+    setAgainPlanId(null);
 
     try {
       const res = await fetch(`${API_BASE_URL}/chat/stream`, {
@@ -187,6 +206,7 @@ export default function ChatScreen({
           group_id: conversationId,
           user_id: selectedUser.user_id,
           message: outgoing,
+          ...(againFor ? { again_plan_id: againFor } : {}),
           // Where this device is right now, so "tomorrow" / "next Thursday" resolve
           // on the user's calendar even when they're planning from another zone.
           user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,

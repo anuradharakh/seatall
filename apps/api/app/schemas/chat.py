@@ -13,3 +13,6 @@ class ChatRequest(BaseModel):
     # planning a Chicago dinner from Florida has their own calendar date. Optional:
     # an older client that omits it falls back to the venue's zone.
     user_timezone: Optional[str] = None
+    # The past plan whose "Plan it again" opened this private chat (first reply only): the agent is told what
+    # SeatAll had just asked (app/chat/again.py)
+    again_plan_id: Optional[str] = None

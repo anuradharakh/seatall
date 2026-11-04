@@ -78,7 +78,7 @@ def post_friend(body: NewFriend, user_id: str):
 @router.get("/me/plans")
 def get_my_plans(user_id: str, past: bool = False, all: bool = False):
     """The home screen's plans (booked or still being planned, not yet over; plans nobody is moving left out);
-    `past=true`: the Profile's past plans; `all=true`: every current plan, for the Plans tab (each says if it's `stale`)."""
+    `past=true`: the Plans tab's Past chip; `all=true`: every current plan, for the Plans tab (each says if it's `stale`)."""
     from app.persistence.plans import my_plans
     return {"plans": my_plans(user_id, limit=20 if past else 200 if all else 5, past=past, with_stale=all or past)}
 
@@ -150,11 +150,12 @@ def get_noticed(user_id: str):
 
 
 @router.get("/me/curated")
-def get_curated(user_id: str):
-    """Home's curated events (C6): the best events of the next two weeks for each of your groups (or just you)."""
+def get_curated(user_id: str, first: str | None = None):
+    """Home's curated events (C6): the best events of the next two weeks for each of your groups (or just you);
+    `first`: the "SeatAll noticed" group, put first so Home's one card shows its events."""
     from app.services import curated
     _call(service.me, user_id)                       # a real user, or the usual 404
-    return curated.for_me(user_id)
+    return curated.for_me(user_id, first=first)
 
 
 @router.get("/me/friends/{friend_id}/together")

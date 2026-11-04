@@ -24,13 +24,15 @@ export const eventPicture = (e: CuratedEvent) =>
 
 export const sectionTitle = (sec: CuratedSection) => (sec.kind === "group" ? `For ${sec.name}` : "For you");
 
-export function useCurated(userId: string) {
+/** `first`: a group to put first (Home's "SeatAll noticed" group); `ready`: wait until it's known. */
+export function useCurated(userId: string, first?: string, ready = true) {
   const [state, setState] = useState<{ status: "loading" | "ok" | "unavailable" | "error"; sections: CuratedSection[] }>({ status: "loading", sections: [] });
   useFocusEffect(useCallback(() => {
+    if (!ready) return;
     let live = true;
-    getCurated(userId).then((r) => live && setState(r)).catch(() => live && setState({ status: "error", sections: [] }));
+    getCurated(userId, first).then((r) => live && setState(r)).catch(() => live && setState({ status: "error", sections: [] }));
     return () => { live = false; };
-  }, [userId]));
+  }, [userId, first, ready]));
   return state;
 }
 

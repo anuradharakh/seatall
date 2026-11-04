@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 
-from app.chat import agent_runner, gate, offer, reads, reply_classifier, service
+from app.chat import again, agent_runner, gate, offer, reads, reply_classifier, service
 from app.chat.service import ChatError
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
@@ -31,9 +31,16 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
         message, created, kind = service.post_message(user_id, conversation_id, body.text, body.client_msg_id)
     except ChatError as exc:
         _raise(exc)
-    waiting = offer.pending(conversation_id) if created and kind == "group" and not message["mentions_agent"] else None
+    again_waiting = again.pending(conversation_id) if created and kind == "group" else None
+    if again_waiting and message["mentions_agent"]:
+        # an @SeatAll reply to "Last time you did …" ("@SeatAll yes but Friday"): the agent is told what it offered
+        background.add_task(agent_runner.run_for_message, conversation_id, user_id,
+                            again.with_context(message["text"], again_waiting), body.user_timezone, message["id"])
+        return {"message": message, "created": created}
+    waiting = again_waiting or (offer.pending(conversation_id) if created and kind == "group" and not message["mentions_agent"] else None)
     if waiting and offer.says_yes(message["text"], waiting, user_id):
-        # a yes to SeatAll's "Want me to start a plan for …?" (A4): whoever says yes starts it and organizes
+        # a yes to SeatAll's "Want me to start a plan for …?" (A4) or "Plan it again": whoever says yes starts it
+        # and organizes
         background.add_task(offer.accept, conversation_id, user_id, waiting, body.user_timezone, message["id"])
         return {"message": message, "created": created}
     answers = (created and kind != "assistant" and not message["mentions_agent"]

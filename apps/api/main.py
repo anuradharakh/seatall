@@ -248,10 +248,19 @@ def chat_stream(req: ChatRequest):
     'result' event with the reply and venues. A turn that fails ends with an 'error' event, not a broken stream."""
     from app.agents.runner import run_agent_stream
     _known_user(req.user_id)
+    message, shown = req.message, None
+    if req.again_plan_id:
+        # the first reply after "Plan it again": SeatAll's line is kept in the chat, the agent gets it as context
+        from app.chat import again
+        message, line = again.private_message(req.again_plan_id, req.user_id, req.message)
+        if line:
+            from app.persistence.messages import save_message
+            save_message(req.group_id, req.user_id, line, sender_type="agent")
+            shown = req.message
 
     def agent_events():
         try:
-            for _etype, payload in run_agent_stream(req.user_id, req.group_id, req.message, req.user_timezone):
+            for _etype, payload in run_agent_stream(req.user_id, req.group_id, message, req.user_timezone, shown=shown):
                 yield _sse(payload)
         except Exception as e:
             log.exception("agent turn failed (user=%s, chat=%s)", req.user_id, req.group_id)

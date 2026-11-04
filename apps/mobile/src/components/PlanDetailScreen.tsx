@@ -1,7 +1,8 @@
 import Feather from "@react-native-vector-icons/feather";
 import { useFocusEffect } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useState } from "react";
-import { View, Text, Pressable, ScrollView, Linking, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, ScrollView, Linking, ActivityIndicator, StyleSheet } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { cancelPlan, getPlan, handOffPlan, remindToVote } from "../services/chatApi";
@@ -12,12 +13,14 @@ import { SuggestionsPanel, canSuggest } from "./SuggestionsPanel";
 import { PlacesCarousel } from "./VotePanel";
 import { linkLabel } from "./EventCard";
 import { VenuePhoto } from "./VenuePhoto";
+import { PlanCover } from "./PlanCover";
 import { Avatar, Body, Button, Caption, Card, ComingSoon, IconButton, Sheet, toneFor } from "./ui";
 
 // Plan details (the v2 design handoff, screen 8). Read from GET /api/plans/{id}; every action calls an existing
 // endpoint and nothing here talks to the agent. The organizer sees "Ready to book" under today's rule (at least one
 // vote and the top choice, decision D2; book_option_ids already applies it); guests answer and suggest. A booked plan
-// shows its confirmation (and, on the day, the day-of card); a table the restaurant cancelled shows a banner.
+// shows its confirmation (and, on the day, the day-of card); a table the restaurant cancelled shows a banner. A plan
+// whose day has gone by is a record (PastPlan): a photo card, what people said, the booking in grey, Plan it again.
 
 type Props = {
   user: User;
@@ -29,6 +32,7 @@ type Props = {
   onMoveTime: () => void;                             // the organizer's "Change the time"
   onInviteMore?: () => void;                          // opens the chat with "@SeatAll add " typed
   onSay?: (text: string) => void;                      // the day-of card: the plan's chat with this typed in, not sent
+  onPlanAgain?: (plan: PlanSummary) => Promise<void>;  // a past plan's "Plan it again" (SeatAll offers it in a chat)
 };
 
 const STATUS: Record<string, [string, string]> = {     // the guest's line: label, glyph
@@ -43,7 +47,7 @@ const fmtTime = (iso?: string | null, tz?: string) =>
 const fmtWhen = (iso?: string | null, tz?: string) =>
   iso ? new Date(iso).toLocaleString([], { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz }) : null;
 
-export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onSuggestStep, onMoveTime, onInviteMore, onSay }: Props) {
+export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, onSuggest, onSuggestStep, onMoveTime, onInviteMore, onSay, onPlanAgain }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [plan, setPlan] = useState<PlanView | null>(null);
@@ -111,6 +115,11 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   const showReady = isOrganizer && !booking && !closed && hasOptions;
   const tie = plan.book_option_ids.length > 1;
   const handOffTo = people.filter((p) => !p.is_organizer && p.user_id && p.response_status === "accepted");
+
+  if (past && !cancelled) {
+    return <PastPlan user={user} plan={plan} summary={summary} title={title} organizer={organizer} onBack={onBack}
+      onOpenChat={onOpenChat} onPlanAgain={onPlanAgain} />;
+  }
 
   const cancelBox = (
     <Card style={s.confirm}>
@@ -345,6 +354,158 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
   );
 }
 
+// What people said, on a past plan: never who went (we don't know), and nothing still waiting (2026-11-03)
+const SAID: Record<string, [string, string]> = {
+  accepted: ["Said yes", "✓"], declined: ["Couldn't make it", "×"], pending: ["Didn't answer", "–"],
+};
+const fmtDay = (iso?: string | null, tz?: string, long = false) =>
+  iso ? new Date(iso).toLocaleDateString([], { weekday: long ? "long" : "short", month: "short", day: "numeric", timeZone: tz }) : null;
+
+/** A plan whose day has gone by (plans.is_past; its status in the database is left as it was). The same photo card as
+ * Group info's "Past nights": the place's photo, the plan's name, "Thu, Oct 15 · Aba · 2 said yes" and the grey line
+ * "This plan was on …" (", it was never booked" when nobody booked or picked a place: then the places people voted on,
+ * read-only). Time and place in the past tense with the Maps link; the booking in grey with its code, never Directions
+ * or a cancellation window. Plan it again (SeatAll offers it in a chat; nothing is booked) and Open the chat. */
+function PastPlan({ user, plan, summary, title, organizer, onBack, onOpenChat, onPlanAgain }: {
+  user: User; plan: PlanView; summary: PlanSummary; title: string; organizer: string; onBack: () => void;
+  onOpenChat: (plan: PlanSummary) => void; onPlanAgain?: (plan: PlanSummary) => Promise<void>;
+}) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const people = plan.participants ?? [];
+  const saidYes = people.filter((p) => p.response_status === "accepted").length;
+  const booking = (plan.bookings ?? []).find((b) => b.status === "confirmed");
+  const placeId = booking?.option_id ?? plan.selected_option_id;       // settled: booked, or a place picked
+  const place = plan.options?.find((o) => o.id === placeId);
+  const isEvent = place?.kind === "event";
+  const start = booking?.start_at ?? plan.start_at;
+  const votesFor = (id: string) => plan.votes.options.find((o) => o.option_id === id)?.votes ?? 0;
+  // TODO(how was it?): "How was it?" attaches here once we ask it; the API already learns the group's habits from a
+  // plan once it's over (services/rhythm.py usual_outings, recall_memory's group_habits), so nothing to send yet.
+  const again = async () => {
+    if (!onPlanAgain) return;
+    setBusy(true); setError(null);
+    try { await onPlanAgain(summary); } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <ScrollView style={s.screen} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+      <View style={s.top}>
+        <IconButton icon="arrow-left" onPress={onBack} testID="plan-back" />
+        <Text style={s.topTitle}>Plan details</Text>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <View style={s.hero} testID="plan-past-hero">
+        <PlanCover plan={{ outing: summary.outing, venue_place_id: place?.place_id ?? (placeId ? summary.venue_place_id : null) }} width={900} />
+        <LinearGradient colors={["rgba(28,21,18,0.05)", "rgba(28,21,18,0.9)"]} locations={[0.2, 1]} style={StyleSheet.absoluteFill} />
+        <Text style={s.heroWas} testID="plan-past-line">
+          This plan was on {fmtDay(start, plan.timezone, true) ?? "a day that has passed"}{place ? "" : " · it was never booked"}
+        </Text>
+        <View style={s.heroFoot}>
+          <Text style={s.heroTitle} numberOfLines={2}>{title}</Text>
+          <Text style={s.heroMeta} numberOfLines={1}>
+            {[fmtDay(start, plan.timezone), place?.name, `${saidYes} said yes`].filter(Boolean).join(" · ")}
+          </Text>
+        </View>
+      </View>
+
+      <View style={s.facts}>
+        <View style={s.fact}>
+          <View style={s.factIcon}><Feather name="calendar" size={22} color={colors.muted} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.factLabel}>Time</Text>
+            <Text style={s.factText}>{fmtWhen(start, plan.timezone) ?? "No time was set"}</Text>
+            <Text style={s.factSub}>{booking ? "When your table was" : "When it was planned for"}</Text>
+          </View>
+        </View>
+        {!!place && (
+          <>
+            <View style={s.factDivider} />
+            <View style={s.fact}>
+              <View style={s.factIcon}><Feather name={isEvent ? "star" : "map-pin"} size={22} color={colors.muted} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.factLabel}>{isEvent ? "Event" : "Place"}</Text>
+                <Text style={s.factText}>{place.name}</Text>
+                <Text style={s.factSub}>{booking ? "Where your table was" : isEvent ? "The event you picked" : "The place you picked"}</Text>
+                <Pressable onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${isEvent ? place.venue ?? place.name : place.name} ${isEvent ? "Chicago" : place.area ?? "Chicago"}`)}`)}
+                  hitSlop={10} testID="plan-past-maps">
+                  <Text style={s.link}>Open in Maps</Text>
+                </Pressable>
+              </View>
+              <View style={s.thumb}><VenuePhoto placeId={place.place_id} width={200} /></View>
+            </View>
+          </>
+        )}
+      </View>
+
+      {!!booking && (
+        <BookingBanner past userId={user.user_id} planId={plan.id} venueName={place?.name ?? "Your table"}
+          when={fmtWhen(booking.start_at, plan.timezone) ?? ""} code={booking.confirmation_number} isOrganizer={false}
+          onChanged={() => {}} partyLine={`Table for ${booking.party_size} · under ${organizer}`} />
+      )}
+
+      {!place && (plan.options?.length ?? 0) > 0 && (
+        <View style={{ gap: spacing.md }} testID="plan-past-places">
+          <View style={s.sectionHead}>
+            <Text style={s.section}>Places you looked at</Text>
+            <Text style={s.sectionRight}>{plan.votes.voted} of {plan.votes.eligible} voted</Text>
+          </View>
+          {plan.options!.map((o) => (
+            <View key={o.id} style={s.guest}>
+              <View style={s.placeThumb}><VenuePhoto placeId={o.place_id} width={120} /></View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.guestName} numberOfLines={1}>{o.name}</Text>
+                {!!o.area && <Text style={s.guestSub} numberOfLines={1}>{o.area}</Text>}
+              </View>
+              <Text style={s.pastVotes}>{votesFor(o.id) ? `${votesFor(o.id)} ${votesFor(o.id) === 1 ? "vote" : "votes"}` : "No votes"}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View style={{ gap: spacing.md }}>
+        <Text style={s.section}>Guests</Text>
+        {people.map((p, i) => {
+          const [label, glyph] = SAID[p.response_status] ?? SAID.pending;
+          const yes = p.response_status === "accepted";
+          return (
+            <View key={`${p.user_id ?? p.name}-${i}`} style={s.guest} testID={`plan-past-guest-${i}`}>
+              <Avatar name={p.name ?? undefined} tone={toneFor(p.name)} size={52} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.guestName} numberOfLines={1}>{p.name ?? "Someone"}{p.user_id === user.user_id ? " (you)" : ""}</Text>
+                <Text style={s.guestSub}>{p.is_organizer ? "Host" : p.is_guest ? "Guest" : "Invited"}</Text>
+              </View>
+              <View style={s.guestStatus}>
+                <View style={[s.glyph, yes ? s.glyphOk : s.glyphNo]}>
+                  <Text style={[s.glyphText, yes && { color: "#FFFFFF" }]}>{glyph}</Text>
+                </View>
+                <Text style={[s.guestLabel, { color: yes ? colors.success : colors.muted }]}>{label}</Text>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+
+      <View style={s.actions}>
+        {!!onPlanAgain && (
+          <Pressable onPress={again} disabled={busy} style={({ pressed }) => [s.bookBtn, (pressed || busy) && { backgroundColor: colors.brandSecondary }]}
+            testID="plan-again" accessibilityLabel="Plan it again: SeatAll offers it in the chat">
+            {busy ? <ActivityIndicator color="#FFFFFF" /> : <Feather name="repeat" size={18} color="#FFFFFF" />}
+            <Text style={s.bookBtnText}>Plan it again</Text>
+          </Pressable>
+        )}
+        {!!error && <Text style={[s.err, { textAlign: "center" }]}>{error}</Text>}
+        <Pressable onPress={() => onOpenChat(summary)} style={s.outlineBtn} testID="plan-open-chat">
+          <Text style={s.outlineBtnText}>{plan.group_id ? "Open the group chat" : "Open the chat"}</Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
 /** The organizer's Book and Remind (v2: a big Book button per bookable place, "Wait for others · remind"). Book opens
  * the same preview-then-confirm panel as the chat; Remind only while votes are missing, at most once an hour. */
 function ReadyToBookActions({ plan, userId, onChanged }: { plan: PlanView; userId: string; onChanged: () => void }) {
@@ -398,6 +559,13 @@ const useStyles = makeStyles((colors) => ({
   content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: spacing.xlg, maxWidth: 760, width: "100%", alignSelf: "center" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl },
   top: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  hero: { height: 280, borderRadius: 24, overflow: "hidden", backgroundColor: colors.surfaceInverse, justifyContent: "space-between", padding: spacing.lg },
+  heroWas: { alignSelf: "flex-start", maxWidth: "100%", overflow: "hidden", borderRadius: 14, paddingHorizontal: spacing.md, paddingVertical: 6, backgroundColor: "rgba(246,243,242,0.92)", fontFamily: fonts.semibold, fontSize: 12.5, color: colors.bodyWarm },
+  heroFoot: { gap: 4 },
+  heroTitle: { fontFamily: fonts.display, fontSize: 36, lineHeight: 38, color: "#FFFFFF" },
+  heroMeta: { fontFamily: fonts.medium, fontSize: 14, color: "rgba(255,255,255,0.85)" },
+  placeThumb: { width: 52, height: 52, borderRadius: radius.md, overflow: "hidden", backgroundColor: colors.surfaceInverse },
+  pastVotes: { fontFamily: fonts.semibold, fontSize: 14, color: colors.muted },
   topTitle: { flex: 1, textAlign: "center", fontFamily: fonts.display, fontSize: 20, color: colors.brandPrimary },
   kicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", color: colors.brandPrimary },
   title: { fontFamily: fonts.display, fontSize: 42, lineHeight: 43, color: colors.inkDeep },
