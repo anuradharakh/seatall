@@ -1,13 +1,14 @@
 # SeatAll Muse Webhook
 
-A small FastAPI endpoint that SeatAll's **Meta Muse account can POST events to**
-through Muse's webhook setting. SeatAll stores the events so we can
-use them for outing planning. It runs on **port `8097`** and is meant to be
-exposed through an **ngrok** public URL.
+A small FastAPI endpoint that SeatAll's **Meta Muse account POSTs events to**
+through Muse's webhook setting. One Muse account collects the events and
+sends them all; SeatAll stores them, compiles them into `events.seatall_events`
+and the agent can offer them as event cards. It runs on **port `8097`**:
+behind ngrok locally, on Cloud Run later (not set up yet).
 
-Muse's webhook payload format isn't documented, so this endpoint accepts
-anything and keeps the raw body of every delivery. After Muse's first real
-delivery, look at `/deliveries` (below) and tighten the parser to match.
+Muse should send **format v1** (JSON, below). Plain text and other JSON are
+still accepted as a fallback, and the raw body of every delivery is kept, so
+nothing Muse sends is lost. Plan and decisions: `docs/events/MUSE_V2_PLAN.md`.
 
 ## Run it
 
@@ -15,6 +16,18 @@ delivery, look at `/deliveries` (below) and tighten the parser to match.
 make db-up && make migrate       # from the repo root: the webhook writes to Postgres (schema events)
 make webhook                     # :8097
 ```
+
+Without `make` (Windows, PowerShell, from `apps/events`):
+
+```powershell
+.venv\Scripts\python.exe -m alembic upgrade head
+.venv\Scripts\python.exe -m uvicorn webhook.main:app --port 8097
+```
+
+The webhook needs one secret, `MUSE_WEBHOOK_TOKEN`: in `apps/events/.env`
+locally, the Secret Manager secret of the same name in prod. Make one with
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`. It must be at
+least 32 characters; without it every call answers 503.
 
 In a second terminal, expose it. This needs a free ngrok account; run the
 `add-authtoken` step once:
@@ -24,83 +37,122 @@ ngrok config add-authtoken <your token from dashboard.ngrok.com>
 ngrok http 8097
 ```
 
-ngrok prints a public URL like `https://abcd-1234.ngrok-free.app`. One Muse
-account sends every event, so there is one webhook URL:
+ngrok prints a public URL like `https://abcd-1234.ngrok-free.app`. Muse's
+webhook URL is:
 
 ```text
 https://abcd-1234.ngrok-free.app/v1/inbox/<MUSE_WEBHOOK_TOKEN>
 ```
 
-Paste it into that Muse account's webhook setting. `MUSE_WEBHOOK_TOKEN` is set
-in `apps/events/.env` locally and is the Secret Manager secret of the same name
-in prod. Make one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-It must be at least 32 characters; without it every call answers 503. The URL
-contains the secret, so treat it like a password. On ngrok's free plan the host
-changes every time ngrok restarts; when it does, update Muse.
+The URL contains the secret, so treat it like a password. On ngrok's free plan
+the host changes every time ngrok restarts; when it does, update Muse. To switch
+the URL off, change `MUSE_WEBHOOK_TOKEN` and restart the webhook.
 
 ## Endpoints
 
-| Method | Path                                 | Purpose                                             |
-|--------|--------------------------------------|-----------------------------------------------------|
-| POST   | `/v1/inbox/{token}`                  | Muse posts here (token in the URL)                  |
-| POST   | `/v1/inbox`                          | Same, with `Authorization: Bearer <token>`          |
-| GET    | `/v1/inbox/{token}/events`           | Events saved                                        |
-| GET    | `/v1/inbox/{token}/deliveries`       | Raw deliveries (see Muse's real format)             |
-| GET    | `/health`                            | Liveness check                                      |
+| Method | Path                           | Purpose                                    |
+|--------|--------------------------------|--------------------------------------------|
+| POST   | `/v1/inbox/{token}`            | Muse posts here (token in the URL)         |
+| POST   | `/v1/inbox`                    | Same, with `Authorization: Bearer <token>` |
+| GET    | `/v1/inbox/{token}/events`     | Events saved                               |
+| GET    | `/v1/inbox/{token}/deliveries` | Raw deliveries, newest last (`?limit=`, up to 100) |
+| GET    | `/health`                      | Liveness check                             |
 
-Every data route needs the token. The interactive docs (`/docs`) are
-turned off because the server is public.
+Every data route needs the token. The interactive docs (`/docs`) are off
+because the server is public. Limits: 256 KB per body. A bad or missing token
+gets 401, no token configured gets 503; both are logged without their body.
 
-### Accepted bodies
+## Format v1
 
-- **Plain text**, such as "Here are events Alberto saved: AI Builders Night
-  at West Loop Innovation Hub, Oct 15, 6:30 PM ...". Events are pulled out
-  with the regex extractor copied from `apps/archive/muse_inbound`.
-- **JSON with text** in `text`, `message`, `content`, `body`, `prompt`, or
+```json
+{"version": 1, "events": [{
+  "id": "muse-123",
+  "title": "Jazz at the Green Mill",
+  "category": "music",
+  "starts_at": "2026-11-14T19:30:00-06:00",
+  "ends_at": "2026-11-14T22:00:00-06:00",
+  "venue": "Green Mill",
+  "address": "4802 N Broadway, Chicago, IL",
+  "neighborhood": "Uptown",
+  "lat": 41.9690, "lng": -87.6597,
+  "price_text": "$15 cover",
+  "is_free": false,
+  "source_url": "https://...",
+  "image_url": "https://...",
+  "summary": "One or two sentences about the event.",
+  "source_platform": "instagram"
+}]}
+```
+
+- **Required:** `title`, `starts_at` (or `start_date` for an all-day event)
+  and `source_url` (https; without it the event is stored but never shown).
+- **`category`:** `music`, `comedy_theatre`, `food_drink`,
+  `festival_celebration`, `arts_culture`, `sports`, `social` (and `family`,
+  kept only when `EVENTS_SCOPE=friends_family`). Missing, `other`, or the old
+  `tech` / `ai`: guessed from the title.
+- **`id`:** Muse's own. A re-send with a stored `id` replaces that row (a
+  corrected time is kept). Without an `id`, the same title and date is a
+  duplicate and is skipped.
+- **Times** without an offset are Chicago time. `lat` and `lng` go together.
+- **`source_platform`:** `instagram`, `threads`, `facebook`, `x`, `luma`,
+  `eventbrite`, `website`, `other`; anything else becomes `other`.
+- **Unknown fields are refused:** that item is skipped and named in the reply.
+
+Full field rules: `docs/events/MUSE_V2_PLAN.md`.
+
+### What never shows in the app
+
+The same rules as every other source: events starting before tomorrow, work
+events (founders, investors, panels, networking, AI meetups and the like;
+`app/scope.py`), `other` events, events without an https link, and events more
+than 30 miles from the Loop. Muse should leave these out.
+
+### Other bodies (fallback)
+
+- **Plain text**, such as "AI Builders Night at West Loop Innovation Hub,
+  Oct 15, 6:30 PM": events are pulled out with the regex extractor.
+- **JSON with text** in `text`, `message`, `content`, `body`, `prompt` or
   `summary` (at any depth): handled the same way.
-- **JSON with `events`** (format v1, the one Muse should send; a top-level
-  `version` is allowed). Each object has `title` (required), `starts_at` or
-  `start_date`, and `source_url` (https, or it is never shown). Optional:
-  `id` (Muse's own), `category` (our categories: `music`, `comedy_theatre`,
-  `food_drink`, `festival_celebration`, `arts_culture`, `sports`, `social`,
-  `family`, `other`; the old `tech` / `ai` still work), `ends_at`, `venue`,
-  `address`, `neighborhood`, `city`, `lat` + `lng` (both or neither),
-  `price_text`, `is_free`, `summary`, `image_url`, `source_platform`
-  (`instagram`, `threads`, `facebook`, `x`, `luma`, `eventbrite`, `website`,
-  `other`; anything else becomes `other`). Times without an offset are
-  Chicago time. Unknown fields are refused: the item is counted and skipped.
-  The full field list and rules are in `docs/events/MUSE_V2_PLAN.md`.
 - **Any other JSON**: all its string values are joined and extracted from.
 
-The reply is JSON: `events_saved`, `events_updated` (a re-send with an `id`
-already stored replaces that row), `duplicates_skipped` (no `id`, same title
-and date as a stored event; or the same event twice in one body),
-`invalid_events` (a count), `invalid_details` (for each refused item, its index
-and the fields with the rule broken; values are never echoed), and
-`saved_titles`. A body with no
-recognizable events is still accepted and kept, so nothing Muse sends is lost.
+## The reply
 
-Limits: 256 KB per body. Requests with a bad or missing token get 401; with no token configured, 503. They
-are logged without their body.
+```json
+{"status": "received", "delivery_id": "...", "events_saved": 1, "events_updated": 0,
+ "duplicates_skipped": 0, "invalid_events": 1,
+ "invalid_details": [{"index": 1, "errors": [{"field": "venu", "message": "Extra inputs are not permitted"}]}],
+ "saved_titles": ["Jazz at the Green Mill"], "message": "Saved 1 event(s), updated 0."}
+```
+
+`invalid_details` names the field and the rule broken for each refused item;
+values are never echoed. A body with no recognizable events is still accepted
+and kept.
 
 ## Test it with curl
 
 ```bash
-curl -X POST "https://<ngrok-domain>/v1/inbox/<token>" -H "Content-Type: text/plain" \
-  --data "AI Builders Night at West Loop Innovation Hub, Oct 15, 6:30 PM"
+curl -X POST "https://<ngrok-domain>/v1/inbox/<token>" -H "Content-Type: application/json" \
+  --data '{"version": 1, "events": [{"title": "Jazz at the Green Mill", "category": "music",
+           "starts_at": "2026-12-05T20:00:00", "venue": "Green Mill", "source_url": "https://www.greenmilljazz.com/"}]}'
 curl "https://<ngrok-domain>/v1/inbox/<token>/events"
 ```
 
-## Data and secrets
+## Data
 
-Every delivery is stored under the one sender `muse` (rows from before, `user_001`–`user_004`, are kept). Events land in
-`events.muse_events` and every delivery in `events.muse_deliveries` (raw body kept for accepted ones, never for rejected
-ones); each delivery is then compiled into `events.seatall_events` as `corroborated` (shown without the "unconfirmed" caution; `official` once SeatGeek or Choose Chicago list the same event). To switch the URL off, change `MUSE_WEBHOOK_TOKEN` and restart the webhook.
+Every delivery is stored under the one sender `muse` (rows from before, one per
+person `user_001`–`user_004`, are kept). Events land in `events.muse_events`
+(every field Muse sent is in `raw`) and every delivery in
+`events.muse_deliveries` (raw body kept for accepted ones, never for rejected
+ones). Each delivery is then compiled into `events.seatall_events` as
+`corroborated`: shown without the "unconfirmed" caution, one notch below an
+official listing, and `official` once SeatGeek or Choose Chicago list the same
+event. The compile does not embed: run `make embed` for mood search to find
+new Muse events.
 
 ## Tests
 
 ```bash
-make test-events      # tests/test_muse_webhook.py
+make test-events      # tests/test_muse_webhook.py (webhook, format), tests/test_compile.py (Muse compile)
 ```
 
 ## Files
@@ -113,6 +165,6 @@ apps/events/
 │   ├── settings.py                 settings, the one token (MUSE_WEBHOOK_TOKEN)
 │   ├── payload.py                  turns any body into events
 │   ├── store.py                    muse_events / muse_deliveries in Postgres
-│   └── extraction/                 regex extractor (copied from apps/archive/muse_inbound)
+│   └── extraction/                 the format v1 model and the regex extractor (fallback)
 └── tests/test_muse_webhook.py
 ```
