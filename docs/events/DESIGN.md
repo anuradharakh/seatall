@@ -28,7 +28,7 @@ SeatAll plans outings, so the table holds **fun things a group of friends would 
 | Choose Chicago (tourism body) | Festivals, museums, exhibits, library and cultural-centre events, some marked Free; its own description | Tribe Events REST API (never the iCal feed), weekly chunks, 20 s pause | `chicago_events`. Works. Permission email still to send |
 | Grok (xAI) | Announcements on X: pop-ups, free things, get-togethers, local shows | `x_search` (X posts only by default), prepaid credit, about $1.1 a call | `grok_events`. Works; the prompt favors free things and get-togethers (E8b); live run of the new prompt pending |
 | Luma | Community events, meetups, socials | Alberto's MCP sweep with a one-time browser sign-in as the SeatAll Luma account | `luma_events`. Code and tests done; live run needs the sign-in |
-| Muse (Meta's AI agent) | Events a user's Muse found on their social accounts | Push: Muse posts to our webhook (`webhook/main.py`, token per user) | `muse_events` + `muse_deliveries`. Parser built on guesses; no real delivery yet. Always `unconfirmed` |
+| Muse (Meta's AI agent) | Events SeatAll's Muse account collects | Push: Muse posts to our webhook (`webhook/main.py`, one secret `MUSE_WEBHOOK_TOKEN`) | `muse_events` + `muse_deliveries`. Format v1 (`MUSE_V2_PLAN.md`). `corroborated` |
 
 Do312 stays out of the code (403 to automated requests, terms unknown). Grok Bot (the consumer product) has no API and nothing depends on it.
 
@@ -94,7 +94,7 @@ Ingest, schema, embeddings and ranking change on their own schedule and should n
 4. **Merge and dedupe** (`app/store.py`, `app/match.py`): first the exact key; then another source's listing on the same Chicago day, at the same place (same venue words or within 150 m) with a similar title joins the event. A room inside a bigger venue needs a stronger title match; no venue means no match; two listings of one source are never merged by similarity. Compile order: Luma, Muse, SeatGeek, Choose Chicago, Grok.
 5. **Embed** (`make embed`): new or changed events get a vector (section 6).
 
-Source notes: **Choose Chicago** uses the JSON API only, weekly chunks, a 20 s pause and an identifying User-Agent. **Grok** is X-only by default (`GROK_TOOLS`), optionally limited to up to 20 accounts (`GROK_HANDLES`; then trust follows our list), asks for up to 40 events a call, and is guarded by a daily spend cap and a cooldown read from `ingest_runs`. **Luma** sweeps queries by weekly windows. **Muse** events are always `unconfirmed` and one row per user.
+Source notes: **Choose Chicago** uses the JSON API only, weekly chunks, a 20 s pause and an identifying User-Agent. **Grok** is X-only by default (`GROK_TOOLS`), optionally limited to up to 20 accounts (`GROK_HANDLES`; then trust follows our list), asks for up to 40 events a call, and is guarded by a daily spend cap and a cooldown read from `ingest_runs`. **Luma** sweeps queries by weekly windows. **Muse** events are `corroborated` (decided 2026-11-03: shown on their own, one notch below an official listing) and all come from one sender, `muse`.
 
 ## 6. Retrieval (filters first, then meaning)
 

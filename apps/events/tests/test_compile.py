@@ -10,6 +10,8 @@ from app import store
 from app.sources.base import Window
 from app.sources.choose_chicago import ChooseChicagoAdapter
 from app.sources.grok import GrokAdapter
+from app.sources.muse import MuseAdapter
+from app.sources.muse import store as muse_store
 from app.sources.seatgeek import SeatGeekAdapter
 from tests.test_source_choose_chicago import item as cc_item
 from tests.test_source_seatgeek import event as sg_event
@@ -171,3 +173,77 @@ def test_a_second_compile_waits_for_the_first_and_gives_up_after_the_wait(db):
         assert worker.is_alive() and not done                                       # still waiting, not racing
     worker.join(timeout=10)
     assert done and done[0]["inserted"] == 1                                        # ran once the first finished
+
+
+# --- Muse (M4): corroborated on its own, every v1 field, official once a listing agrees -----------------------
+
+MUSE = {"id": "muse-1", "title": "Dubbie & Friends", "category": "music", "start_date": "2026-11-13",
+        "starts_at": "2026-11-13T20:00:00-06:00", "ends_at": "2026-11-13T23:00:00-06:00", "venue": "House of Blues Chicago",
+        "address": "329 N Dearborn St", "neighborhood": "River North", "lat": 41.8885, "lng": -87.6288,
+        "price_text": "$15 GA", "is_free": False, "source_url": "https://www.instagram.com/p/dubbie/",
+        "image_url": "https://images.example/dubbie.jpg", "summary": "A night of friends on one bill.", "source_platform": "instagram"}
+
+
+def land_muse(db, *items, sender="muse"):
+    store.save_source_rows(db, "muse_events", [muse_store.landing_row(sender, "", i) for i in items])
+
+
+def test_a_muse_event_alone_is_corroborated_and_keeps_every_v1_field(db):
+    land_muse(db, MUSE)
+    compile_events.compile_source(db, MuseAdapter(), today=TODAY)
+
+    (e,) = q(db, "SELECT * FROM events.seatall_events")
+    assert (e["confidence"], e["sources"], e["category"]) == ("corroborated", ["muse"], "music")
+    assert (e["address"], e["neighborhood"], e["lat"], e["lng"]) == ("329 N Dearborn St", "River North", 41.8885, -87.6288)
+    assert (e["price_text"], e["is_free"], e["image_url"]) == ("$15 GA", False, "https://images.example/dubbie.jpg")
+    assert e["summary"] == "A night of friends on one bill." and e["end_at"] - e["start_at"] == timedelta(hours=3)
+    assert e["url"] == "https://www.instagram.com/p/dubbie/" and e["all_day"] is False
+
+
+@pytest.mark.parametrize("sent, expected", [
+    ("comedy_theatre", "comedy_theatre"),          # ours: kept as sent, whatever the title says
+    ("other", "music"),                            # re-guessed from the title ("Jazz night")
+    ("tech", "music"),                             # the text extractor's old labels too
+    (None, "music"),
+])
+def test_a_muse_category_of_ours_is_kept_and_anything_else_is_guessed_from_the_title(db, sent, expected):
+    land_muse(db, {**MUSE, "title": "Jazz night", "category": sent})
+    compile_events.compile_source(db, MuseAdapter(), today=TODAY)
+    assert q(db, "SELECT category FROM events.seatall_events")[0]["category"] == expected
+
+
+def test_without_a_summary_the_card_says_where_it_was_shared(db):
+    land_muse(db, {**MUSE, "summary": None})
+    compile_events.compile_source(db, MuseAdapter(), today=TODAY)
+    assert q(db, "SELECT summary FROM events.seatall_events")[0]["summary"] == "Shared from instagram"
+
+
+def test_a_muse_event_that_seatgeek_also_lists_becomes_official(db):
+    land_muse(db, MUSE)
+    sg = SeatGeekAdapter(client_id="x")
+    land(db, sg, [sg_event(7, "Dubbie & Friends")])
+    compile_events.compile_source(db, MuseAdapter(), today=TODAY)
+    compile_events.compile_source(db, sg, today=TODAY)
+
+    (e,) = q(db, "SELECT * FROM events.seatall_events")
+    assert (e["confidence"], e["sources"]) == ("official", ["muse", "seatgeek"])
+    assert e["url"] == "https://seatgeek.com/e/7"                                     # the ticket seller's link wins
+
+
+def test_a_grok_event_from_a_fans_x_post_alone_stays_unconfirmed(db):
+    grok = GrokAdapter(api_key="x", handles=["HOBChicago"], tools=("x",))
+    post = "https://x.com/SomeFan/status/2110489194246357262"                         # not one of our listed accounts
+    land(db, grok, [{"title": "Dubbie & Friends", "category": "music", "start": "2026-11-13", "venue": "House of Blues Chicago",
+                     "post_url": post, "link": post, "_cited": [post]}])
+    compile_events.compile_source(db, grok, today=TODAY)
+    assert q(db, "SELECT confidence FROM events.seatall_events")[0]["confidence"] == "unconfirmed"
+
+
+def test_an_old_per_user_muse_row_becomes_corroborated_on_the_next_compile(db):
+    land_muse(db, {k: v for k, v in MUSE.items() if k in ("title", "category", "start_date", "starts_at", "venue", "source_url")},
+              sender="user_001")                                                          # the old format, from before one sender
+    compile_events.compile_source(db, MuseAdapter(), today=TODAY)
+    with db.begin() as c:
+        c.execute(text("UPDATE events.seatall_events SET confidence = 'unconfirmed'"))   # how the earlier compile left it
+    compile_events.compile_source(db, MuseAdapter(), today=TODAY)
+    assert q(db, "SELECT confidence FROM events.seatall_events")[0]["confidence"] == "corroborated"

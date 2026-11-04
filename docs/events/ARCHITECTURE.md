@@ -67,7 +67,7 @@ hard filters (SQL: date, distance, free, category, confidence)
 ## Safety rules
 
 - Nothing personal leaves SeatAll: the search carries aggregates only.
-- Source text is untrusted: https links only, fields capped, never fed back to a model as instructions. Muse and X-only events are shown as unconfirmed.
+- Source text is untrusted: https links only, fields capped, never fed back to a model as instructions. X-only events are shown as unconfirmed; Muse events are corroborated (shown without the caution, official once a listing agrees).
 - Events table unreachable: the tool says unavailable and the agent carries on with restaurants.
 - Rate limits and a daily spend cap for Grok. Keys come from Secret Manager (or `apps/events/.env`, git-ignored). Nothing is deployed; GCP is untouched.
 

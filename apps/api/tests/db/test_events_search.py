@@ -92,6 +92,13 @@ def test_an_unconfirmed_event_is_shown_but_marked_with_a_caution(events):
     assert e["confirmed"] is False and "unconfirmed" in e["caution"] and e["listed_by"] == ["a post on X"]
 
 
+def test_a_muse_event_alone_is_corroborated_so_it_shows_without_a_caution(events):
+    add, reader = events
+    add("Jazz from Muse", confidence="corroborated", sources=["muse"], venue="Green Mill")
+    (e,) = run(reader)["events"]
+    assert e["confirmed"] is True and "caution" not in e and e["listed_by"] == ["a friend's saved post"]
+
+
 def test_a_run_of_days_and_a_busy_venue_do_not_flood_the_answer(events):
     add, reader = events
     for day in (1, 2, 3):

@@ -95,7 +95,7 @@ curl "https://<ngrok-domain>/v1/inbox/<token>/events"
 
 Every delivery is stored under the one sender `muse` (rows from before, `user_001`–`user_004`, are kept). Events land in
 `events.muse_events` and every delivery in `events.muse_deliveries` (raw body kept for accepted ones, never for rejected
-ones); each delivery is then compiled into `events.seatall_events` as `unconfirmed`. To switch the URL off, change `MUSE_WEBHOOK_TOKEN` and restart the webhook.
+ones); each delivery is then compiled into `events.seatall_events` as `corroborated` (shown without the "unconfirmed" caution; `official` once SeatGeek or Choose Chicago list the same event). To switch the URL off, change `MUSE_WEBHOOK_TOKEN` and restart the webhook.
 
 ## Tests
 
@@ -109,7 +109,7 @@ make test-events      # tests/test_muse_webhook.py
 apps/events/
 ├── webhook/main.py                 FastAPI app and routes (port 8097)
 ├── app/sources/muse/
-│   ├── __init__.py                 MuseAdapter: stored event -> Event (unconfirmed)
+│   ├── __init__.py                 MuseAdapter: stored event -> Event (corroborated)
 │   ├── settings.py                 settings, the one token (MUSE_WEBHOOK_TOKEN)
 │   ├── payload.py                  turns any body into events
 │   ├── store.py                    muse_events / muse_deliveries in Postgres

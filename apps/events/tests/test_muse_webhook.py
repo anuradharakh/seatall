@@ -159,13 +159,13 @@ def test_docs_are_not_public(client):
     assert client.get("/openapi.json").status_code == 404
 
 
-def test_delivery_is_compiled_into_seatall_events_as_unconfirmed(client, runtime, token):
+def test_delivery_is_compiled_into_seatall_events_as_corroborated(client, runtime, token):
     client.post(f"/v1/inbox/{token}", json={"events": [FAR]})
 
     with runtime.engine.connect() as c:
         [row] = c.execute(text("SELECT title, confidence, sources FROM events.seatall_events")).all()
         linked = c.execute(text("SELECT count(*) FROM events.muse_events WHERE seatall_event_id IS NOT NULL")).scalar_one()
-    assert (row.title, row.confidence, row.sources) == ("DJ set", "unconfirmed", ["muse"])
+    assert (row.title, row.confidence, row.sources) == ("DJ set", "corroborated", ["muse"])
     assert linked == 1
 
 
