@@ -10,6 +10,7 @@ Nothing personal goes into a query: dates, filters, keywords and the mood words 
 
 import logging
 import math
+import re
 import os
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
@@ -101,6 +102,17 @@ def when_text(start: datetime, end: datetime | None, all_day: bool, tz: str, now
     if all_day:
         return f"{day} (time not listed)"
     return f"{day}, {local.hour % 12 or 12}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
+
+
+_SMALL = {"the", "a", "an", "and", "of", "at", "in", "on", "to", "for", "with", "night", "event", "show"}
+
+
+def mentions(event: dict, keywords: str) -> bool:
+    """Whether an event is about these keywords: every word that carries meaning (not "the", "night", "show") is in
+    its title, summary or venue. For telling "nothing by that name" apart from a ranked list of other things."""
+    words = [w for w in re.findall(r"[a-z0-9']+", keywords.lower()) if len(w) > 1 and w not in _SMALL]
+    text = " ".join(str(event.get(k) or "") for k in ("title", "summary", "venue")).lower()
+    return all(w in text for w in words)       # no word that carries meaning: nothing to tell apart
 
 
 def _score(row: dict, lo: datetime, mood: bool, keywords: bool, similar: tuple[float, float] | None) -> float:

@@ -108,10 +108,11 @@ def recall_for_plan(thread_id: str, speaker_id: str, query: str = "", plan_id: s
             with session_scope() as s:
                 group = s.get(Group, group_id)
                 r = rhythm.for_group(s, group) if group is not None else None
-            if r and (r["label"] or r["usually"]):
-                # the group's habits from its past outings (2026-11-02): how often, what kind, when last
+                went = rhythm.last_outings(s, group.id) if group is not None else []
+            if r and (r["label"] or r["usually"] or went):
+                # the group's habits from its past outings (2026-11-02): how often, what kind, when last, and where
                 out["group_habits"] = {"meets": r["label"], "usually": [u["name"] for u in r["usually"]],
-                                       "last_out_days_ago": r["days_since"]}
+                                       "last_out_days_ago": r["days_since"], "last_places": went}
         except Exception:
             log.exception("could not read the group's habits (thread=%s)", thread_id)
     return out

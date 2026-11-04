@@ -97,6 +97,29 @@ def past_outing_plans(session, *, group_id=None, user_ids=None) -> list[tuple]:
     return [(r[0], r[1]) for r in rows]
 
 
+def last_outings(session, group_id, limit: int = 3) -> list[dict]:
+    """The group's most recent past outings that settled on a place (booked or picked), newest first: {place, when,
+    party} with `when` in the plan's own zone ("Wed Oct 28, 6:30 PM"). For "same as last time" (agent edge cases,
+    2026-11-04): the kinds of outing alone didn't say where."""
+    from zoneinfo import ZoneInfo
+    from app.db.models import Booking
+    from app.persistence import plans as plan_store
+    ids = [pid for pid, _ in sorted(past_outing_plans(session, group_id=group_id), key=lambda r: r[1], reverse=True)]
+    out = []
+    for plan in (session.get(Plan, pid) for pid in ids):
+        booking = session.scalar(select(Booking).where(Booking.plan_id == plan.id, Booking.status == "confirmed")
+                                 .order_by(Booking.created_at.desc()).limit(1))
+        place = plan_store.plan_place(session, plan, booking)
+        if place["status"] not in ("booked", "chosen") or place["option"] is None:
+            continue
+        local = (booking.start_at if booking else plan.start_at).astimezone(ZoneInfo(plan.timezone or "America/Chicago"))
+        out.append({"place": place["option"].name, "when": local.strftime("%a %b %-d, %-I:%M %p").replace(":00 ", " "),
+                    "party": (booking.party_size if booking else None) or plan.party_size})
+        if len(out) == limit:
+            break
+    return out
+
+
 def group_has_open_plan(session, group_id) -> bool:
     """Something is being planned for the group (a forgotten, stale draft doesn't count: the group is still quiet)."""
     from app.persistence.plans import _stale_clause
