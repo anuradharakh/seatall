@@ -58,14 +58,26 @@ turned off because the server is public.
   with the regex extractor copied from `apps/archive/muse_inbound`.
 - **JSON with text** in `text`, `message`, `content`, `body`, `prompt`, or
   `summary` (at any depth): handled the same way.
-- **JSON with `events`**: a list of objects with `title` (required),
-  `category` (tech/ai/music/other), `start_date`, `starts_at` (ISO 8601; no
-  offset means Chicago time), `venue`, `city`, `source_platform`, and
-  `source_url`. Invalid items are counted and skipped.
+- **JSON with `events`** (format v1, the one Muse should send; a top-level
+  `version` is allowed). Each object has `title` (required), `starts_at` or
+  `start_date`, and `source_url` (https, or it is never shown). Optional:
+  `id` (Muse's own), `category` (our categories: `music`, `comedy_theatre`,
+  `food_drink`, `festival_celebration`, `arts_culture`, `sports`, `social`,
+  `family`, `other`; the old `tech` / `ai` still work), `ends_at`, `venue`,
+  `address`, `neighborhood`, `city`, `lat` + `lng` (both or neither),
+  `price_text`, `is_free`, `summary`, `image_url`, `source_platform`
+  (`instagram`, `threads`, `facebook`, `x`, `luma`, `eventbrite`, `website`,
+  `other`; anything else becomes `other`). Times without an offset are
+  Chicago time. Unknown fields are refused: the item is counted and skipped.
+  The full field list and rules are in `docs/events/MUSE_V2_PLAN.md`.
 - **Any other JSON**: all its string values are joined and extracted from.
 
-The reply is JSON: `events_saved`, `duplicates_skipped` (same title and
-date as a stored event), `invalid_events`, and `saved_titles`. A body with no
+The reply is JSON: `events_saved`, `events_updated` (a re-send with an `id`
+already stored replaces that row), `duplicates_skipped` (no `id`, same title
+and date as a stored event; or the same event twice in one body),
+`invalid_events` (a count), `invalid_details` (for each refused item, its index
+and the fields with the rule broken; values are never echoed), and
+`saved_titles`. A body with no
 recognizable events is still accepted and kept, so nothing Muse sends is lost.
 
 Limits: 256 KB per body. Requests with a bad or missing token get 401; with no token configured, 503. They

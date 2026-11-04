@@ -1,6 +1,6 @@
 # Muse v2: one sender, a fuller format, shown on its own: plan
 
-**Status:** plan written 2026-11-03 (Alberto). M1 committed; M2 built. Four steps, one local commit each, each stops for "approved, commit".
+**Status:** plan written 2026-11-03 (Alberto). M1 and M2 committed; M3 built. Four steps, one local commit each, each stops for "approved, commit".
 Hosting on Cloud Run comes after, as its own step, and needs Anu's approval (it changes GCP).
 
 ## What changes and why
@@ -89,9 +89,14 @@ panels, networking, AI meetups and so on; `scope.py`), `other` events, and event
 - `extraction/base.py`: our categories (`tech` / `ai` still accepted), the new optional fields with their limits, the wider
   `source_platform` list, `version` allowed at the top level (`payload.py`).
 - `store.py`: `event_id` uses `muse|id:<id>` when Muse sends an id, otherwise `muse|title|date` as before.
-  `landing_row` keeps every field in `raw`. No new columns in `muse_events`: the existing ones stay as the quick view.
-- Tests: a full v1 event lands with every field; a misspelled field shows up in `invalid_events`; an `id` stops a
-  re-sent event with a changed title from being stored twice; the old format still works.
+  A re-send with a stored `id` **replaces** that row (decided while building, 2026-11-03: a corrected time or title must
+  not be lost); without an id a re-send is still skipped. `landing_row` keeps every field in `raw`. No new columns in
+  `muse_events`: the existing ones stay as the quick view.
+- The reply adds `events_updated` and `invalid_details` (index, field, rule broken; no values echoed). A platform we
+  don't list becomes `other` instead of refusing the event (it is only a label).
+- Tests: a full v1 event lands with every field; a misspelled field, a category not ours, `lat` without `lng`, a non-http
+  image and a bad `ends_at` are each refused and named; an `id` re-send updates the row; the same id twice in one body
+  counts once; the old `tech` / `ai` and the old format still work.
 
 ### M4. Compile and confidence
 - `app/sources/muse/__init__.py` (`normalize`): pass `ends_at`, `address`, `neighborhood`, `lat` / `lng`, `price_text`, `is_free`,

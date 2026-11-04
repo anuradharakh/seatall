@@ -132,9 +132,11 @@ async def _receive(runtime: Runtime, token: str | None, request: Request):
         "status": "received",
         "delivery_id": saved["delivery_id"],
         "events_saved": len(titles),
+        "events_updated": len(saved["updated"]),
         "duplicates_skipped": len(saved["duplicates"]),
         "invalid_events": len(result.invalid_events),
+        "invalid_details": result.invalid_events,                  # [{index, errors: [{field, message}]}], no values echoed
         "saved_titles": titles,
-        "message": (f"Saved {len(titles)} event(s)." if titles or saved["duplicates"]
+        "message": (f"Saved {len(titles)} event(s), updated {len(saved['updated'])}." if titles or saved["updated"] or saved["duplicates"]
                     else "Received, but no events were found in it. The message was kept for review."),
     }

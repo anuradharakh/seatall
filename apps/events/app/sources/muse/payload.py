@@ -2,7 +2,7 @@
 
 Muse's webhook payload format isn't documented, so this accepts anything:
 
-* JSON with an ``events`` list of objects: each is validated directly.
+* JSON with an ``events`` list of objects (format v1, a top-level ``version`` is allowed): each is validated directly.
 * JSON with text in a common field (``text``, ``message``, ``content``,
   ``body``, ``prompt``, ``summary``, at any depth): the text is run through
   the extractor.
@@ -65,14 +65,18 @@ def _structured(items: list[Any], tz: ZoneInfo) -> Interpreted:
 
 
 def _with_local_zone(item: Any, tz: ZoneInfo) -> Any:
-    """A start time without a UTC offset is taken as local time."""
-    if isinstance(item, dict) and isinstance(item.get("starts_at"), str):
-        try:
-            starts_at = datetime.fromisoformat(item["starts_at"])
-        except ValueError:
-            return item  # let validation report it
-        if starts_at.tzinfo is None:
-            return {**item, "starts_at": starts_at.replace(tzinfo=tz)}
+    """A start or end time without a UTC offset is taken as local time."""
+    if not isinstance(item, dict):
+        return item
+    item = dict(item)
+    for key in ("starts_at", "ends_at"):
+        if isinstance(item.get(key), str):
+            try:
+                moment = datetime.fromisoformat(item[key])
+            except ValueError:
+                continue  # let validation report it
+            if moment.tzinfo is None:
+                item[key] = moment.replace(tzinfo=tz)
     return item
 
 

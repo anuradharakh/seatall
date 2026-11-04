@@ -184,3 +184,66 @@ def test_event_without_a_link_is_landed_but_not_compiled(client, runtime, token)
     with runtime.engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM events.muse_events")).scalar_one() == 1
         assert c.execute(text("SELECT count(*) FROM events.seatall_events")).scalar_one() == 0
+
+
+# --- format v1 (M3): the fields seatall_events has, Muse's own id ---------------------------------------
+
+FULL = {"id": "muse-123", "title": "Jazz at the Green Mill", "category": "music",
+        "starts_at": "2035-11-14T19:30:00-06:00", "ends_at": "2035-11-14T22:00:00", "venue": "Green Mill",
+        "address": "4802 N Broadway, Chicago, IL", "neighborhood": "Uptown", "lat": 41.969, "lng": -87.6597,
+        "price_text": "$15 cover", "is_free": False, "source_url": "https://www.instagram.com/p/jazz/",
+        "image_url": "https://images.example/jazz.jpg", "summary": "Late-night jazz in a 1907 bar.", "source_platform": "instagram"}
+
+
+def test_a_full_v1_event_lands_with_every_field(client, runtime, token):
+    response = client.post(f"/v1/inbox/{token}", json={"version": 1, "events": [FULL]}).json()
+
+    assert (response["events_saved"], response["invalid_events"]) == (1, 0)
+    [event] = store.events_for(runtime.engine, SENDER)
+    raw = event["raw"]
+    assert {k: raw[k] for k in FULL if k not in ("ends_at",)} == {k: v for k, v in FULL.items() if k != "ends_at"}
+    assert raw["ends_at"] == "2035-11-14T22:00:00-06:00"                     # no offset = Chicago time, like starts_at
+    assert (event["venue"], event["source_platform"]) == ("Green Mill", "instagram")
+
+
+@pytest.mark.parametrize("bad, field", [
+    ({"venu": "Green Mill"}, "venu"),                                          # a misspelled field
+    ({"category": "concerts"}, "category"),                                    # not one of ours
+    ({"lng": None}, ""),                                                       # lat without lng
+    ({"image_url": "ftp://images.example/x.jpg"}, "image_url"),
+    ({"ends_at": "not a time"}, "ends_at"),
+])
+def test_a_bad_field_is_refused_and_named_in_the_reply(client, runtime, token, bad, field):
+    response = client.post(f"/v1/inbox/{token}", json={"events": [{**FULL, **bad}, FAR]}).json()
+
+    assert (response["events_saved"], response["invalid_events"]) == (1, 1)
+    [detail] = response["invalid_details"]
+    assert detail["index"] == 0 and [e["field"] for e in detail["errors"]] == [field]
+    assert all("Green Mill" not in e["message"] for e in detail["errors"])      # messages name the rule, not the value
+
+
+def test_an_unlisted_platform_becomes_other(client, runtime, token):
+    client.post(f"/v1/inbox/{token}", json={"events": [{**FULL, "source_platform": "TikTok"}]})
+    assert store.events_for(runtime.engine, SENDER)[0]["source_platform"] == "other"
+
+
+def test_the_old_tech_and_ai_categories_are_still_accepted(client, token):
+    response = client.post(f"/v1/inbox/{token}", json={"events": [{**FAR, "category": "tech"}, {**FULL, "category": "ai"}]}).json()
+    assert response["events_saved"] == 2
+
+
+def test_a_resend_with_the_same_id_updates_the_row_instead_of_adding_one(client, runtime, token):
+    client.post(f"/v1/inbox/{token}", json={"events": [FULL]})
+    response = client.post(f"/v1/inbox/{token}", json={"events": [{**FULL, "title": "Jazz at the Green Mill (late set)",
+                                                                   "starts_at": "2035-11-14T21:00:00-06:00"}]}).json()
+
+    assert (response["events_saved"], response["events_updated"], response["duplicates_skipped"]) == (0, 1, 0)
+    [event] = store.events_for(runtime.engine, SENDER)
+    assert event["title"] == "Jazz at the Green Mill (late set)" and event["start_at"].isoformat() == "2035-11-15T03:00:00+00:00"
+    assert store.deliveries_for(runtime.engine, SENDER)[-1]["event_ids"] == [event["event_id"]]
+
+
+def test_the_same_id_twice_in_one_delivery_counts_once(client, runtime, token):
+    response = client.post(f"/v1/inbox/{token}", json={"events": [FULL, {**FULL, "title": "Another title"}]}).json()
+    assert (response["events_saved"], response["duplicates_skipped"]) == (1, 1)
+    assert [e["title"] for e in store.events_for(runtime.engine, SENDER)] == ["Jazz at the Green Mill"]
