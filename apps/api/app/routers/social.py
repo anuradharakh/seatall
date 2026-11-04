@@ -150,11 +150,12 @@ def get_noticed(user_id: str):
 
 
 @router.get("/me/curated")
-def get_curated(user_id: str):
-    """Home's curated events (C6): the best events of the next two weeks for each of your groups (or just you)."""
+def get_curated(user_id: str, first: str | None = None):
+    """Home's curated events (C6): the best events of the next two weeks for each of your groups (or just you);
+    `first`: the "SeatAll noticed" group, put first so Home's one card shows its events."""
     from app.services import curated
     _call(service.me, user_id)                       # a real user, or the usual 404
-    return curated.for_me(user_id)
+    return curated.for_me(user_id, first=first)
 
 
 @router.get("/me/friends/{friend_id}/together")

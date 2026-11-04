@@ -64,8 +64,9 @@ def picks(member_ids: list[str], mood: str, embed=None) -> list[dict]:
     return [scored[i] for i in order[:MAX_EVENTS]]
 
 
-def for_me(user_id: str, embed=None) -> dict:
-    """{status, sections: [{kind: group|you, group_id, name, conversation_id, events}]}."""
+def for_me(user_id: str, embed=None, first: str | None = None) -> dict:
+    """{status, sections: [{kind: group|you, group_id, name, conversation_id, events}]}. `first`: a group of yours to put
+    first (Home's "SeatAll noticed" group, so its card shows that group's events), even if it's quiet."""
     uid = _uuid(user_id)
     with session_scope() as s:
         last = (select(Message.conversation_id, func.max(Message.id).label("last")).group_by(Message.conversation_id)
@@ -75,7 +76,8 @@ def for_me(user_id: str, embed=None) -> dict:
                            .outerjoin(Conversation, (Conversation.group_id == Group.id) & (Conversation.kind == "group"))
                            .outerjoin(last, last.c.conversation_id == Conversation.id)
                            .where(GroupMember.user_id == uid, GroupMember.status == "active", Group.status == "active")
-                           .order_by(last.c.last.desc().nulls_last(), Group.name).limit(MAX_GROUPS)).all()
+                           .order_by(*([(Group.id == _uuid(first)).desc()] if _uuid(first) else []),
+                                     last.c.last.desc().nulls_last(), Group.name).limit(MAX_GROUPS)).all()
         wanted = []
         for gid, name, conv in groups:
             members = [str(m) for m in s.scalars(select(GroupMember.user_id).where(

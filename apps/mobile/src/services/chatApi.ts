@@ -47,7 +47,9 @@ export const leaveGroup = (u: string, groupId: string) =>
 // Rhythm (readiness plan C7, C11): the admin's "we usually meet…", Home's "SeatAll noticed", nights out with a friend.
 export const setGroupRhythm = (u: string, groupId: string, r: { frequency: string | null; day?: string | null }) =>
   call<MyGroup>(`/api/groups/${groupId}/rhythm`, u, { method: "PUT", body: JSON.stringify(r) });
-export const getCurated = (u: string) => call<{ status: "ok" | "unavailable"; sections: CuratedSection[] }>("/api/me/curated", u);
+// `first`: the "SeatAll noticed" group, so Home's one card can show its events
+export const getCurated = (u: string, first?: string) =>
+  call<{ status: "ok" | "unavailable"; sections: CuratedSection[] }>("/api/me/curated", u, undefined, first ? { first } : {});
 export const getNoticed = (u: string) => call<{ noticed: Noticed[] }>("/api/me/noticed", u).then((r) => r.noticed);
 export const getTogether = (u: string, friendId: string) => call<Together>(`/api/me/friends/${friendId}/together`, u);
 export const createGroup = (u: string, name: string, memberIds: string[]) =>
