@@ -1,7 +1,8 @@
 import Feather from "@react-native-vector-icons/feather";
 import { useFocusEffect } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { placeLine, planName } from "../planDisplay";
@@ -15,8 +16,9 @@ import { VenuePhoto } from "./VenuePhoto";
 // §5c): an invitation until you open it (its screen, its plan chat or the group chat it lives in), then a draft until
 // it's decided (the table is booked, or an event was picked and it has a time), then upcoming; the ones you can't make
 // sit apart. Nobody answers here: "I'm in" / "can't make it" is in the chat and on the plan screen, so a card only
-// opens the plan. Past plans stay on the Profile.
-// v2 look (the design handoff, screen 11): no filter chips; the first upcoming plan is a photo card.
+// opens the plan. Past plans (their day has gone by, plans.is_past) are only under the Past chip, newest first, as
+// the same photo card as Group info's "Past nights", with no status pill (2026-11-03); they never show under Upcoming.
+// v2 look (the design handoff, screen 11): the first upcoming plan is a photo card.
 
 type Props = {
   user: User;
@@ -49,11 +51,14 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showOlder, setShowOlder] = useState(false);
+  const [view, setView] = useState<"current" | "past">("current");
+  const [past, setPast] = useState<PlanSummary[] | null>(null);
 
   const refresh = useCallback(() => {
     setError(null);
     getMyPlans(user.user_id, false, true).then((p) => { setPlans(p); setError(null); })
       .catch(() => setError("Couldn't load your plans."));
+    getMyPlans(user.user_id, true).then(setPast).catch(() => setPast([]));
   }, [user.user_id]);
   useFocusEffect(refresh);    // re-read each time this person comes to the tab (QA P-14)
 
@@ -84,7 +89,30 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         </Pressable>
       </View>
 
-      {plans === null ? (
+      <View style={s.chips}>
+        {([["current", "Current"], ["past", "Past"]] as const).map(([key, label]) => {
+          const on = view === key;
+          return (
+            <Pressable key={key} onPress={() => setView(key)} hitSlop={{ top: 5, bottom: 5 }} style={[s.chip, on && s.chipOn]}
+              accessibilityRole="button" accessibilityState={{ selected: on }} testID={`plans-filter-${key}`}>
+              <Text style={[s.chipText, on && { color: colors.onBrandPrimary }]}>{label}{key === "past" && past?.length ? ` · ${past.length}` : ""}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {view === "past" ? (
+        past === null ? <Skeleton height={170} /> : past.length === 0 ? (
+          <View style={s.empty} testID="plans-past-empty">
+            <Text style={s.emptyTitle}>No past plans yet</Text>
+            <Text style={s.emptyBody}>Once a plan's day has gone by, it's kept here.</Text>
+          </View>
+        ) : (
+          <View style={s.list}>{past.map((p) => <PastCard key={p.id} plan={p} onOpen={onOpenPlan} />)}</View>
+        )
+      ) : null}
+
+      {view === "past" ? null : plans === null ? (
         error ? (
           <Card style={{ alignItems: "center", gap: spacing.sm }}>
             <Body muted style={{ textAlign: "center" }}>{error}</Body>
@@ -101,7 +129,7 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         </View>
       ) : null}
 
-      {sections.invitations.length > 0 && (
+      {view === "current" && sections.invitations.length > 0 && (
         <View>
           {head("mail", "Invitations")}
           <View style={s.list}>
@@ -110,7 +138,7 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         </View>
       )}
 
-      {sections.upcoming.length > 0 && (
+      {view === "current" && sections.upcoming.length > 0 && (
         <View>
           {head("calendar", "Upcoming plans")}
           <View style={s.list}>
@@ -121,7 +149,7 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         </View>
       )}
 
-      {sections.drafts.length > 0 && (
+      {view === "current" && sections.drafts.length > 0 && (
         <View>
           {head("edit-3", "Drafts & pending")}
           <View style={s.list}>
@@ -130,14 +158,14 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         </View>
       )}
 
-      {older.length > 0 && (
+      {view === "current" && older.length > 0 && (
         <Pressable onPress={() => setShowOlder((v) => !v)} hitSlop={8} style={s.olderToggle} testID="plans-older">
           <Feather name={showOlder ? "chevron-up" : "archive"} size={14} color={colors.muted} />
           <Text style={s.olderText}>{showOlder ? "Hide older plans" : `Show older plans (${older.length})`}</Text>
         </Pressable>
       )}
-      {older.length > 0 && !showOlder && <Text style={s.olderNote}>Plans with no time and nothing said for two weeks. A new message brings one back.</Text>}
-      {olderMine.length > 0 && (
+      {view === "current" && older.length > 0 && !showOlder && <Text style={s.olderNote}>Plans with no time and nothing said for two weeks. A new message brings one back.</Text>}
+      {view === "current" && olderMine.length > 0 && (
         bulk === "ask" ? (
           <View style={[s.confirm, { alignSelf: "stretch" }]} testID="plans-delete-older-ask">
             <Text style={s.confirmText}>Delete {olderMine.length} older {olderMine.length === 1 ? "draft" : "drafts"} you organize? They're removed for everyone in them, with their chats.</Text>
@@ -154,7 +182,7 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         )
       )}
 
-      {sections.declined.length > 0 && (
+      {view === "current" && sections.declined.length > 0 && (
         <View>
           {head("x-circle", "You can't make it")}
           <View style={s.list}>
@@ -168,6 +196,25 @@ export default function MyPlansScreen({ user, onOpenPlan, onStartPlan }: Props) 
         </View>
       )}
     </ScrollView>
+  );
+}
+
+/** A past plan: the same photo card as Group info's "Past nights" (the place's photo, the name, "Thu, Oct 15 · Aba ·
+ * 2 said yes"; the place only when it was booked or picked), no status pill. */
+export function PastCard({ plan, onOpen }: { plan: PlanSummary; onOpen: (p: PlanSummary) => void }) {
+  const s = useStyles();
+  const settled = plan.place_status === "booked" || plan.place_status === "chosen";
+  const when = plan.start_at ? new Date(plan.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: plan.timezone }) : null;
+  return (
+    <Pressable onPress={() => onOpen(plan)} style={s.pastCard} testID={`plans-past-${plan.id}`}
+      accessibilityRole="button" accessibilityLabel={`${titleOf(plan)}, ${when ?? "past plan"}`}>
+      <PlanCover plan={settled ? plan : { outing: plan.outing, venue_place_id: null }} width={800} />
+      <LinearGradient colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.72)"]} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
+      <Text style={s.pastTitle} numberOfLines={2}>{titleOf(plan)}</Text>
+      <Text style={s.pastMeta} numberOfLines={1}>
+        {[when, settled ? plan.venue_name : null, `${plan.accepted} said yes`, plan.group_name].filter(Boolean).join(" · ")}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -321,6 +368,13 @@ const useStyles = makeStyles((colors) => ({
   sectionHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.md },
   kicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
   list: { gap: spacing.md },
+  chips: { flexDirection: "row", gap: spacing.sm, marginTop: -spacing.sm },
+  chip: { height: 36, paddingHorizontal: 16, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
+  chipOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
+  chipText: { fontFamily: fonts.medium, fontSize: 13.5, color: colors.clayInk },
+  pastCard: { height: 170, borderRadius: 22, overflow: "hidden", justifyContent: "flex-end", padding: spacing.lg, backgroundColor: colors.surfaceInverse },
+  pastTitle: { fontFamily: fonts.display, fontSize: 26, lineHeight: 29, color: "#FFFFFF" },
+  pastMeta: { fontFamily: fonts.medium, fontSize: 13, color: "rgba(255,255,255,0.85)", marginTop: 2 },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
   line: { flexDirection: "row", alignItems: "center", gap: 5 },
   meta: { flexShrink: 1, fontFamily: fonts.regular, fontSize: 12.5, color: colors.muted },

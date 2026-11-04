@@ -11,6 +11,7 @@ export type E2EData = {
   people: Record<"beste" | "alberto" | "minhae" | "anu", string>;
   invite_plan_id: string; invite_title: string;
   group_id: string; group_name: string; group_conversation_id: string;
+  past_booked_plan_id: string; past_draft_plan_id: string; past_group_conversation_id: string;
 };
 
 export function seed(command: "setup" | "cleanup"): string {

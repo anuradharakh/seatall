@@ -8,7 +8,7 @@ import { Platform } from "react-native";
 
 import { API_BASE_URL } from "./constants/api";
 import { getMyPlans, getPlan } from "./services/chatApi";
-import { PlanSummary, PrivateChat, User } from "./types";
+import { AgainPrompt, PlanSummary, PrivateChat, User } from "./types";
 
 const KEY = "seatall.user_id";
 const stored = {
@@ -30,6 +30,9 @@ type Session = {
   setStarterText: (t: string) => void;
   resume: PrivateChat | null;
   setResume: (c: PrivateChat | null) => void;
+  // "Plan it again" on a past plan with no group: a fresh private chat opening with SeatAll's line
+  again: AgainPrompt | null;
+  setAgain: (a: AgainPrompt | null) => void;
   // Plans opened from a list, so the plan screen has its summary without refetching.
   rememberPlan: (p: PlanSummary) => void;
   findPlan: (id: string) => Promise<PlanSummary | null>;
@@ -43,6 +46,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [starterText, setStarterText] = useState("");
   const [resume, setResume] = useState<PrivateChat | null>(null);
+  const [again, setAgain] = useState<AgainPrompt | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanSummary>>({});
 
   useEffect(() => {
@@ -63,6 +67,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setStarterText("");
     setResume(null);
+    setAgain(null);
     setPlans({});
   }, []);
 
@@ -91,8 +96,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [plans, user]);
 
   const value = useMemo<Session>(() => ({
-    users, user, ready, signIn, signOut, starterText, setStarterText, resume, setResume, rememberPlan, findPlan,
-  }), [users, user, ready, signIn, signOut, starterText, resume, rememberPlan, findPlan]);
+    users, user, ready, signIn, signOut, starterText, setStarterText, resume, setResume, again, setAgain, rememberPlan, findPlan,
+  }), [users, user, ready, signIn, signOut, starterText, resume, again, rememberPlan, findPlan]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

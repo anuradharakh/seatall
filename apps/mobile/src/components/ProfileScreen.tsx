@@ -6,22 +6,21 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { Mood, pictureFor } from "../moods";
-import { MemoryNote, forgetMemoryNote, getMe, getMemoryNotes, getMyMoods, getMyPlans, getSuggestions, resolveSuggestion } from "../services/chatApi";
+import { MemoryNote, forgetMemoryNote, getMe, getMemoryNotes, getMyMoods, getSuggestions, resolveSuggestion } from "../services/chatApi";
 import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
-import { PlanSummary, Suggestion, User } from "../types";
+import { Suggestion, User } from "../types";
 import { PreferencesPanel } from "./PreferencesPanel";
-import { AgentAvatar, Avatar, Badge, Caption, ComingSoon, toneFor, useToast } from "./ui";
+import { AgentAvatar, Avatar, Caption, ComingSoon, toneFor, useToast } from "./ui";
 
 // The Profile (the v2 design handoff, screen 18): who you are, your preference tiles, your usual week, your moods,
 // "What SeatAll remembers" (the "Save to profile?" suggestions from chat and the notes it keeps, which you can
-// forget), the Google Calendar connection (free/busy only), past plans, and the account. Notification settings wait for push
+// forget), the Google Calendar connection (free/busy only) and the account. Past plans are on the Plans tab's Past chip. Notification settings wait for push
 // notifications (READINESS_PLAN C9, later); deleting an account has no backend yet, so it's shown as coming soon.
 
 type Props = {
   user: User;
   onSwitchAccount: () => void;
   onLogout: () => void;
-  onOpenPlan?: (plan: PlanSummary) => void;
   onSetUpPrefs?: () => void;        // onboarding (B4b): name, @username, tastes, usual times
   onOpenMoods?: () => void;
   onOpenMood?: (m: Mood) => void;
@@ -204,36 +203,7 @@ function CalendarRow({ userId }: { userId: string }) {
   );
 }
 
-// Plans whose time has gone by (they left Home): tap to look back, read-only.
-function PastPlans({ userId, onOpen }: { userId: string; onOpen?: (plan: PlanSummary) => void }) {
-  const s = useStyles();
-  const { colors } = useTheme();
-  const [plans, setPlans] = useState<PlanSummary[] | null>(null);
-  useEffect(() => { getMyPlans(userId, true).then(setPlans).catch(() => setPlans([])); }, [userId]);
-  if (!plans || plans.length === 0) return null;
-  return (
-    <View style={{ gap: spacing.md }}>
-      <SectionHead title="Past plans" />
-      <View style={s.list}>
-        {plans.map((p, i) => (
-          <Pressable key={p.id} onPress={() => onOpen?.(p)} style={[s.pastRow, i > 0 && s.divider]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.pastTitle} numberOfLines={1}>{p.venue_name || p.title || "A plan"}</Text>
-              <Caption numberOfLines={1}>
-                {p.start_at ? new Date(p.start_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: p.timezone }) : ""}
-                {p.group_name ? ` · ${p.group_name}` : ""}
-              </Caption>
-            </View>
-            {p.booked && <Badge label="Booked" tone="green" />}
-            <Feather name="chevron-right" size={16} color={colors.faint} />
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenPlan, onSetUpPrefs, onOpenMoods, onOpenMood }: Props) {
+export default function ProfileScreen({ user, onSwitchAccount, onLogout, onSetUpPrefs, onOpenMoods, onOpenMood }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [handle, setHandle] = useState<string | null>(null);
@@ -274,8 +244,6 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout, onOpenP
         <Text style={[s.sectionTitle, { marginBottom: spacing.xs }]}>Notifications</Text>
         <Caption>You get every alert in the bell. Settings come with push notifications.</Caption>
       </View>
-
-      <PastPlans userId={user.user_id} onOpen={onOpenPlan} />
 
       <View style={s.actions}>
         <Pressable onPress={onSwitchAccount} hitSlop={8} accessibilityRole="button" testID="profile-switch"><Text style={s.action}>Switch account</Text></Pressable>
@@ -330,10 +298,6 @@ const useStyles = makeStyles((colors) => ({
   calBoxOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   calName: { flex: 1, fontFamily: fonts.regular, fontSize: 13.5, color: colors.onSurface },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
-  divider: { borderTopWidth: 1, borderTopColor: colors.hairSoft },
-  list: { backgroundColor: colors.surfaceSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.hairSoft, overflow: "hidden" },
-  pastRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
-  pastTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
   actions: { gap: spacing.md, alignItems: "center", paddingTop: spacing.sm },
   action: { fontFamily: fonts.regular, fontSize: 16, color: colors.inkSoft },
 }));

@@ -88,6 +88,14 @@ def post_remind_votes(plan_id: str, user_id: str):
         raise HTTPException(status_code=_STATUS[exc.kind], detail=exc.message)
 
 
+@router.post("/{plan_id}/again")
+def post_again(plan_id: str, user_id: str):
+    """A past plan's "Plan it again": SeatAll's line with what the plan was, in the group chat or for your private
+    chat. Nothing is booked or created (app/chat/again.py)."""
+    from app.chat import again
+    return _act(again.offer_again, plan_id, user_id)
+
+
 @router.post("/{plan_id}/rsvp")
 def post_rsvp(plan_id: str, body: NewRsvp, user_id: str):
     try:

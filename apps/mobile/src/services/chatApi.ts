@@ -3,7 +3,7 @@
 import { API_BASE_URL } from "../constants/api";
 import type { Mood } from "../moods";
 import type { PrefField, Prefs } from "../prefs";
-import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
+import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanAgain, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
@@ -149,6 +149,9 @@ export const castVote = (u: string, planId: string, optionId: string) =>
 // Organizer only: a bell alert to everyone who hasn't voted (once an hour; the error says when to try again).
 export const remindToVote = (u: string, planId: string) =>
   call<{ reminded: number; voted: number; eligible: number }>(`/api/plans/${planId}/remind-votes`, u, post({}));
+
+// A past plan's "Plan it again": SeatAll's line in the group chat, or for your private chat (nothing booked or created)
+export const planAgain = (u: string, planId: string) => call<PlanAgain>(`/api/plans/${planId}/again`, u, post({}));
 
 function uuid(): string {
   const c: any = (globalThis as any).crypto;

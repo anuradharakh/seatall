@@ -225,12 +225,13 @@ export function BookPanel({ userId, planId, optionId, venueName, onClose, onDone
 
 /** The booking this plan has (v2 "Booking confirmed" card): the code, the party, Add to calendar and Directions,
  * the free-cancel window, and the organizer's Cancel booking (preview the fee, then table only or the whole plan). */
-export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged, calendarUrl, partyLine, policyLine, mapsQuery }: {
+export function BookingBanner({ userId, planId, venueName, when, code, isOrganizer, onChanged, calendarUrl, partyLine, policyLine, mapsQuery, past }: {
   userId: string; planId: string; venueName: string; when: string; code: string | null; isOrganizer: boolean; onChanged: () => void;
   calendarUrl?: string | null;   // the plan's pre-filled Google Calendar link (only for an upcoming booking)
   partyLine?: string;            // "Table for 3 · under Anu"
   policyLine?: string;           // "Free to cancel until …, then $30."
   mapsQuery?: string;            // for Directions
+  past?: boolean;                // the plan's day has gone by: a grey record (who, the code), nothing to act on
 }) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -257,6 +258,21 @@ export function BookingBanner({ userId, planId, venueName, when, code, isOrganiz
     catch (e: any) { setError(e.message); }
     setBusy(false);
   };
+
+  if (past) {
+    // A past booking (2026-11-03): no Directions, calendar, cancellation window or Cancel; the code stays, small
+    return (
+      <View style={[s.banner, s.pastBanner]} testID="booking-past">
+        <View style={s.row}>
+          <View style={s.pastDot}><Feather name="check" size={14} color={colors.muted} /></View>
+          <Text style={s.pastKicker}>Booked</Text>
+        </View>
+        <Title style={s.venue}>{venueName}</Title>
+        <Body style={s.body}>{[when, partyLine].filter(Boolean).join(" · ")}</Body>
+        {!!code && <Text style={s.pastCode}>Confirmation code {code}</Text>}
+      </View>
+    );
+  }
 
   return (
     <View style={s.banner} testID="booking-confirmed">
@@ -354,6 +370,10 @@ const useStyles = makeStyles((colors) => ({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   banner: { marginTop: spacing.sm, gap: spacing.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1.5, borderColor: colors.success, borderRadius: 22, padding: 18 },
   okDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.success, alignItems: "center", justifyContent: "center" },
+  pastBanner: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.soft, gap: spacing.sm },
+  pastDot: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: colors.faint, alignItems: "center", justifyContent: "center" },
+  pastKicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
+  pastCode: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.muted, letterSpacing: 0.4 },
   okKicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", color: colors.success },
   codeBox: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", backgroundColor: colors.soft, borderRadius: radius.mdl - 2, paddingVertical: spacing.md, paddingHorizontal: spacing.mdl },
   codeLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.bodyWarm },

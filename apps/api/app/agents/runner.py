@@ -188,7 +188,7 @@ def _carry_over(start_key: str, end_key: str, already: int) -> None:
 
 def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: str = None,
                      shared: bool = False, persist: bool = True, plan_id: str | None = None,
-                     background: list[tuple[str, str]] | None = None):
+                     background: list[tuple[str, str]] | None = None, shown: str | None = None):
     """Yield (event_type, payload) tuples: ('step', {...}) as tools run, then a
     final ('result', {...}) with the reply and venues. The checkpointer persists
     conversation state by thread_id (the plan's id once there is a plan) — no manual history handling.
@@ -201,7 +201,8 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
 
     `shared` marks a group/plan thread (messages get the sender's name). `persist=False`
     leaves saving the messages to the caller (the conversation API already saved the
-    user's message and saves the reply itself)."""
+    user's message and saves the reply itself). `shown` is what the person typed, saved in place of `message` when
+    the server added context to it ("Plan it again", app/chat/again.py)."""
     # The server decides which plan this message is about (the model never does). The agent's memory is
     # that plan's own thread, so a new plan starts clean; until the chat has a plan it is the chat's.
     plan = plan_id or plan_store.run_default_plan_id(group_id, user_id)
@@ -228,7 +229,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     started = time.monotonic()
 
     if persist:
-        save_message(group_id, user_id, message)
+        save_message(group_id, user_id, shown or message)
 
     state = {"reply": "", "places": [], "shared_chat": None, "called": set()}
 

@@ -146,5 +146,6 @@ def accept(conversation_id: str, user_id: str, offer: dict, user_timezone: str |
                                 payload={"conversation_id": str(conversation_id), "offer_id": str(offer["id"])}))
     except Exception:
         log.warning("could not record the accepted offer", exc_info=True)
-    ask = f"Yes, start a plan for the group: {offer.get('idea') or 'what we just talked about'}"
+    # "Plan it again" (app/chat/again.py) carries its own request, worked out from the past plan
+    ask = offer.get("ask") or f"Yes, start a plan for the group: {offer.get('idea') or 'what we just talked about'}"
     agent_runner.run_for_message(conversation_id, user_id, ask, user_timezone, message_id)
