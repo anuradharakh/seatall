@@ -165,3 +165,14 @@ def private_message(plan_id: str, user_id: str, text: str) -> tuple[str, str | N
     except PlanActionError:
         return text, None
     return f'{text}\n\n(You had just asked: "{said["line"]}" If they want it: {said["ask"]})', said["line"]
+
+
+def private_turn(chat_id: str, plan_id: str, user_id: str, text: str) -> tuple[str, str | None]:
+    """The private chat's first reply after the button (/chat/stream and the scenarios): SeatAll's line is kept in
+    the chat, and the agent gets the reply with it as context. (what the agent gets, what is saved as their words)."""
+    message, line = private_message(plan_id, user_id, text)
+    if not line:
+        return text, None
+    from app.persistence.messages import save_message
+    save_message(chat_id, user_id, line, sender_type="agent")
+    return message, text

@@ -35,12 +35,19 @@ class Message(Strict):
     sender: str = Field(alias="from")         # a seed handle: "anu"
     text: str = Field(min_length=1)
     gate: float | None = Field(default=None, ge=0, le=1)   # recorded speak-gate answer for this untagged message
+    offer: float | None = Field(default=None, ge=0, le=1)  # recorded answer to the plan offer's question (A4)
 
 
 class TriggerStep(Strict):
     """The nudge system runs once (S21e), with the clock set this many hours before the plan starts."""
     trigger: Literal["scan"]
     hours_before_start: float = Field(default=20, gt=0, le=72)
+
+
+class AgainStep(Strict):
+    """This person taps "Plan it again" on the setup plan (app/chat/again.py): a group plan's line is posted in the
+    group chat; in a private chat the next message is their first reply to it."""
+    again: str                                # a seed handle, someone in the plan
 
 
 class BookingSetup(Strict):
@@ -52,7 +59,7 @@ class PlanSetup(Strict):
     """A plan that exists before the chat starts. Dates are relative, so a scenario never expires."""
     organizer: str
     participants: list[str] = []
-    days_ahead: int = Field(default=5, ge=0, le=60)
+    days_ahead: int = Field(default=5, ge=-60, le=60)          # below 0: a plan whose day has gone by
     time: str | None = Field(default="19:00", pattern=r"^\d{2}:\d{2}$")     # null: the plan has no time yet
     status: PLAN_STATUS = "planning"
     budget_tier: int | None = Field(default=None, ge=1, le=4)
@@ -135,6 +142,8 @@ class PlanExpect(Strict):
     has_time: bool | None = None                             # the plan has a start time (false: nothing saved on a guess)
     options: int | None = Field(default=None, ge=0)          # how many venue options the plan has
     option_names: list[str] | None = None                    # exactly these options (any order), from setup.venues
+    new_plan: bool | None = None                             # the plan is not the setup plan (a past plan wasn't reused)
+    booking_status: BOOKING_STATUS | None = None             # its newest booking's status
 
 
 class BookingExpect(Strict):
@@ -150,6 +159,7 @@ class DbExpect(Strict):
     profile_unchanged: list[str] = []        # these people's saved preferences must not change
     turn_downs: dict[str, int] = {}          # person -> how many reasons for turning a place down are saved as theirs (A5)
     profile: dict[str, dict[str, str]] = {}  # person -> {field: a value it must contain}
+    setup_plan: PlanExpect | None = None     # the plan the chat started with (e.g. a past plan left as it was)
 
 
 class Expect(Strict):
@@ -178,7 +188,7 @@ class Scenario(Strict):
     tags: list[str] = []
     known_failure: str | None = None          # why it is expected to fail today (a bug not fixed yet)
     setup: Setup = Setup()
-    messages: list[Message | TriggerStep] = Field(min_length=1)   # chat messages and nudge-system runs, in order
+    messages: list[Message | TriggerStep | AgainStep] = Field(min_length=1)   # messages, nudge runs, Plan it again taps
     expect: list[Expect] = Field(min_length=1)
 
 
@@ -232,6 +242,14 @@ def check(s: Scenario) -> list[str]:
     for i, m in said:
         if m.gate is not None and (s.chat != "group" or "@seatall" in m.text.lower()):
             errors.append(f"message {i}: a gate answer only applies to an untagged message in a group chat")
+        if m.offer is not None and (s.chat != "group" or "@seatall" in m.text.lower()):
+            errors.append(f"message {i}: an offer answer only applies to an untagged message in a group chat")
+    for i, m in enumerate(s.messages, 1):
+        if isinstance(m, AgainStep):
+            if not s.setup.plan or s.setup.plan.days_ahead >= 0:
+                errors.append(f"message {i}: Plan it again needs a past plan (setup.plan.days_ahead below 0)")
+            elif m.again != s.setup.plan.organizer and m.again not in s.setup.plan.participants:
+                errors.append(f"message {i}: {m.again} is not in the setup plan")
     if any(isinstance(m, TriggerStep) for m in s.messages):
         if not (s.setup.plan and s.chat == "group"):
             errors.append("messages: a nudge-system run needs a plan in a group chat (setup.plan)")
@@ -317,6 +335,10 @@ def check(s: Scenario) -> list[str]:
                     errors.append(f"{where}.db.votes: {voter} -> {option!r} is not one of the setup's options")
             if e.db.plan and e.db.plan.organizer:
                 person(e.db.plan.organizer, f"{where}.db.plan.organizer")
+            if e.db.setup_plan and not s.setup.plan:
+                errors.append(f"{where}.db.setup_plan: there is no setup plan")
+            if e.db.plan and e.db.plan.new_plan is not None and not s.setup.plan:
+                errors.append(f"{where}.db.plan.new_plan: there is no setup plan to compare with")
             if e.db.plan and e.db.plan.timezone:
                 try:
                     ZoneInfo(e.db.plan.timezone)

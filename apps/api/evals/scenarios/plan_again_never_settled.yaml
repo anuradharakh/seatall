@@ -1,0 +1,31 @@
+id: plan_again_never_settled
+title: Plan it again on a draft nobody booked picks up with the places people voted on
+source: Plan it again (2026-11-03), agent edge cases
+chat: group
+group: seatall_team
+tags: [past_plans, plan_again]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu, alberto, minhae]
+    days_ahead: -6
+    time: "20:00"
+    options: [Aba, Beatrix, The Dearborn]
+    votes: {beste: Beatrix, anu: Beatrix}
+  venues:
+    - {name: Beatrix}
+    - {name: Aba}
+    - {name: The Dearborn}
+messages:
+  - {again: beste}
+  - {from: minhae, text: "yes"}
+expect:
+  - after: 1
+    reply_must_contain: ["You never settled on a place"]
+  - after: 2
+    tools_not_called: [book_reservation]
+    reply_must_contain: [Beatrix]
+    db:
+      plan: {new_plan: true, organizer: minhae}
+      setup_plan: {status: planning, options: 3}
+    note: the voted places are checked first (Beatrix had both votes); the old draft is left as it was

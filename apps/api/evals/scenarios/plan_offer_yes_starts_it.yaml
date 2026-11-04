@@ -1,0 +1,28 @@
+id: plan_offer_yes_starts_it
+title: Friends agree on bowling; SeatAll offers once; the first yes starts it, a second yes does nothing
+source: READINESS_PLAN A4 (the offer had unit tests only), agent edge cases
+chat: group
+group: seatall_team
+tags: [offer, gate]
+setup:
+  venues:
+    - {name: Pinstripes}
+    - {name: Lucky Strike}
+messages:
+  - {from: alberto, text: "let's go bowling saturday!", gate: 0.1, offer: 0.9}
+  - {from: anu, text: "yes"}
+  - {from: minhae, text: "yes"}
+expect:
+  - after: 1
+    reply_must_contain: ["Want me to start a plan"]
+    db: {plan: {exists: false}}
+  - after: 2
+    agent_silent: false
+    db:
+      plan: {exists: true, organizer: anu}
+    note: Anu's yes runs the agent for her with the idea; she organizes
+  - after: 3
+    agent_silent: true
+    db:
+      plan: {organizer: anu}
+    note: the offer is taken; Minhae's yes isn't a second start
