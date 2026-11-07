@@ -65,12 +65,20 @@ export function useNav() {
   const openAddFriend = useCallback(() => router.push("/friends/add"), [router]);
   const openFriend = useCallback((id: string) => router.push({ pathname: "/friends/[id]", params: { id } }), [router]);
   // With friend ids (the Friends tab's Select): Create group opens with them already picked.
-  const openNewGroup = useCallback((withIds?: string[]) => router.push(withIds?.length
-    ? { pathname: "/group/new", params: { with: withIds.join(",") } } : "/group/new"), [router]);
+  // With text (a mood's request): the new group's "Plan something" opens its chat with that typed in.
+  const openNewGroup = useCallback((withIds?: string[], planText?: string) => router.push(withIds?.length || planText
+    ? { pathname: "/group/new", params: { ...(withIds?.length ? { with: withIds.join(",") } : {}), ...(planText ? { plan: planText } : {}) } } : "/group/new"), [router]);
   // A group just made: its chat replaces the Create group screen, optionally with text ready to send.
   const openNewGroupChat = useCallback((g: MyGroup, prefill?: string) => {
     if (g.conversation_id) router.replace({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, ...(prefill ? { prefill } : {}) } });
   }, [router]);
+
+  // A group's chat with text typed in, not sent (a mood's request, tagged @SeatAll).
+  const openGroupWithText = useCallback((g: MyGroup, text: string) => {
+    if (g.conversation_id) router.push({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, prefill: text } });
+  }, [router]);
+  // A saved mood's "Find places": who is it for first (M4); the request travels in the URL.
+  const openMoodWho = useCallback((request: string) => router.push({ pathname: "/mood/who", params: { request } }), [router]);
 
   const openGroup = useCallback((g: MyGroup) => {
     if (g.conversation_id) openChat(g.conversation_id, g.name, g.id);
@@ -134,6 +142,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, openMoodEdit, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain }),
-    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, openMoodEdit, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, openMoodEdit, openMoodWho, openGroupWithText, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, openMoodEdit, openMoodWho, openGroupWithText, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain]);
 }

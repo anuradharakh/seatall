@@ -235,7 +235,7 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
         {saved ? (
           <View style={{ gap: spacing.smd }}>
             <Button title="Find places with this mood" icon="search" onPress={() => onFindPlaces(request)} testID="mood-find" />
-            <Caption style={s.credit}>It goes into your private chat; nothing is sent until you press send.</Caption>
+            <Caption style={s.credit}>You choose who it's for next; nothing is sent until you press send.</Caption>
             {confirmDelete ? (
               <View style={[s.wrap, { justifyContent: "center" }]}>
                 <Button title="Delete this mood" variant="danger" small loading={busy === "delete"} onPress={remove} testID="mood-delete-confirm" />

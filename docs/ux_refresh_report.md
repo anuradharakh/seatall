@@ -275,3 +275,7 @@ the pick screen, so Back returns to the picks with them kept.
 Editing a saved mood (2026-11-06): the pencil on the title renames it (saved when you leave the field); "Edit pictures"
 opens the pick screen with the mood's pictures ticked ("Save changes (n/5)"), recomputes the vibes from them and keeps the
 words. New `PUT /api/me/moods/{id}`, the same checks as a new mood, owner only (404 for anyone else); no schema change.
+M4, a saved mood to a chat (2026-11-06): "Find places with this mood" first asks "Who's coming?" (`mood/who`, `MoodWho.tsx`):
+Just me (the private SeatAll chat), one of your groups, or New group with friends (the Create group flow; its "Plan something"
+types the request in). A group's chat opens with `@SeatAll Find somewhere ...` typed in, never sent. The mood stays private:
+only the request text goes into a chat. Client only, no server change.

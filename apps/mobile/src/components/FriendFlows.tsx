@@ -88,8 +88,9 @@ export function AddFriendScreen({ user, onBack }: { user: User; onBack: () => vo
 /** Create group in three steps (the v2 design handoff, screen 15): a name, then friends, then done (you're the admin).
  *  Only friends and group mates can be picked (social.service.create_group); "Add friend" brings someone in first and
  *  the list re-reads on coming back. Done offers "Plan something" (the group chat with a request ready, not sent). */
-export function NewGroupScreen({ user, preselected, onBack, onAddFriend, onOpenChat }: {
-  user: User; preselected?: string[]; onBack: () => void; onAddFriend?: () => void; onOpenChat: (g: MyGroup, prefill?: string) => void;
+export function NewGroupScreen({ user, preselected, planText, onBack, onAddFriend, onOpenChat }: {
+  user: User; preselected?: string[]; planText?: string;   // planText: what "Plan something" types in (a mood's request)
+  onBack: () => void; onAddFriend?: () => void; onOpenChat: (g: MyGroup, prefill?: string) => void;
 }) {
   const s = useGroupStyles();
   const { colors } = useTheme();
@@ -235,7 +236,7 @@ export function NewGroupScreen({ user, preselected, onBack, onAddFriend, onOpenC
         {step === 3 && created && (
           <>
             <Button title="Plan something" testID="group-plan-first"
-              onPress={() => onOpenChat(created, `@SeatAll dinner this Friday for the ${created.members.length} of us`)} />
+              onPress={() => onOpenChat(created, planText ?? `@SeatAll dinner this Friday for the ${created.members.length} of us`)} />
             <Pressable onPress={onBack} style={s.later} testID="group-maybe-later"><Text style={s.laterText}>Maybe later</Text></Pressable>
           </>
         )}
