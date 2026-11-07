@@ -8,7 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { MAX_PICKS, MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
 import { choiceLabel } from "../prefs";
-import { deleteMood, getMyMoods, saveMood } from "../services/chatApi";
+import { deleteMood, getMyMoods, saveMood, updateMood } from "../services/chatApi";
 import { Button, Caption, EmptyState, Header, Sheet, Skeleton, useToast } from "./ui";
 
 // Mood boards (the v2 design handoff, screen 17: collection → selection → context → result; UX refresh B5, decided
@@ -81,8 +81,9 @@ export function MoodsScreen({ userId, onNew, onOpen }: { userId: string; onNew: 
 }
 
 /** "Setting the mood": pick five to twelve pictures, then add a few words (or skip them). The vibes come from the pictures. */
-export function MoodCreateScreen({ initial = [], onBack, onDone }: {
-  initial?: string[]; onBack: () => void; onDone: (pictures: string[], context: string, vibes: string[]) => void;
+export function MoodCreateScreen({ initial = [], editing = false, onBack, onDone }: {
+  initial?: string[]; editing?: boolean; onBack: () => void;
+  onDone: (pictures: string[], context: string, vibes: string[]) => void | Promise<void>;   // editing: the caller keeps the words
 }) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -92,11 +93,17 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
   const tiles = MOOD_PICTURES.map((p, i) => ({ ...p, h: HEIGHTS[i % HEIGHTS.length] }));
   const cols = [tiles.filter((_, i) => i % 2 === 0), tiles.filter((_, i) => i % 2 === 1)];
   const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : p.length < MAX_PICKS ? [...p, k] : p));
-  const go = (words: string) => { setCtxOpen(false); onDone(picked, words.trim(), []); };
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async (words: string) => {
+    setCtxOpen(false); setBusy(true); setError(null);
+    try { await onDone(picked, words.trim(), []); } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
 
   return (
     <View style={s.root} testID="mood-create-screen">
-      <Header title="Setting the mood" onBack={onBack} />
+      <Header title={editing ? "Edit pictures" : "Setting the mood"} onBack={onBack} />
       <ScrollView contentContainerStyle={[s.content, { paddingTop: spacing.md, paddingBottom: 120 }]} showsVerticalScrollIndicator={false}>
         <View style={{ gap: 6 }}>
           <Text style={s.pickTitle}>Select images that capture the vibe you're looking for.</Text>
@@ -121,7 +128,9 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
         </View>
       </ScrollView>
       <View style={s.footer}>
-        <Button title={picked.length < MIN_PICKS ? `Generate Mood (${picked.length}/${MIN_PICKS})` : "Generate Mood"} disabled={picked.length < MIN_PICKS} onPress={() => setCtxOpen(true)} testID="mood-generate" />
+        {!!error && <Text style={[s.err, { marginBottom: spacing.sm }]}>{error}</Text>}
+        <Button title={picked.length < MIN_PICKS ? `${editing ? "Save changes" : "Generate Mood"} (${picked.length}/${MIN_PICKS})` : editing ? "Save changes" : "Generate Mood"}
+          disabled={picked.length < MIN_PICKS} loading={busy} onPress={() => (editing ? go("") : setCtxOpen(true))} testID="mood-generate" />
       </View>
       <Sheet visible={ctxOpen} onClose={() => setCtxOpen(false)} testID="mood-context-sheet">
         <View style={{ gap: spacing.md }}>
@@ -144,9 +153,9 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
 }
 
 /** "Your mood": a new one (save it) or a saved one (find places, or delete it). */
-export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], saved, onBack, onFindPlaces, onSaved }: {
+export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], saved, onBack, onFindPlaces, onSaved, onEditPictures }: {
   userId: string; pictures: string[]; context: string; chosenVibes?: string[]; saved?: Mood | null;
-  onBack: () => void; onFindPlaces: (request: string) => void; onSaved: () => void;
+  onBack: () => void; onFindPlaces: (request: string) => void; onSaved: () => void; onEditPictures?: () => void;
 }) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -156,6 +165,7 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
   const vibes = saved?.vibes ?? [...new Set([...vibesOf(pictures), ...chosenVibes])].slice(0, 5);
   const ctx = saved ? saved.context : context || null;
   const [title, setTitle] = useState(saved?.title ?? moodTitle(vibes));
+  const [savedTitle, setSavedTitle] = useState(saved?.title);    // what the server has, for a saved mood
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -172,6 +182,17 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
     await saveMood(userId, { title: title.trim() || moodTitle(vibes), pictures: keys, vibes, context: ctx });
     toast.show("Saved to your moods"); onSaved();
   });
+  // a saved mood's title is saved when you leave the field; empty goes back to what it was
+  const rename = () => {
+    if (!saved) return;
+    const next = title.trim();
+    if (!next) { setTitle(savedTitle ?? saved.title); return; }
+    if (next === savedTitle) return;
+    run("rename", async () => {
+      await updateMood(userId, saved.id, { title: next, pictures: saved.pictures, vibes: saved.vibes, context: saved.context });
+      setSavedTitle(next); setTitle(next); toast.show("Renamed");
+    });
+  };
   const remove = () => run("delete", async () => { await deleteMood(userId, saved!.id); toast.show("Mood deleted"); onSaved(); });
   if (!pics.length) {
     return <View style={s.root}><Header title="Your mood" onBack={onBack} /><EmptyState icon="image" title="This mood isn't here any more" /></View>;
@@ -194,15 +215,20 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
           </View>
         </View>
 
+        {saved && !!onEditPictures && (
+          <Pressable onPress={onEditPictures} style={s.editLink} testID="mood-edit-pictures" accessibilityRole="button">
+            <Feather name="image" size={15} color={colors.brandDeep} />
+            <Text style={s.editLinkText}>Edit pictures</Text>
+          </Pressable>
+        )}
+
         <View style={s.profileCard}>
           <View style={{ flex: 1 }}>
             <Text style={s.profileLabel}>MOOD PROFILE</Text>
-            {saved ? <Text style={s.profileTitle}>{saved.title}</Text> : (
-              <TextInput value={title} onChangeText={setTitle} maxLength={60} style={[s.profileTitle, s.titleInput]}
-                testID="mood-title-input" accessibilityLabel="Mood title" />
-            )}
+            <TextInput value={title} onChangeText={setTitle} onBlur={rename} onSubmitEditing={rename} maxLength={60}
+              style={[s.profileTitle, s.titleInput]} testID="mood-title-input" accessibilityLabel="Mood title" />
           </View>
-          {!saved && <Feather name="edit-2" size={16} color={colors.muted} />}
+          <Feather name="edit-2" size={16} color={colors.muted} />
         </View>
 
         {!!error && <Text style={s.err}>{error}</Text>}
@@ -270,6 +296,8 @@ const useStyles = makeStyles((colors) => ({
   profileCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: 16, borderWidth: 1, borderColor: "#E9C8BD", backgroundColor: colors.surfaceSecondary, paddingHorizontal: 18, paddingVertical: 14 },
   profileLabel: { fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1, color: colors.muted },
   profileTitle: { fontFamily: fonts.display, fontSize: 20, color: colors.onSurface, marginTop: 4 },
+  editLink: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 },
+  editLinkText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.brandDeep },
   titleInput: { padding: 0, outlineStyle: "none" } as any,
   resultBody: { padding: spacing.lg, paddingBottom: spacing["2xl"], gap: 18, maxWidth: 760, width: "100%", alignSelf: "center" },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },

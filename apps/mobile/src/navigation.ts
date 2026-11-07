@@ -34,6 +34,7 @@ export function useNav() {
       : { pictures: (m.pictures ?? []).join(","), context: m.context ?? "", vibes: (m.vibes ?? []).join(",") };
     (replace ? router.replace : router.push)({ pathname: "/mood/result", params });
   }, [router]);
+  const openMoodEdit = useCallback((id: string) => router.push({ pathname: "/mood/create", params: { edit: id } }), [router]);
   const toMoods = useCallback(() => router.dismissTo("/moods"), [router]);     // back to the tab, not a second copy
 
   const openPlan = useCallback((plan: PlanSummary) => {
@@ -133,6 +134,6 @@ export function useNav() {
     }
   }, [uid, findGroup, openGroup, openChat]);
 
-  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain }),
-    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain]);
+  return useMemo(() => ({ back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, openMoodEdit, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain }),
+    [back, goToPlan, openMessages, openOnboarding, openMoodCreate, openMood, openMoodEdit, toMoods, openAddFriend, openFriend, openNewGroup, openNewGroupChat, openPlan, openPlanId, openPlanStep, backToPlan, openChat, openGroup, openPlanConversation, openFromHub, openNotification, findGroup, openGroupInfo, openCuratedEvent, openPlanAgain]);
 }

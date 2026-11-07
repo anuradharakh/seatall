@@ -272,3 +272,6 @@ editable on a new mood). A new mood has one action, "Save to my moods" (it then 
 you can find places once it is saved; no "Find places", no Done link, no vibe tags. A saved mood has "Find places with this
 mood" (types the request into the private chat) and Delete; "Add these vibes to my profile" is removed (2026-11-06). The result is pushed on top of
 the pick screen, so Back returns to the picks with them kept.
+Editing a saved mood (2026-11-06): the pencil on the title renames it (saved when you leave the field); "Edit pictures"
+opens the pick screen with the mood's pictures ticked ("Save changes (n/5)"), recomputes the vibes from them and keeps the
+words. New `PUT /api/me/moods/{id}`, the same checks as a new mood, owner only (404 for anyone else); no schema change.
