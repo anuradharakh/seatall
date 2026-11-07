@@ -252,3 +252,9 @@ add a few words of context. Its server turns the vibes into a keyword query and 
 Unsplash licence, `CREDITS.md`), each re-tagged from what it actually shows (several of the prototype's tags didn't
 match their pictures), and labelled as inspiration. (2) The request is typed into the private chat and you press
 send. (3) "Add these vibes to my profile" is in; "Use for a plan" is left for later (not decided).
+
+**Redesign (Minhae and Anu, from 2026-11-06).** Beste's B5 screens are restyled to the new Figma frames, one step at
+a time; the team agreed the mood board may be overridden. M1, the Moods tab (frame 1): "Inspiration Gallery" with its
+subtitle, a dashed "Create new mood", "Your Moods" with "N Boards", and each saved mood as a full-width card (first
+picture, title, chips: image count and first vibe). Quick add is gone. Still to do: M2 pick and context screens, M3
+result screen, M4 a saved mood to a group chat; the frames drop the Moods tab from the bottom bar (not done, open).

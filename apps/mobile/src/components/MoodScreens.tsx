@@ -16,10 +16,6 @@ import { AgentAvatar, Button, Caption, EmptyState, Header, Sheet, Skeleton, useT
 // in your private SeatAll chat for you to send: the agent and our ranking do the finding, not a keyword search here.
 // The design's sample boards ("Late night intimate", 12 images) are not shown: only the moods you saved.
 
-const HERO = "candlelit-dinner";
-// Quick add: a word, and the picture Create mood opens with already picked.
-const QUICK: [string, string][] = [["Date night", "candlelit-dinner"], ["Big group", "burgers-friends"], ["Outdoor", "terrace"],
-  ["Live music", "live-jazz"], ["Cozy", "tapas-wine"]];
 // The context sheet's vibes (the design's Quiet / Lively / Romantic / Casual / Fancy / Outdoorsy, in our words).
 const CONTEXT_VIBES = ["quiet", "lively", "romantic", "casual", "upscale", "outdoor"];
 const HEIGHTS = [170, 130, 150, 130, 170, 150, 130, 150, 170, 130];
@@ -42,70 +38,48 @@ export function MoodsScreen({ userId, onNew, onOpen }: { userId: string; onNew: 
     <View style={s.root} testID="moods-screen">
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View>
-          <Text style={s.pageTitle}>Mood boards</Text>
-          <Text style={s.pageSub}>Pick the feeling; SeatAll finds the place.</Text>
+          <Text style={s.pageTitle}>Inspiration Gallery</Text>
+          <Text style={s.pageSub}>Set the mood for your next gathering by curating visual inspiration. Organize aesthetics, lighting, and textures to share with your group.</Text>
         </View>
 
-        <Pressable onPress={() => onNew()} style={({ pressed }) => [s.hero, pressed && { opacity: 0.92 }]} testID="moods-new"
+        <Pressable onPress={() => onNew()} style={({ pressed }) => [s.create, pressed && { opacity: 0.85 }]} testID="moods-new"
           accessibilityRole="button" accessibilityLabel="Create new mood">
-          <Image source={pictureFor(HERO)!.source} style={StyleSheet.absoluteFill} contentFit="cover" />
-          <LinearGradient colors={["rgba(28,21,18,0.1)", "rgba(28,21,18,0.9)"]} locations={[0.2, 1]} style={StyleSheet.absoluteFill} />
-          <Text style={s.heroPill}>Inspiration gallery</Text>
-          <View style={s.heroFoot}>
-            <Text style={s.heroTitle}>Create new mood</Text>
-            <View style={s.heroArrow}><Feather name="arrow-right" size={20} color="#FFFFFF" /></View>
-          </View>
+          <Feather name="plus-circle" size={20} color={colors.brandDeep} />
+          <Text style={s.createText}>Create new mood</Text>
         </Pressable>
 
         <View style={{ gap: spacing.md }}>
           <View style={s.sectionHead}>
-            <Text style={s.sectionTitle}>Your moods</Text>
-            {!!moods && <View style={s.countPill}><Text style={s.countText}>{moods.length} {moods.length === 1 ? "board" : "boards"}</Text></View>}
+            <Text style={s.sectionTitle}>Your Moods</Text>
+            {!!moods && <Text style={s.countText}>{moods.length} {moods.length === 1 ? "Board" : "Boards"}</Text>}
           </View>
           {error ? (
             <EmptyState icon="alert-circle" title="Couldn't load your moods" body={error} action="Try again" onAction={load} />
           ) : !moods ? (
-            <View style={s.gridRow}><View style={{ flex: 1 }}><Skeleton height={200} /></View><View style={{ flex: 1 }}><Skeleton height={200} /></View></View>
+            <Skeleton height={300} />
           ) : moods.length === 0 ? (
             <Text style={s.none}>No moods yet. Make one above: pick a few pictures that feel right.</Text>
           ) : (
-            rows(moods).map((row, i) => (
-              <View key={i} style={s.gridRow}>
-                {row.map((m) => (
-                  <Pressable key={m.id} onPress={() => onOpen(m)} style={({ pressed }) => [s.board, pressed && { opacity: 0.9 }]} testID={`mood-${m.id}`}>
-                    <View style={s.boardImg}>
-                      {!!pictureFor(m.pictures[0]) && <Image source={pictureFor(m.pictures[0])!.source} style={StyleSheet.absoluteFill} contentFit="cover" />}
-                      <Text style={s.boardCount}>{m.pictures.length} images</Text>
-                    </View>
-                    <View>
-                      <Text style={s.boardTitle} numberOfLines={1}>{m.title}</Text>
-                      <Text style={s.boardSub} numberOfLines={1}>{savedOn(m.created_at)}</Text>
-                    </View>
-                  </Pressable>
-                ))}
-                {row.length === 1 && <View style={{ flex: 1 }} />}
-              </View>
+            moods.map((m) => (
+              <Pressable key={m.id} onPress={() => onOpen(m)} style={({ pressed }) => [s.board, pressed && { opacity: 0.92 }]} testID={`mood-${m.id}`}
+                accessibilityRole="button" accessibilityLabel={`${m.title}, ${m.pictures.length} images`}>
+                {!!pictureFor(m.pictures[0]) && <Image source={pictureFor(m.pictures[0])!.source} style={StyleSheet.absoluteFill} contentFit="cover" />}
+                <LinearGradient colors={["rgba(28,21,18,0)", "rgba(28,21,18,0.85)"]} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
+                <View style={s.boardFoot}>
+                  <Text style={s.boardTitle} numberOfLines={1}>{m.title}</Text>
+                  <View style={s.wrap}>
+                    <Text style={s.boardChip}>{m.pictures.length} {m.pictures.length === 1 ? "image" : "images"}</Text>
+                    {!!m.vibes[0] && <Text style={s.boardChip}>{choiceLabel("vibes", m.vibes[0])}</Text>}
+                  </View>
+                </View>
+              </Pressable>
             ))
           )}
         </View>
-
-        <View style={{ gap: spacing.md }}>
-          <Text style={s.kicker}>Quick add</Text>
-          <View style={s.wrap}>
-            {QUICK.map(([label, pic]) => (
-              <Pressable key={label} onPress={() => onNew(pic)} style={s.chip} testID={`moods-quick-${pic}`}>
-                <Text style={s.chipText}>{label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-        <Caption style={[s.credit, { color: colors.faint }]}>Inspiration photos from Unsplash. They aren't the places SeatAll suggests.</Caption>
       </ScrollView>
     </View>
   );
 }
-
-const rows = <T,>(xs: T[]) => xs.reduce<T[][]>((out, x, i) => { if (i % 2 === 0) out.push([x]); else out[out.length - 1].push(x); return out; }, []);
 
 /** "Create mood": pick at least three pictures, then a vibe or two and a few words (or neither). */
 export function MoodCreateScreen({ initial = [], onBack, onDone }: {
@@ -296,22 +270,16 @@ const useStyles = makeStyles((colors) => ({
   content: { padding: spacing.lg, paddingBottom: spacing["3xl"], gap: 22, maxWidth: 760, width: "100%", alignSelf: "center" },
   pageTitle: { fontFamily: fonts.display, fontSize: 34, lineHeight: 37, color: colors.onSurface },
   pageSub: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, marginTop: 4 },
-  hero: { height: 200, borderRadius: radius.xl, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surfaceInverse },
-  heroPill: { position: "absolute", top: 14, left: 14, height: 26, lineHeight: 26, paddingHorizontal: spacing.smd, borderRadius: radius.pill, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.9)", color: colors.brandDeep, fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8, textTransform: "uppercase" },
-  heroFoot: { padding: 18, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  heroTitle: { fontFamily: fonts.display, fontSize: 26, color: CREAM },
-  heroArrow: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  create: { height: 80, borderRadius: radius.xl, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#E3B9AE", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm },
+  createText: { fontFamily: fonts.semibold, fontSize: 15, color: colors.brandDeep },
+  sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
   sectionTitle: { fontFamily: fonts.display, fontSize: 26, color: colors.onSurface },
-  countPill: { height: 32, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: "#EAE7E7", justifyContent: "center" },
-  countText: { fontFamily: fonts.regular, fontSize: 13, color: colors.inkSoft },
+  countText: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   none: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.muted },
-  gridRow: { flexDirection: "row", gap: spacing.md },
-  board: { flex: 1, flexBasis: 0, gap: spacing.sm },
-  boardImg: { height: 160, borderRadius: 18, overflow: "hidden", backgroundColor: colors.surfaceInverse },
-  boardCount: { position: "absolute", right: 8, bottom: 8, height: 22, lineHeight: 22, paddingHorizontal: spacing.sm, borderRadius: radius.pill, overflow: "hidden", backgroundColor: "rgba(28,21,18,0.75)", color: "#FFFFFF", fontFamily: fonts.regular, fontSize: 11 },
-  boardTitle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onSurface },
-  boardSub: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.muted },
+  board: { height: 340, borderRadius: radius.xl, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surfaceInverse },
+  boardFoot: { padding: 18, gap: spacing.sm },
+  boardTitle: { fontFamily: fonts.display, fontSize: 22, color: CREAM },
+  boardChip: { height: 24, lineHeight: 22, paddingHorizontal: 10, borderRadius: radius.pill, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.55)", backgroundColor: "rgba(255,255,255,0.14)", color: "#FFFFFF", fontFamily: fonts.regular, fontSize: 12 },
   kicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: colors.muted },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, alignItems: "center" },
   chip: { height: 38, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, justifyContent: "center" },
