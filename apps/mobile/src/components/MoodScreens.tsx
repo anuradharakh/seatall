@@ -8,7 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { MAX_PICKS, MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
 import { choiceLabel } from "../prefs";
-import { deleteMood, getMyMoods, getMyPreferences, saveMood, saveMyPreferences } from "../services/chatApi";
+import { deleteMood, getMyMoods, saveMood } from "../services/chatApi";
 import { Button, Caption, EmptyState, Header, Sheet, Skeleton, useToast } from "./ui";
 
 // Mood boards (the v2 design handoff, screen 17: collection → selection → context → result; UX refresh B5, decided
@@ -143,7 +143,7 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
   );
 }
 
-/** "Your mood": a new one (save it) or a saved one (delete it); both can find places or add their vibes to your profile. */
+/** "Your mood": a new one (save it) or a saved one (find places, or delete it). */
 export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], saved, onBack, onFindPlaces, onSaved }: {
   userId: string; pictures: string[]; context: string; chosenVibes?: string[]; saved?: Mood | null;
   onBack: () => void; onFindPlaces: (request: string) => void; onSaved: () => void;
@@ -173,16 +173,6 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
     toast.show("Saved to your moods"); onSaved();
   });
   const remove = () => run("delete", async () => { await deleteMood(userId, saved!.id); toast.show("Mood deleted"); onSaved(); });
-  // adds to the Profile's Vibe (never replaces it); answering takes Vibe out of "prefer not to say"
-  const addToProfile = () => run("profile", async () => {
-    const cur = (await getMyPreferences(userId)).fields.vibes;
-    const have: string[] = cur.state === "answered" ? cur.value ?? [] : [];
-    const next = [...have, ...vibes.filter((v) => !have.includes(v))];
-    if (next.length === have.length) { toast.show("Already in your profile"); return; }
-    await saveMyPreferences(userId, { vibes: next }, [], "profile");
-    toast.show("Added to your profile");
-  });
-
   if (!pics.length) {
     return <View style={s.root}><Header title="Your mood" onBack={onBack} /><EmptyState icon="image" title="This mood isn't here any more" /></View>;
   }
@@ -220,9 +210,6 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
           <View style={{ gap: spacing.smd }}>
             <Button title="Find places with this mood" icon="search" onPress={() => onFindPlaces(request)} testID="mood-find" />
             <Caption style={s.credit}>It goes into your private chat; nothing is sent until you press send.</Caption>
-            {vibes.length > 0 && (
-              <Button title="Add these vibes to my profile" variant="outline" loading={busy === "profile"} onPress={addToProfile} testID="mood-to-profile" />
-            )}
             {confirmDelete ? (
               <View style={[s.wrap, { justifyContent: "center" }]}>
                 <Button title="Delete this mood" variant="danger" small loading={busy === "delete"} onPress={remove} testID="mood-delete-confirm" />

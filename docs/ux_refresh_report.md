@@ -270,5 +270,5 @@ There is no Skip on the pick screen, since a mood needs its pictures.
 M3, the result screen (frame 4): "Your Mood" with a collage of the first four pictures and a Mood Profile card (the title,
 editable on a new mood). A new mood has one action, "Save to my moods" (it then opens the Moods tab), with a line saying
 you can find places once it is saved; no "Find places", no Done link, no vibe tags. A saved mood has "Find places with this
-mood" (types the request into the private chat), "Add these vibes to my profile" and Delete. The result is pushed on top of
+mood" (types the request into the private chat) and Delete; "Add these vibes to my profile" is removed (2026-11-06). The result is pushed on top of
 the pick screen, so Back returns to the picks with them kept.
