@@ -6,7 +6,7 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { MIN_PICKS, MOOD_PICTURES, Mood, moodEventRequest, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
+import { MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
 import { choiceLabel } from "../prefs";
 import { deleteMood, getMyMoods, getMyPreferences, saveMood, saveMyPreferences } from "../services/chatApi";
 import { AgentAvatar, Button, Caption, EmptyState, Header, Sheet, Skeleton, useToast } from "./ui";
@@ -172,7 +172,6 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const request = moodRequest({ pictures: keys, vibes, context: ctx });
-  const eventRequest = moodEventRequest({ pictures: keys, vibes, context: ctx });
   const pics = keys.map(pictureFor).filter(Boolean) as NonNullable<ReturnType<typeof pictureFor>>[];
   const mosaic = [0, 1, 2, 3].map((i) => pics[i % Math.max(pics.length, 1)]);
 
@@ -245,7 +244,6 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
           </View>
           {!!error && <Text style={s.err}>{error}</Text>}
           <Button title="Find places with this mood" onPress={() => onFindPlaces(request)} testID="mood-find" />
-          <Button title="Find events with this mood" variant="secondary" onPress={() => onFindPlaces(eventRequest)} testID="mood-find-events" />
           {!saved && <Button title="Save to my moods" variant="outline" loading={busy === "save"} onPress={save} testID="mood-save" />}
           {vibes.length > 0 && (
             <Button title="Add these vibes to my profile" variant="ghost" loading={busy === "profile"} onPress={addToProfile} testID="mood-to-profile" />

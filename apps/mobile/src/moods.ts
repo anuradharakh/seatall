@@ -47,11 +47,3 @@ export function moodRequest(m: { pictures: string[]; vibes: string[]; context?: 
   const vibes = m.vibes.length ? ` ${and(m.vibes.map(label))}` : "";
   return `Find somewhere${vibes}${forBrunch}${music}${m.context ? `: ${m.context}` : ""}`;
 }
-
-/** What a mood asks for when the evening is an event rather than a table: "Find events that feel romantic and cozy: candlelit". */
-export function moodEventRequest(m: { pictures: string[]; vibes: string[]; context?: string | null }): string {
-  const extras = [...new Set(m.pictures.map((k) => pictureFor(k)?.words).filter(Boolean) as string[])];
-  const music = extras.includes("live music") ? ", with live music" : "";
-  const vibes = m.vibes.length ? ` that feel ${and(m.vibes.map(label))}` : "";
-  return `Find events${vibes}${music}${m.context ? `: ${m.context}` : ""}`;
-}

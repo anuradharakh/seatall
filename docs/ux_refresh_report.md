@@ -258,3 +258,6 @@ a time; the team agreed the mood board may be overridden. M1, the Moods tab (fra
 subtitle, a dashed "Create new mood", "Your Moods" with "N Boards", and each saved mood as a full-width card (first
 picture, title, chips: image count and first vibe). Quick add is gone. Still to do: M2 pick and context screens, M3
 result screen, M4 a saved mood to a group chat; the frames drop the Moods tab from the bottom bar (not done, open).
+Decided 2026-11-06: mood boards are for places (restaurants and venues), not events. "Find events with this mood" and
+`moodEventRequest` are removed from the app; the agent prompt still mentions a mood board's event request
+(`strategy/things_to_do.md`, `tools.md`) and is cleaned in a separate commit.
