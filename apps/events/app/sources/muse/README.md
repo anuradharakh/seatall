@@ -48,6 +48,18 @@ The URL contains the secret, so treat it like a password. On ngrok's free plan
 the host changes every time ngrok restarts; when it does, update Muse. To switch
 the URL off, change `MUSE_WEBHOOK_TOKEN` and restart the webhook.
 
+### In a container (the Cloud Run image)
+
+`apps/events/Dockerfile` is the image Cloud Run will run (`docs/events/MUSE_HOSTING_PLAN.md`). It holds no keys:
+`.dockerignore` lets in only the code, so `.env`, `.luma_tokens/` and `data/` never enter it. From the repo root:
+
+```bash
+docker build -t seatall-events apps/events
+docker run --rm -p 8098:8080 -e MUSE_WEBHOOK_TOKEN=<token> -e EVENTS_SECRETS=env   -e EVENTS_DATABASE_URL=postgresql+psycopg://events_app:events_app@host.docker.internal:5432/seatall seatall-events
+```
+
+The container listens on `PORT` (8080, as on Cloud Run) and writes no access log, because the URL carries the token.
+
 ## Endpoints
 
 | Method | Path                           | Purpose                                    |

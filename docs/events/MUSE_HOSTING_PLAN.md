@@ -1,6 +1,6 @@
 # Muse webhook on GCP: Cloud Run and a bucket now, Cloud SQL later: plan
 
-**Status:** plan written 2026-11-06 (Alberto). Nothing built, nothing created in GCP. Five steps, one local commit each,
+**Status:** plan written 2026-11-06 (Alberto); G1 built. Nothing created in GCP. Five steps, one local commit each,
 each stops for "approved, commit". G1–G3 are code only. **G4 changes GCP and needs Anu's approval.**
 Follows `MUSE_V2_PLAN.md` (one sender, format v1, corroborated; done).
 
@@ -57,10 +57,12 @@ written, the reply is 503 `storage_unavailable`, so Muse knows the delivery was 
 ## Steps
 
 ### G1. A container for the events service (code only)
-- `apps/events/Dockerfile`: `python:3.12-slim`, `requirements.txt`, runs
-  `uvicorn webhook.main:app --host 0.0.0.0 --port $PORT` (Cloud Run sets `PORT`, 8080; locally 8097).
+- `apps/events/Dockerfile`: `python:3.11-slim` (the version the events venv and its tests run on), `requirements.txt`,
+  a non-root user, runs `uvicorn webhook.main:app --host 0.0.0.0 --port $PORT --no-access-log` (Cloud Run sets `PORT`,
+  8080; no access log, because the URL carries the token and Cloud Run logs each request once already).
   One image for the events service, so the later Cloud Run Job `events-ingest` (`DESIGN.md` §10) can use it too.
-- `apps/events/.dockerignore`: `.venv`, `.env`, `data/`, `tests/`, caches. **`.env` never goes into the image.**
+- `apps/events/.dockerignore`: an allowlist (code, migrations, scripts, `requirements.txt`, `alembic.ini`); everything else,
+  including `.env`, `.luma_tokens/`, `data/` and `tests/`, stays out. **No key ever goes into the image.**
 - Check: `docker build` then `docker run` locally in `db` mode against the Docker Postgres
   (`EVENTS_DATABASE_URL` with `host.docker.internal`), a curl delivery lands and compiles. The existing tests still pass.
 

@@ -1,0 +1,10 @@
+# Allowlist: everything is left out except what the service runs. Keys (.env, .luma_tokens/) and data/ never enter the image.
+*
+!requirements.txt
+!alembic.ini
+!app/
+!webhook/
+!migrations/
+!scripts/
+**/__pycache__
+**/*.pyc
