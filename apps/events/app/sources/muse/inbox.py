@@ -2,7 +2,8 @@
 
 On Cloud Run, before Cloud SQL, the webhook can't reach a database: each delivery that passes the token and size checks
 is saved as one file, `muse/inbox/<UTC time>-<8 hex>.json`, so names sort in the order they arrived. `muse-pull` loads
-the files into Postgres later with the same code the webhook uses in `db` mode.
+the files into Postgres later with the same code the webhook uses in `db` mode, and moves each one to `muse/done/`.
+A name below is the file's stem (the delivery id the webhook answered with), without the folder or `.json`.
 """
 
 import json
@@ -10,6 +11,7 @@ import secrets
 from datetime import datetime, timezone
 
 INBOX = "muse/inbox/"
+DONE = "muse/done/"
 
 
 def file_name(received_at: datetime) -> str:
@@ -36,3 +38,15 @@ class GcsInbox:
     def save(self, name: str, body: str) -> None:
         """Write one delivery. if_generation_match=0: never overwrite a file that is already there."""
         self._bucket.blob(f"{INBOX}{name}.json").upload_from_string(body, content_type="application/json", if_generation_match=0)
+
+    def waiting(self) -> list[str]:
+        """The deliveries still in the inbox, oldest first."""
+        names = (blob.name for blob in self._bucket.list_blobs(prefix=INBOX))
+        return sorted(name[len(INBOX):-len(".json")] for name in names if name.endswith(".json"))
+
+    def read(self, name: str) -> dict:
+        return json.loads(self._bucket.blob(f"{INBOX}{name}.json").download_as_text())
+
+    def done(self, name: str) -> None:
+        """Move a loaded delivery out of the inbox (kept 90 days in `done/` by the bucket's lifecycle rule)."""
+        self._bucket.rename_blob(self._bucket.blob(f"{INBOX}{name}.json"), f"{DONE}{name}.json")

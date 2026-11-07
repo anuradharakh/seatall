@@ -68,6 +68,18 @@ database: a delivery that passes the token and size checks is saved as `muse/inb
 without their body. The service won't start with an unknown `MUSE_INBOX`, with `gcs` and no bucket, or without a
 Google login. Plan: `docs/events/MUSE_HOSTING_PLAN.md`.
 
+To load what's waiting into your local database (your own `gcloud auth application-default login`, with access to the
+bucket; set `MUSE_INBOX_BUCKET` in `apps/events/.env` or pass `--bucket`):
+
+```powershell
+.venv\Scripts\python.exe -m scripts.muse_pull --dry-run    # list what's waiting (make muse-pull ARGS=--dry-run)
+.venv\Scripts\python.exe -m scripts.muse_pull              # load it (make muse-pull)
+```
+
+Oldest first, each file is read and landed exactly as the webhook does in `db` mode (keeping the time Muse sent it),
+then moved to `muse/done/`; one compile at the end. It stops at the first error and leaves that file in the inbox, so
+running it again picks up where it stopped. Loading the same delivery twice adds no new events.
+
 ## Endpoints
 
 | Method | Path                           | Purpose                                    |
@@ -176,7 +188,7 @@ new Muse events.
 ## Tests
 
 ```bash
-make test-events      # tests/test_muse_webhook.py (webhook, format), test_muse_inbox.py (bucket mode), test_compile.py (Muse compile)
+make test-events      # tests/test_muse_webhook.py (webhook, format), test_muse_inbox.py (bucket mode), test_muse_pull.py, test_compile.py (Muse compile)
 ```
 
 ## Files
@@ -191,5 +203,6 @@ apps/events/
 │   ├── store.py                    muse_events / muse_deliveries in Postgres
 │   ├── inbox.py                    the bucket inbox (MUSE_INBOX=gcs)
 │   └── extraction/                 the format v1 model and the regex extractor (fallback)
-└── tests/test_muse_webhook.py, tests/test_muse_inbox.py
+├── scripts/muse_pull.py            muse-pull: the bucket into Postgres
+└── tests/test_muse_webhook.py, test_muse_inbox.py, test_muse_pull.py (fake bucket: tests/fake_storage.py)
 ```

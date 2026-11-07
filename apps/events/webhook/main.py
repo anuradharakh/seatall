@@ -145,11 +145,7 @@ async def _receive(runtime: Runtime, token: str | None, request: Request):
     result = interpret(raw, today=today, timezone=settings.timezone)
     if runtime.inbox is not None:
         return _queue(runtime, meta, raw, result)
-    saved = store.save_delivery(
-        runtime.engine, SENDER,
-        {**meta, "format": result.format, "raw_body": raw.decode("utf-8", errors="replace"), "invalid_events": result.invalid_events},
-        [event.model_dump(mode="json") for event in result.events],
-    )
+    saved = store.land(runtime.engine, SENDER, meta, raw, result)
     try:
         compile_events.compile_source(runtime.engine, MuseAdapter())      # the app's table, from what is now landed
     except Exception:                                                      # the delivery is already kept: never lose it to a compile error

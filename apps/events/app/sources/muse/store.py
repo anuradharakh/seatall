@@ -47,6 +47,7 @@ def landing_row(user_ref: str, delivery_id: str, event: dict) -> dict:
 
 def save_delivery(engine: Engine, user_ref: str, delivery: dict, events: list[dict]) -> dict:
     """Store new events, replace re-sent ones that carry an id, log the delivery.
+    `delivery` may carry `received_at` (a delivery pulled from the bucket keeps the time Muse sent it; otherwise now).
     Returns {delivery_id, saved: [events], updated: [events], duplicates: [events]}."""
     with engine.begin() as conn:
         delivery_id = str(conn.execute(text("SELECT gen_random_uuid()")).scalar_one())
@@ -66,11 +67,22 @@ def save_delivery(engine: Engine, user_ref: str, delivery: dict, events: list[di
     with engine.begin() as conn:
         conn.execute(text(
             "INSERT INTO events.muse_deliveries (delivery_id, user_ref, outcome, format, content_type, user_agent, raw_body, "
-            "invalid_events, event_ids, duplicates) VALUES (:d, :u, 'accepted', :f, :ct, :ua, :raw, CAST(:inv AS jsonb), :ids, :dup)"),
-            {"d": delivery_id, "u": user_ref, "f": delivery.get("format"), "ct": delivery.get("content_type"),
+            "invalid_events, event_ids, duplicates, received_at) "
+            "VALUES (:d, :u, 'accepted', :f, :ct, :ua, :raw, CAST(:inv AS jsonb), :ids, :dup, COALESCE(CAST(:at AS timestamptz), now()))"),
+            {"d": delivery_id, "u": user_ref, "f": delivery.get("format"), "ct": delivery.get("content_type"), "at": delivery.get("received_at"),
              "ua": delivery.get("user_agent"), "raw": delivery.get("raw_body"),
              "inv": json.dumps(delivery.get("invalid_events") or []), "ids": [event_id(user_ref, e) for e in stored], "dup": len(duplicates)})
     return {"delivery_id": delivery_id, "saved": saved, "updated": updated, "duplicates": duplicates}
+
+
+def land(engine: Engine, user_ref: str, meta: dict, raw: bytes, result) -> dict:
+    """Save one accepted delivery: the body, how it was read (`result`, from payload.interpret) and its events.
+    The webhook (db mode) and muse-pull both land deliveries through this. Returns what save_delivery returns."""
+    return save_delivery(
+        engine, user_ref,
+        {**meta, "format": result.format, "raw_body": raw.decode("utf-8", errors="replace"), "invalid_events": result.invalid_events},
+        [event.model_dump(mode="json") for event in result.events],
+    )
 
 
 def log_rejection(engine: Engine, delivery: dict) -> None:

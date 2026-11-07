@@ -1,6 +1,6 @@
 # Muse webhook on GCP: Cloud Run and a bucket now, Cloud SQL later: plan
 
-**Status:** plan written 2026-11-06 (Alberto); G1 committed, G2 built. Nothing created in GCP. Five steps, one local commit each,
+**Status:** plan written 2026-11-06 (Alberto); G1–G2 committed, G3 built. Nothing created in GCP. Five steps, one local commit each,
 each stops for "approved, commit". G1–G3 are code only. **G4 changes GCP and needs Anu's approval.**
 Follows `MUSE_V2_PLAN.md` (one sender, format v1, corroborated; done).
 
@@ -90,7 +90,10 @@ written, the reply is 503 `storage_unavailable`, so Muse knows the delivery was 
   - prints how many files and events, and stops at the first error with that file left in the inbox, so a re-run picks it up;
   - `--dry-run` lists what's waiting.
 - Running it twice, or the same file twice, adds nothing new: Muse's `id` (or title + date) already decides what is a duplicate.
-- `save_delivery` takes an optional `received_at` (today the database sets it).
+- `save_delivery` takes an optional `received_at` (today the database sets it). The webhook's db mode and the pull land a
+  delivery through one function, `store.land`, so both read and save it the same way.
+- If the pull stops after a file is landed but before it is moved, the next run lands it again: no new events, but the
+  delivery is logged twice in `muse_deliveries` (accepted while it's a by-hand step; plan A removes the pull).
 - Tests (fake bucket, test database): files load in time order and move to `done/`; a second run adds nothing; a failure
   leaves the file in the inbox; the delivery keeps the receive time; a v1 file compiles as `corroborated`.
 

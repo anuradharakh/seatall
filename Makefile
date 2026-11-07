@@ -16,7 +16,7 @@ EPY        := $(abspath $(EVENTS_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking test-events events-venv ingest compile embed mood webhook psql-events api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
+        test-db test test-booking test-events events-venv ingest compile embed mood webhook muse-pull psql-events api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -160,6 +160,9 @@ mood: events-venv ## Try a mood on the stored events:  make mood Q="cozy date ni
 
 webhook: events-venv ## Start the Muse webhook on :8097 (needs MUSE_WEBHOOK_TOKEN; expose it with ngrok; Muse posts to <public url>/v1/inbox/<token>)
 	@cd $(EVENTS_DIR) && $(EPY) -m uvicorn webhook.main:app --port 8097
+
+muse-pull: events-venv ## Load Muse deliveries waiting in the bucket (MUSE_INBOX_BUCKET; your gcloud login) into Postgres; ARGS=--dry-run lists them
+	@cd $(EVENTS_DIR) && $(EPY) -m scripts.muse_pull $(ARGS)
 
 test-events: events-venv ## Events Scout tests (needs db-up)
 	@cd $(EVENTS_DIR) && $(EPY) -m pytest -q

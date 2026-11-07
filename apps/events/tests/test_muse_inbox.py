@@ -12,46 +12,13 @@ from fastapi.testclient import TestClient
 
 from app.sources.muse import inbox
 from app.sources.muse.settings import Settings, load_settings
+from tests.fake_storage import Conflict, FakeStorage
 from webhook import main
 from webhook.main import app, build_runtime, get_runtime
 
 TOKEN = secrets.token_urlsafe(32)
 GOOD = {"id": "muse-1", "title": "Jazz at the Green Mill", "category": "music", "starts_at": "2035-11-14T19:30:00",
         "venue": "Green Mill", "source_url": "https://www.greenmilljazz.com/"}
-
-
-class Conflict(Exception):
-    pass
-
-
-class FakeStorage:
-    """The few calls GcsInbox makes on google.cloud.storage."""
-
-    def __init__(self, fail: bool = False):
-        self.files: dict[str, str] = {}
-        self.content_types: dict[str, str] = {}
-        self.fail = fail
-        self.bucket_name = None
-
-    def bucket(self, name):
-        self.bucket_name = name
-        return self
-
-    def blob(self, name):
-        return FakeBlob(self, name)
-
-
-class FakeBlob:
-    def __init__(self, storage: FakeStorage, name: str):
-        self.storage, self.name = storage, name
-
-    def upload_from_string(self, data, content_type=None, if_generation_match=None):
-        if self.storage.fail:
-            raise RuntimeError("bucket unavailable")
-        if if_generation_match == 0 and self.name in self.storage.files:
-            raise Conflict(self.name)
-        self.storage.files[self.name] = data
-        self.storage.content_types[self.name] = content_type
 
 
 def queued_client(storage: FakeStorage, token: str | None = TOKEN) -> TestClient:
