@@ -1,4 +1,4 @@
-// "Create mood": pick pictures, then a vibe or two and a few words (UX refresh B5, the v2 look in V17).
+// "Setting the mood": pick pictures, then a few words (UX refresh B5). The result is pushed on top, so Back from it returns to the picks.
 import { useLocalSearchParams } from "expo-router";
 
 import { MoodCreateScreen } from "../../src/components/MoodScreens";
@@ -9,6 +9,6 @@ export default function MoodCreate() {
   const { picture } = useLocalSearchParams<{ picture?: string }>();
   return (
     <MoodCreateScreen initial={picture ? [picture] : []} onBack={() => nav.back("/moods")}
-      onDone={(pictures, context, vibes) => nav.openMood({ pictures, context, vibes }, true)} />
+      onDone={(pictures, context, vibes) => nav.openMood({ pictures, context, vibes })} />
   );
 }

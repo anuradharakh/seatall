@@ -9,7 +9,7 @@ import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme
 import { MAX_PICKS, MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
 import { choiceLabel } from "../prefs";
 import { deleteMood, getMyMoods, getMyPreferences, saveMood, saveMyPreferences } from "../services/chatApi";
-import { AgentAvatar, Button, Caption, EmptyState, Header, Sheet, Skeleton, useToast } from "./ui";
+import { Button, Caption, EmptyState, Header, Sheet, Skeleton, useToast } from "./ui";
 
 // Mood boards (the v2 design handoff, screen 17: collection → selection → context → result; UX refresh B5, decided
 // 2026-10-30). The pictures are inspiration bundled with the app, never venues. "Find places" puts the mood's request
@@ -144,9 +144,9 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
 }
 
 /** "Your mood": a new one (save it) or a saved one (delete it); both can find places or add their vibes to your profile. */
-export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], saved, onBack, onFindPlaces, onSaved, onDone }: {
+export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], saved, onBack, onFindPlaces, onSaved }: {
   userId: string; pictures: string[]; context: string; chosenVibes?: string[]; saved?: Mood | null;
-  onBack: () => void; onFindPlaces: (request: string) => void; onSaved: () => void; onDone: () => void;
+  onBack: () => void; onFindPlaces: (request: string) => void; onSaved: () => void;
 }) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -189,61 +189,54 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
 
   return (
     <View style={s.root} testID="mood-result-screen">
-      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <View style={s.mosaic}>
-          <View style={s.mosaicRow}>
-            <Image source={mosaic[0]!.source} style={s.mosaicImg} contentFit="cover" />
-            <Image source={mosaic[1]!.source} style={s.mosaicImg} contentFit="cover" />
-          </View>
-          <View style={s.mosaicRow}>
-            <Image source={mosaic[2]!.source} style={s.mosaicImg} contentFit="cover" />
-            <Image source={mosaic[3]!.source} style={s.mosaicImg} contentFit="cover" />
-          </View>
-          <LinearGradient colors={["rgba(28,21,18,0.35)", "rgba(28,21,18,0)", "rgba(28,21,18,0.92)"]} locations={[0, 0.3, 1]}
-            style={StyleSheet.absoluteFill} pointerEvents="none" />
-          <View style={s.mosaicTop}>
-            <Pressable onPress={onBack} style={s.glassRound} accessibilityLabel="Back" testID="mood-back"><Feather name="arrow-left" size={18} color={colors.onSurface} /></Pressable>
-            <Pressable onPress={onDone} style={s.glassPill} testID="mood-done"><Text style={s.glassText}>Done</Text></Pressable>
-          </View>
-          <View style={s.mosaicFoot}>
-            <Text style={s.mosaicKicker}>Mood profile</Text>
-            {saved ? <Text style={s.mosaicTitle}>{saved.title}</Text> : (
-              <TextInput value={title} onChangeText={setTitle} maxLength={60} style={[s.mosaicTitle, s.titleInput]}
-                testID="mood-title-input" accessibilityLabel="Mood title" />
-            )}
-            <Text style={s.mosaicSub}>{saved ? savedOn(saved.created_at) : "From the pictures you picked. Tap the title to rename it."}</Text>
+      <Header title="Your Mood" onBack={onBack} />
+      <ScrollView contentContainerStyle={s.resultBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <Text style={s.essence}>We've captured the essence of your selection.</Text>
+
+        <View style={s.collage}>
+          <Image source={mosaic[0]!.source} style={[s.collageImg, { flex: 1 }]} contentFit="cover" />
+          <View style={{ flex: 1, gap: spacing.sm }}>
+            <Image source={mosaic[1]!.source} style={[s.collageImg, { flex: 1.1 }]} contentFit="cover" />
+            <View style={{ flex: 1, flexDirection: "row", gap: spacing.sm }}>
+              <Image source={mosaic[2]!.source} style={[s.collageImg, { flex: 1 }]} contentFit="cover" />
+              <Image source={mosaic[3]!.source} style={[s.collageImg, { flex: 1 }]} contentFit="cover" />
+            </View>
           </View>
         </View>
 
-        <View style={s.resultBody}>
-          {vibes.length > 0 && (
-            <View style={s.wrap}>
-              {vibes.map((v) => <View key={v} style={s.tag}><Text style={s.tagText}>{choiceLabel("vibes", v)}</Text></View>)}
-              {!!ctx && <View style={s.tag}><Text style={s.tagText}>"{ctx}"</Text></View>}
-            </View>
-          )}
-          <View style={s.ask}>
-            <AgentAvatar size={34} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.askKicker}>SEATALL</Text>
-              <Text style={s.askText}>Here's what I'll ask for: "{request}"</Text>
-              <Caption style={{ marginTop: 4 }}>It goes into your private chat; nothing is sent until you press send. Add who, when or where there.</Caption>
-            </View>
+        <View style={s.profileCard}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.profileLabel}>MOOD PROFILE</Text>
+            {saved ? <Text style={s.profileTitle}>{saved.title}</Text> : (
+              <TextInput value={title} onChangeText={setTitle} maxLength={60} style={[s.profileTitle, s.titleInput]}
+                testID="mood-title-input" accessibilityLabel="Mood title" />
+            )}
           </View>
-          {!!error && <Text style={s.err}>{error}</Text>}
-          <Button title="Find places with this mood" onPress={() => onFindPlaces(request)} testID="mood-find" />
-          {!saved && <Button title="Save to my moods" variant="outline" loading={busy === "save"} onPress={save} testID="mood-save" />}
-          {vibes.length > 0 && (
-            <Button title="Add these vibes to my profile" variant="ghost" loading={busy === "profile"} onPress={addToProfile} testID="mood-to-profile" />
-          )}
-          {saved && (confirmDelete ? (
-            <View style={[s.wrap, { justifyContent: "center" }]}>
-              <Button title="Delete this mood" variant="danger" small loading={busy === "delete"} onPress={remove} testID="mood-delete-confirm" />
-              <Button title="Keep it" variant="outline" small onPress={() => setConfirmDelete(false)} />
-            </View>
-          ) : <Button title="Delete" variant="ghost" onPress={() => setConfirmDelete(true)} testID="mood-delete" />)}
-          <Caption style={[s.credit, { color: colors.faint }]}>Inspiration photos, not the places SeatAll will suggest.</Caption>
+          {!saved && <Feather name="edit-2" size={16} color={colors.muted} />}
         </View>
+
+        {!!error && <Text style={s.err}>{error}</Text>}
+        {saved ? (
+          <View style={{ gap: spacing.smd }}>
+            <Button title="Find places with this mood" icon="search" onPress={() => onFindPlaces(request)} testID="mood-find" />
+            <Caption style={s.credit}>It goes into your private chat; nothing is sent until you press send.</Caption>
+            {vibes.length > 0 && (
+              <Button title="Add these vibes to my profile" variant="outline" loading={busy === "profile"} onPress={addToProfile} testID="mood-to-profile" />
+            )}
+            {confirmDelete ? (
+              <View style={[s.wrap, { justifyContent: "center" }]}>
+                <Button title="Delete this mood" variant="danger" small loading={busy === "delete"} onPress={remove} testID="mood-delete-confirm" />
+                <Button title="Keep it" variant="outline" small onPress={() => setConfirmDelete(false)} />
+              </View>
+            ) : <Button title="Delete" variant="ghost" onPress={() => setConfirmDelete(true)} testID="mood-delete" />}
+          </View>
+        ) : (
+          <View style={{ gap: spacing.smd }}>
+            <Button title="Save to my moods" icon="bookmark" loading={busy === "save"} onPress={save} testID="mood-save" />
+            <Caption style={s.credit}>Save it, then open it from your moods to find places that match this vibe.</Caption>
+          </View>
+        )}
+        <Caption style={[s.credit, { color: colors.faint }]}>Inspiration photos, not the places SeatAll will suggest.</Caption>
       </ScrollView>
     </View>
   );
@@ -284,23 +277,13 @@ const useStyles = makeStyles((colors) => ({
   inputSpark: { position: "absolute", right: 14, bottom: 12 },
   skip: { alignItems: "center", paddingVertical: spacing.sm },
   skipText: { fontFamily: fonts.regular, fontSize: 15, color: colors.muted },
-  mosaic: { height: 360, gap: 3, backgroundColor: colors.surfaceInverse },
-  mosaicRow: { flex: 1, flexDirection: "row", gap: 3 },
-  mosaicImg: { flex: 1, backgroundColor: "#2a1b14" },
-  mosaicTop: { position: "absolute", top: spacing.lg, left: spacing.lg, right: spacing.lg, flexDirection: "row", justifyContent: "space-between" },
-  glassRound: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.9)", alignItems: "center", justifyContent: "center" },
-  glassPill: { height: 40, paddingHorizontal: spacing.lg, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.9)", justifyContent: "center" },
-  glassText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
-  mosaicFoot: { position: "absolute", left: 20, right: 20, bottom: 20, gap: 6 },
-  mosaicKicker: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase", color: "#F1C6A8" },
-  mosaicTitle: { fontFamily: fonts.display, fontSize: 36, lineHeight: 38, color: CREAM },
-  titleInput: { padding: 0, borderBottomWidth: 1, borderBottomColor: "rgba(250,240,224,0.35)", outlineStyle: "none" } as any,
-  mosaicSub: { fontFamily: fonts.regular, fontSize: 14, color: "rgba(250,240,224,0.8)" },
-  resultBody: { padding: spacing.lg, paddingTop: 20, paddingBottom: 28, gap: 18, maxWidth: 760, width: "100%", alignSelf: "center" },
-  tag: { height: 32, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.surfaceTertiary, justifyContent: "center" },
-  tagText: { fontFamily: fonts.medium, fontSize: 13, color: colors.brandDeep },
-  ask: { flexDirection: "row", gap: spacing.md, alignItems: "flex-start", backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.hairSoft, borderRadius: 18, padding: 14 },
-  askKicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.6, color: colors.brandPrimary },
-  askText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 21, color: colors.inkSoft, marginTop: 3 },
+  essence: { fontFamily: fonts.regular, fontSize: 14.5, color: colors.muted, textAlign: "center" },
+  collage: { height: 340, flexDirection: "row", gap: spacing.sm },
+  collageImg: { borderRadius: 20, backgroundColor: colors.surfaceInverse },
+  profileCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: 16, borderWidth: 1, borderColor: "#E9C8BD", backgroundColor: colors.surfaceSecondary, paddingHorizontal: 18, paddingVertical: 14 },
+  profileLabel: { fontFamily: fonts.medium, fontSize: 11, letterSpacing: 1, color: colors.muted },
+  profileTitle: { fontFamily: fonts.display, fontSize: 20, color: colors.onSurface, marginTop: 4 },
+  titleInput: { padding: 0, outlineStyle: "none" } as any,
+  resultBody: { padding: spacing.lg, paddingBottom: spacing["2xl"], gap: 18, maxWidth: 760, width: "100%", alignSelf: "center" },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
 }));

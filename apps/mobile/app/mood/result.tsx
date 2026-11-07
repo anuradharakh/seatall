@@ -23,6 +23,6 @@ export default function MoodResult() {
   return (
     <MoodResultScreen userId={user.user_id} pictures={id ? [] : (pictures ?? "").split(",").filter(Boolean)} context={context ?? ""}
       chosenVibes={(vibes ?? "").split(",").filter(Boolean)} saved={saved} onBack={() => nav.back("/moods")}
-      onFindPlaces={(text) => nav.goToPlan(text)} onSaved={nav.toMoods} onDone={nav.toMoods} />
+      onFindPlaces={(text) => nav.goToPlan(text)} onSaved={nav.toMoods} />
   );
 }

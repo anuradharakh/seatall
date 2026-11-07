@@ -267,3 +267,8 @@ M2, the pick and context screens (frames 2 and 3): "Setting the mood" with a sta
 (n/5)"; a board needs 5 to 12 pictures (decided 2026-11-06; 12 is the server's limit, the minimum is only in the app).
 "Add Context" is one multiline box with Continue and Skip; the vibe chips are gone (the vibes come from the pictures).
 There is no Skip on the pick screen, since a mood needs its pictures.
+M3, the result screen (frame 4): "Your Mood" with a collage of the first four pictures and a Mood Profile card (the title,
+editable on a new mood). A new mood has one action, "Save to my moods" (it then opens the Moods tab), with a line saying
+you can find places once it is saved; no "Find places", no Done link, no vibe tags. A saved mood has "Find places with this
+mood" (types the request into the private chat), "Add these vibes to my profile" and Delete. The result is pushed on top of
+the pick screen, so Back returns to the picks with them kept.
