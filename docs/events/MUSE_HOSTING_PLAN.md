@@ -1,6 +1,6 @@
 # Muse webhook on GCP: Cloud Run and a bucket now, Cloud SQL later: plan
 
-**Status:** plan written 2026-11-06 (Alberto); G1–G2 committed, G3 built. Nothing created in GCP. Five steps, one local commit each,
+**Status:** plan written 2026-11-06 (Alberto); G1–G3 committed; G4 runbook written (`MUSE_G4_RUNBOOK.md`), **waiting for Anu's approval**. Nothing created in GCP. Five steps, one local commit each,
 each stops for "approved, commit". G1–G3 are code only. **G4 changes GCP and needs Anu's approval.**
 Follows `MUSE_V2_PLAN.md` (one sender, format v1, corroborated; done).
 
@@ -98,6 +98,8 @@ written, the reply is 503 `storage_unavailable`, so Muse knows the delivery was 
   leaves the file in the inbox; the delivery keeps the receive time; a v1 file compiles as `corroborated`.
 
 ### G4. Create it in GCP (**needs Anu's approval**; Anu or Alberto runs it)
+The exact commands, checks, token change and undo: [`MUSE_G4_RUNBOOK.md`](./MUSE_G4_RUNBOOK.md).
+
 In Anu's project and region (`<PROJECT>`, `<REGION>`, for example `us-central1`):
 
 | What | Detail |
