@@ -252,3 +252,30 @@ add a few words of context. Its server turns the vibes into a keyword query and 
 Unsplash licence, `CREDITS.md`), each re-tagged from what it actually shows (several of the prototype's tags didn't
 match their pictures), and labelled as inspiration. (2) The request is typed into the private chat and you press
 send. (3) "Add these vibes to my profile" is in; "Use for a plan" is left for later (not decided).
+
+**Redesign (Minhae and Anu, from 2026-11-06).** Beste's B5 screens are restyled to the new Figma frames, one step at
+a time; the team agreed the mood board may be overridden. M1, the Moods tab (frame 1): "Inspiration Gallery" with its
+subtitle, a dashed "Create new mood", "Your Moods" with "N Boards", and each saved mood as a full-width card (first
+picture, title, chips: image count and first vibe). Quick add is gone. Still to do: M2 pick and context screens, M3
+result screen, M4 a saved mood to a group chat; the frames drop the Moods tab from the bottom bar (not done, open).
+Decided 2026-11-06: mood boards are for places (restaurants and venues), not events. "Find events with this mood" and
+`moodEventRequest` are removed from the app; the agent prompt still mentions a mood board's event request
+(`strategy/things_to_do.md`, `tools.md`) and is cleaned in a separate commit.
+Pictures: 41 more Unsplash photos added (51 in all, each tagged with a vibe; credits in `assets/moods/CREDITS.md`),
+so a board can hold 5-12 pictures. Still thinnest on artsy (3) and cozy (4).
+M2, the pick and context screens (frames 2 and 3): "Setting the mood" with a staggered picture grid and "Generate Mood
+(n/5)"; a board needs 5 to 12 pictures (decided 2026-11-06; 12 is the server's limit, the minimum is only in the app).
+"Add Context" is one multiline box with Continue and Skip; the vibe chips are gone (the vibes come from the pictures).
+There is no Skip on the pick screen, since a mood needs its pictures.
+M3, the result screen (frame 4): "Your Mood" with a collage of the first four pictures and a Mood Profile card (the title,
+editable on a new mood). A new mood has one action, "Save to my moods" (it then opens the Moods tab), with a line saying
+you can find places once it is saved; no "Find places", no Done link, no vibe tags. A saved mood has "Find places with this
+mood" (types the request into the private chat) and Delete; "Add these vibes to my profile" is removed (2026-11-06). The result is pushed on top of
+the pick screen, so Back returns to the picks with them kept.
+Editing a saved mood (2026-11-06): the pencil on the title renames it (saved when you leave the field); "Edit pictures"
+opens the pick screen with the mood's pictures ticked ("Save changes (n/5)"), recomputes the vibes from them and keeps the
+words. New `PUT /api/me/moods/{id}`, the same checks as a new mood, owner only (404 for anyone else); no schema change.
+M4, a saved mood to a chat (2026-11-06): "Find places with this mood" first asks "Who's coming?" (`mood/who`, `MoodWho.tsx`):
+Just me (the private SeatAll chat), one of your groups, or New group with friends (the Create group flow; its "Plan something"
+types the request in). A group's chat opens with `@SeatAll Find somewhere ...` typed in, never sent. The mood stays private:
+only the request text goes into a chat. Client only, no server change.

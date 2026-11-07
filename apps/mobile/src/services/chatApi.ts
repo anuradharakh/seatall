@@ -142,6 +142,8 @@ export const saveMyPreferences = (u: string, changes: Partial<Record<PrefField, 
 export const getMyMoods = (u: string) => call<{ moods: Mood[] }>("/api/me/moods", u).then((r) => r.moods);
 export const saveMood = (u: string, m: { title: string; pictures: string[]; vibes: string[]; context?: string | null }) =>
   call<Mood>("/api/me/moods", u, post(m));
+export const updateMood = (u: string, id: string, m: { title: string; pictures: string[]; vibes: string[]; context?: string | null }) =>
+  call<Mood>(`/api/me/moods/${id}`, u, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
 export const deleteMood = (u: string, id: string) => call<{ deleted: boolean }>(`/api/me/moods/${id}`, u, { method: "DELETE" });
 export const getConversations = (u: string) =>
   call<{ conversations: ConversationItem[] }>("/api/me/conversations", u).then((r) => r.conversations);

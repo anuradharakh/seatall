@@ -1,6 +1,6 @@
 // "Your mood": a new mood (?pictures=a,b&context=) or a saved one (?id=) (UX refresh B5).
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
 import { MoodResultScreen } from "../../src/components/MoodScreens";
@@ -15,14 +15,15 @@ export default function MoodResult() {
   const { user } = useSession();
   const nav = useNav();
   const [saved, setSaved] = useState<Mood | null | undefined>(id ? undefined : null);
-  useEffect(() => {
+  // again each time the screen comes back into view: Edit pictures changes the mood on the way
+  useFocusEffect(useCallback(() => {
     if (id && user) getMyMoods(user.user_id).then((ms) => setSaved(ms.find((m) => m.id === id) ?? null)).catch(() => setSaved(null));
-  }, [id, user?.user_id]);
+  }, [id, user?.user_id]));
   if (!user) return null;
   if (saved === undefined) return <View style={{ padding: 24 }}><ActivityIndicator color={COLORS.primary} /></View>;
   return (
     <MoodResultScreen userId={user.user_id} pictures={id ? [] : (pictures ?? "").split(",").filter(Boolean)} context={context ?? ""}
       chosenVibes={(vibes ?? "").split(",").filter(Boolean)} saved={saved} onBack={() => nav.back("/moods")}
-      onFindPlaces={(text) => nav.goToPlan(text)} onSaved={nav.toMoods} onDone={nav.toMoods} />
+      onFindPlaces={nav.openMoodWho} onSaved={nav.toMoods} onEditPictures={saved ? () => nav.openMoodEdit(saved.id) : undefined} />
   );
 }

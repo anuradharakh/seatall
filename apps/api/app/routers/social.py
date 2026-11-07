@@ -222,6 +222,13 @@ def post_mood(body: NewMood, user_id: str):
     return _moods(moods.create, user_id, body.title, body.pictures, body.vibes, body.context)
 
 
+@router.put("/me/moods/{mood_id}")
+def put_mood(mood_id: str, body: NewMood, user_id: str):
+    """Rename a mood or change its pictures (only yours)."""
+    from app.memory import moods
+    return _moods(moods.update, user_id, mood_id, body.title, body.pictures, body.vibes, body.context)
+
+
 @router.delete("/me/moods/{mood_id}")
 def delete_mood(mood_id: str, user_id: str):
     from app.memory import moods
