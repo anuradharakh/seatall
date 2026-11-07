@@ -1,6 +1,6 @@
 # Muse webhook on GCP: Cloud Run and a bucket now, Cloud SQL later: plan
 
-**Status:** plan written 2026-11-06 (Alberto); G1 built. Nothing created in GCP. Five steps, one local commit each,
+**Status:** plan written 2026-11-06 (Alberto); G1 committed, G2 built. Nothing created in GCP. Five steps, one local commit each,
 each stops for "approved, commit". G1–G3 are code only. **G4 changes GCP and needs Anu's approval.**
 Follows `MUSE_V2_PLAN.md` (one sender, format v1, corroborated; done).
 
@@ -68,11 +68,14 @@ written, the reply is 503 `storage_unavailable`, so Muse knows the delivery was 
 
 ### G2. Inbox mode `gcs` (code only)
 - `settings.py`: `MUSE_INBOX` (`db` | `gcs`, default `db`; anything else refuses to start) and `MUSE_INBOX_BUCKET`.
-- `app/sources/muse/inbox.py`: a small bucket wrapper (save, list in name order, read, move to `done/`), so tests can use a fake.
+- `app/sources/muse/inbox.py`: a small bucket wrapper, so tests can use a fake. G2 needs only `save` (never overwrites:
+  `if_generation_match=0`); listing, reading and moving to `done/` come with `muse-pull` in G3.
 - `webhook/main.py`, in `gcs` mode:
   - the same checks in the same order (token 401 / 503, size 413, empty 400), logged without the body;
   - `interpret` for the reply's counts and `invalid_details`, then the file is saved; 503 `storage_unavailable` if that fails;
-  - no database: the runtime builds no engine; the GET `/events` and `/deliveries` routes answer 404 (no database to read).
+  - no database: the runtime builds no engine; the GET `/events` and `/deliveries` routes answer 404 (no database to read);
+  - the settings are read at start-up, so an unknown `MUSE_INBOX`, `gcs` without a bucket, or no Google login stops the
+    service before it takes traffic (on Cloud Run the bad revision never goes live).
 - `requirements.txt`: `google-cloud-storage`.
 - Tests (fake bucket): a good delivery writes one file with the body and the receive time, and the reply is 202 with the
   right counts; a bad, missing or short token writes nothing; a too-large or empty body writes nothing; a bucket failure

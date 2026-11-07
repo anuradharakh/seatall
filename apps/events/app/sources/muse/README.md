@@ -60,6 +60,14 @@ docker run --rm -p 8098:8080 -e MUSE_WEBHOOK_TOKEN=<token> -e EVENTS_SECRETS=env
 
 The container listens on `PORT` (8080, as on Cloud Run) and writes no access log, because the URL carries the token.
 
+### Bucket mode (Cloud Run before Cloud SQL)
+
+`MUSE_INBOX` says where a delivery goes: `db` (default, everything above) or `gcs`. In `gcs` mode the webhook has no
+database: a delivery that passes the token and size checks is saved as `muse/inbox/<UTC time>-<id>.json` in the bucket
+`MUSE_INBOX_BUCKET` and answered 202; `muse-pull` loads the files into Postgres later. Refusals go to the service log,
+without their body. The service won't start with an unknown `MUSE_INBOX`, with `gcs` and no bucket, or without a
+Google login. Plan: `docs/events/MUSE_HOSTING_PLAN.md`.
+
 ## Endpoints
 
 | Method | Path                           | Purpose                                    |
@@ -70,7 +78,7 @@ The container listens on `PORT` (8080, as on Cloud Run) and writes no access log
 | GET    | `/v1/inbox/{token}/deliveries` | Raw deliveries, newest last (`?limit=`, up to 100) |
 | GET    | `/health`                      | Liveness check                             |
 
-Every data route needs the token. The interactive docs (`/docs`) are off
+Every data route needs the token; in bucket mode the two GET routes answer 404 (there is no database). The interactive docs (`/docs`) are off
 because the server is public. Limits: 256 KB per body. A bad or missing token
 gets 401, no token configured gets 503; both are logged without their body.
 
@@ -136,6 +144,10 @@ than 30 miles from the Loop. Muse should leave these out.
  "saved_titles": ["Jazz at the Green Mill"], "message": "Saved 1 event(s), updated 0."}
 ```
 
+In bucket mode the reply is 202 with `"status": "queued"`, `events_queued`, `queued_titles`, `invalid_events` and
+`invalid_details`; new, updated and duplicate are told apart at the pull. If the bucket can't be written, the answer
+is 503 `storage_unavailable`: the delivery was not kept, send it again.
+
 `invalid_details` names the field and the rule broken for each refused item;
 values are never echoed. A body with no recognizable events is still accepted
 and kept.
@@ -164,7 +176,7 @@ new Muse events.
 ## Tests
 
 ```bash
-make test-events      # tests/test_muse_webhook.py (webhook, format), tests/test_compile.py (Muse compile)
+make test-events      # tests/test_muse_webhook.py (webhook, format), test_muse_inbox.py (bucket mode), test_compile.py (Muse compile)
 ```
 
 ## Files
@@ -177,6 +189,7 @@ apps/events/
 │   ├── settings.py                 settings, the one token (MUSE_WEBHOOK_TOKEN)
 │   ├── payload.py                  turns any body into events
 │   ├── store.py                    muse_events / muse_deliveries in Postgres
+│   ├── inbox.py                    the bucket inbox (MUSE_INBOX=gcs)
 │   └── extraction/                 the format v1 model and the regex extractor (fallback)
-└── tests/test_muse_webhook.py
+└── tests/test_muse_webhook.py, tests/test_muse_inbox.py
 ```
