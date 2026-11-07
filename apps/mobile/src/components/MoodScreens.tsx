@@ -6,7 +6,7 @@ import React, { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
+import { MAX_PICKS, MIN_PICKS, MOOD_PICTURES, Mood, moodRequest, moodTitle, pictureFor, vibesOf } from "../moods";
 import { choiceLabel } from "../prefs";
 import { deleteMood, getMyMoods, getMyPreferences, saveMood, saveMyPreferences } from "../services/chatApi";
 import { AgentAvatar, Button, Caption, EmptyState, Header, Sheet, Skeleton, useToast } from "./ui";
@@ -16,9 +16,8 @@ import { AgentAvatar, Button, Caption, EmptyState, Header, Sheet, Skeleton, useT
 // in your private SeatAll chat for you to send: the agent and our ranking do the finding, not a keyword search here.
 // The design's sample boards ("Late night intimate", 12 images) are not shown: only the moods you saved.
 
-// The context sheet's vibes (the design's Quiet / Lively / Romantic / Casual / Fancy / Outdoorsy, in our words).
-const CONTEXT_VIBES = ["quiet", "lively", "romantic", "casual", "upscale", "outdoor"];
-const HEIGHTS = [170, 130, 150, 130, 170, 150, 130, 150, 170, 130];
+// Pick-screen tile heights: an odd-length pattern, so the two columns stagger instead of lining up.
+const HEIGHTS = [230, 170, 200, 250, 180, 210, 160];
 
 const savedOn = (iso: string) => `Saved ${new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" })}`;
 
@@ -81,7 +80,7 @@ export function MoodsScreen({ userId, onNew, onOpen }: { userId: string; onNew: 
   );
 }
 
-/** "Create mood": pick at least three pictures, then a vibe or two and a few words (or neither). */
+/** "Setting the mood": pick five to twelve pictures, then add a few words (or skip them). The vibes come from the pictures. */
 export function MoodCreateScreen({ initial = [], onBack, onDone }: {
   initial?: string[]; onBack: () => void; onDone: (pictures: string[], context: string, vibes: string[]) => void;
 }) {
@@ -90,18 +89,19 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
   const [picked, setPicked] = useState<string[]>(initial.filter((k) => pictureFor(k)));
   const [ctxOpen, setCtxOpen] = useState(false);
   const [context, setContext] = useState("");
-  const [vibes, setVibes] = useState<string[]>([]);
   const tiles = MOOD_PICTURES.map((p, i) => ({ ...p, h: HEIGHTS[i % HEIGHTS.length] }));
   const cols = [tiles.filter((_, i) => i % 2 === 0), tiles.filter((_, i) => i % 2 === 1)];
-  const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
-  const flip = (v: string) => setVibes((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
-  const go = () => { setCtxOpen(false); onDone(picked, context.trim(), vibes); };
-  const count = picked.length ? `${picked.length} picked${picked.length < MIN_PICKS ? ` of ${MIN_PICKS}` : ""}` : `pick at least ${MIN_PICKS}`;
+  const toggle = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : p.length < MAX_PICKS ? [...p, k] : p));
+  const go = (words: string) => { setCtxOpen(false); onDone(picked, words.trim(), []); };
 
   return (
     <View style={s.root} testID="mood-create-screen">
-      <Header title="Create mood" subtitle={`Tap what feels right · ${count}`} onBack={onBack} />
-      <ScrollView contentContainerStyle={[s.content, { paddingTop: spacing.sm, paddingBottom: 120 }]} showsVerticalScrollIndicator={false}>
+      <Header title="Setting the mood" onBack={onBack} />
+      <ScrollView contentContainerStyle={[s.content, { paddingTop: spacing.md, paddingBottom: 120 }]} showsVerticalScrollIndicator={false}>
+        <View style={{ gap: 6 }}>
+          <Text style={s.pickTitle}>Select images that capture the vibe you're looking for.</Text>
+          <Text style={s.pickSub}>Choose at least {MIN_PICKS} images (up to {MAX_PICKS}) to help SeatAll curate your perfect atmosphere.</Text>
+        </View>
         <View style={{ flexDirection: "row", gap: spacing.smd }}>
           {cols.map((col, ci) => (
             <View key={ci} style={{ flex: 1, gap: spacing.smd }}>
@@ -112,11 +112,7 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
                     style={[s.tile, { height: p.h }, on && { borderColor: colors.brandPrimary }]}
                     accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={`${choiceLabel("vibes", p.vibe)} picture`}>
                     <Image source={p.source} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
-                    <LinearGradient colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.6)"]} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
-                    <View style={[s.tick, { backgroundColor: on ? colors.brandPrimary : "rgba(255,255,255,0.45)" }]}>
-                      {on && <Feather name="check" size={14} color="#FFFFFF" />}
-                    </View>
-                    <Text style={s.tileLabel}>{choiceLabel("vibes", p.vibe)}{p.words ? ` · ${p.words}` : ""}</Text>
+                    {on && <View style={[s.tick, { backgroundColor: colors.brandPrimary }]}><Feather name="check" size={14} color="#FFFFFF" /></View>}
                   </Pressable>
                 );
               })}
@@ -125,30 +121,22 @@ export function MoodCreateScreen({ initial = [], onBack, onDone }: {
         </View>
       </ScrollView>
       <View style={s.footer}>
-        <Button title="Continue" disabled={picked.length < MIN_PICKS} onPress={() => setCtxOpen(true)} testID="mood-generate" />
+        <Button title={picked.length < MIN_PICKS ? `Generate Mood (${picked.length}/${MIN_PICKS})` : "Generate Mood"} disabled={picked.length < MIN_PICKS} onPress={() => setCtxOpen(true)} testID="mood-generate" />
       </View>
       <Sheet visible={ctxOpen} onClose={() => setCtxOpen(false)} testID="mood-context-sheet">
         <View style={{ gap: spacing.md }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.smd }}>
-            <AgentAvatar size={32} />
-            <Text style={s.sheetTitle}>Add context</Text>
+          <Text style={s.sheetTitle}>Add Context</Text>
+          <Text style={s.sheetSub}>Describe your vibe in a few words to help our AI concierge refine the atmosphere.</Text>
+          <Text style={s.fieldLabel}>Atmosphere Vibe</Text>
+          <View>
+            <TextInput style={s.input} multiline maxLength={200} placeholder="e.g., moody jazz club, candlelit, hidden gem..."
+              placeholderTextColor={colors.faint} value={context} onChangeText={setContext} testID="mood-context-input" />
+            <View style={s.inputSpark} pointerEvents="none"><Feather name="star" size={16} color={colors.brandPrimary} /></View>
           </View>
-          <Text style={s.sheetSub}>A word or two helps SeatAll read the vibe.</Text>
-          <Text style={s.kicker}>Atmosphere vibe</Text>
-          <View style={s.wrap}>
-            {CONTEXT_VIBES.map((v) => {
-              const on = vibes.includes(v);
-              return (
-                <Pressable key={v} onPress={() => flip(v)} style={[s.chip, on && s.chipOn]} testID={`mood-vibe-${v}`}
-                  accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
-                  <Text style={[s.chipText, on && { color: "#FFFFFF" }]}>{choiceLabel("vibes", v)}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <TextInput style={s.input} maxLength={200} placeholder="Anything else? e.g. quiet enough to talk" placeholderTextColor={colors.faint}
-            value={context} onChangeText={setContext} onSubmitEditing={go} testID="mood-context-input" />
-          <Button title="Show my mood" onPress={go} testID="mood-context-continue" />
+          <Button title="Continue to Mood" icon="arrow-right" onPress={() => go(context)} testID="mood-context-continue" />
+          <Pressable onPress={() => go("")} style={s.skip} testID="mood-context-skip" accessibilityRole="button">
+            <Text style={s.skipText}>Skip</Text>
+          </Pressable>
         </View>
       </Sheet>
     </View>
@@ -284,13 +272,18 @@ const useStyles = makeStyles((colors) => ({
   chipOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   chipText: { fontFamily: fonts.regular, fontSize: 13.5, color: colors.inkSoft },
   credit: { textAlign: "center" },
-  tile: { borderRadius: 18, overflow: "hidden", borderWidth: 3, borderColor: "transparent", justifyContent: "flex-end", padding: spacing.md, backgroundColor: colors.surfaceInverse },
+  tile: { borderRadius: 24, overflow: "hidden", borderWidth: 3, borderColor: "transparent", backgroundColor: colors.surfaceInverse },
   tick: { position: "absolute", top: 10, right: 10, width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  tileLabel: { fontFamily: fonts.semibold, fontSize: 13.5, color: "#FFFFFF" },
+  pickTitle: { fontFamily: fonts.display, fontSize: 19, lineHeight: 25, color: colors.onSurface },
+  pickSub: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.muted },
   footer: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: 20, backgroundColor: colors.surfaceDetail, borderTopWidth: 1, borderTopColor: colors.hairSoft },
   sheetTitle: { fontFamily: fonts.display, fontSize: 26, color: colors.onSurface },
   sheetSub: { fontFamily: fonts.regular, fontSize: 14, color: colors.inkSoft },
-  input: { height: 50, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, paddingHorizontal: 14, fontFamily: fonts.regular, fontSize: 15, color: colors.onSurface },
+  fieldLabel: { fontFamily: fonts.medium, fontSize: 14, color: colors.onSurface },
+  input: { minHeight: 120, borderRadius: 14, borderWidth: 1.5, borderColor: colors.brandPrimary, backgroundColor: colors.surfaceSecondary, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 36, fontFamily: fonts.regular, fontSize: 15, color: colors.onSurface, textAlignVertical: "top", outlineStyle: "none" } as any,
+  inputSpark: { position: "absolute", right: 14, bottom: 12 },
+  skip: { alignItems: "center", paddingVertical: spacing.sm },
+  skipText: { fontFamily: fonts.regular, fontSize: 15, color: colors.muted },
   mosaic: { height: 360, gap: 3, backgroundColor: colors.surfaceInverse },
   mosaicRow: { flex: 1, flexDirection: "row", gap: 3 },
   mosaicImg: { flex: 1, backgroundColor: "#2a1b14" },

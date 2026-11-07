@@ -55,7 +55,8 @@ export const MOOD_PICTURES: MoodPicture[] = [
   { key: "rooftop-terrace", vibe: "outdoor", source: require("../assets/moods/rooftop-terrace.jpg") },
   { key: "red-bar", vibe: "nightlife", source: require("../assets/moods/red-bar.jpg") },
 ];
-export const MIN_PICKS = 3;
+export const MIN_PICKS = 5;
+export const MAX_PICKS = 12; // the server's limit (MAX_PICTURES in app/memory/moods.py)
 
 export const pictureFor = (key: string) => MOOD_PICTURES.find((p) => p.key === key);
 

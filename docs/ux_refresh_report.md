@@ -263,3 +263,7 @@ Decided 2026-11-06: mood boards are for places (restaurants and venues), not eve
 (`strategy/things_to_do.md`, `tools.md`) and is cleaned in a separate commit.
 Pictures: 36 more Unsplash photos added (46 in all, each tagged with a vibe; credits in `assets/moods/CREDITS.md`),
 so a board can hold 8-12 pictures. Thin on cozy, artsy and upscale.
+M2, the pick and context screens (frames 2 and 3): "Setting the mood" with a staggered picture grid and "Generate Mood
+(n/5)"; a board needs 5 to 12 pictures (decided 2026-11-06; 12 is the server's limit, the minimum is only in the app).
+"Add Context" is one multiline box with Continue and Skip; the vibe chips are gone (the vibes come from the pictures).
+There is no Skip on the pick screen, since a mood needs its pictures.
