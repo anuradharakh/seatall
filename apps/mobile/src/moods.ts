@@ -1,4 +1,4 @@
-// Mood boards (UX refresh B5): the inspiration pictures bundled with the app (assets/moods, 46, Unsplash licence,
+// Mood boards (UX refresh B5): the inspiration pictures bundled with the app (assets/moods, 51, Unsplash licence,
 // see CREDITS.md), each tagged with one of our vibe words from what it actually shows, and the request a mood turns
 // into. A mood never searches by itself: the request goes to your private SeatAll chat, and you send it.
 
@@ -54,6 +54,11 @@ export const MOOD_PICTURES: MoodPicture[] = [
   { key: "neon-bar-corridor", vibe: "nightlife", source: require("../assets/moods/neon-bar-corridor.jpg") },
   { key: "rooftop-terrace", vibe: "outdoor", source: require("../assets/moods/rooftop-terrace.jpg") },
   { key: "red-bar", vibe: "nightlife", source: require("../assets/moods/red-bar.jpg") },
+  { key: "harbor-window-seats", vibe: "cozy", source: require("../assets/moods/harbor-window-seats.jpg") },
+  { key: "red-banquette-dining", vibe: "upscale", source: require("../assets/moods/red-banquette-dining.jpg") },
+  { key: "curtain-framed-dinner", vibe: "artsy", source: require("../assets/moods/curtain-framed-dinner.jpg") },
+  { key: "velvet-chair-lounge", vibe: "upscale", source: require("../assets/moods/velvet-chair-lounge.jpg") },
+  { key: "wooden-lamp-dining", vibe: "cozy", source: require("../assets/moods/wooden-lamp-dining.jpg") },
 ];
 export const MIN_PICKS = 5;
 export const MAX_PICKS = 12; // the server's limit (MAX_PICTURES in app/memory/moods.py)

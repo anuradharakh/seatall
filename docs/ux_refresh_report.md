@@ -261,8 +261,8 @@ result screen, M4 a saved mood to a group chat; the frames drop the Moods tab fr
 Decided 2026-11-06: mood boards are for places (restaurants and venues), not events. "Find events with this mood" and
 `moodEventRequest` are removed from the app; the agent prompt still mentions a mood board's event request
 (`strategy/things_to_do.md`, `tools.md`) and is cleaned in a separate commit.
-Pictures: 36 more Unsplash photos added (46 in all, each tagged with a vibe; credits in `assets/moods/CREDITS.md`),
-so a board can hold 8-12 pictures. Thin on cozy, artsy and upscale.
+Pictures: 41 more Unsplash photos added (51 in all, each tagged with a vibe; credits in `assets/moods/CREDITS.md`),
+so a board can hold 5-12 pictures. Still thinnest on artsy (3) and cozy (4).
 M2, the pick and context screens (frames 2 and 3): "Setting the mood" with a staggered picture grid and "Generate Mood
 (n/5)"; a board needs 5 to 12 pictures (decided 2026-11-06; 12 is the server's limit, the minimum is only in the app).
 "Add Context" is one multiline box with Continue and Skip; the vibe chips are gone (the vibes come from the pictures).

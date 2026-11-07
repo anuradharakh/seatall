@@ -20,7 +20,7 @@ All from [Unsplash](https://unsplash.com), used under the [Unsplash License](htt
 
 ## Added 2026-11-06 (mood board redesign)
 
-36 more, from [Unsplash](https://unsplash.com), same licence, resized to 800 px wide. Photographer and Unsplash photo id
+41 more (36 on 2026-11-06, 5 more the same day), from [Unsplash](https://unsplash.com), same licence, resized to 800 px wide. Photographer and Unsplash photo id
 (the page is `https://unsplash.com/photos/<id>`):
 
 | File | Photographer | Unsplash photo |
@@ -61,3 +61,8 @@ All from [Unsplash](https://unsplash.com), used under the [Unsplash License](htt
 | eclectic-bar.jpg | Theme Photos | [kPHYuzqoaz0](https://unsplash.com/photos/kPHYuzqoaz0) |
 | window-cafe.jpg | Tommao Wang | [ykgJTKXFRuk](https://unsplash.com/photos/ykgJTKXFRuk) |
 | candle-and-small-plates.jpg | Yimeng Zhao | [-zcILE8jS0M](https://unsplash.com/photos/-zcILE8jS0M) |
+| harbor-window-seats.jpg | John Zhou | [o_u0XTbvrPc](https://unsplash.com/photos/o_u0XTbvrPc) |
+| red-banquette-dining.jpg | Kamil Switalski | [iRF5Ym6N9Ho](https://unsplash.com/photos/iRF5Ym6N9Ho) |
+| curtain-framed-dinner.jpg | Maria Moroz | [xybK6i18C7w](https://unsplash.com/photos/xybK6i18C7w) |
+| velvet-chair-lounge.jpg | So Creative | [JWUKBFHzyh0](https://unsplash.com/photos/JWUKBFHzyh0) |
+| wooden-lamp-dining.jpg | Tommao Wang | [aL9aqHz4SxI](https://unsplash.com/photos/aL9aqHz4SxI) |
