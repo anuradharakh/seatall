@@ -116,7 +116,7 @@ panels, networking, AI meetups and so on; `scope.py`), `other` events, and event
 
 ## After this plan
 
-- **Hosting on Cloud Run** instead of ngrok: one public HTTPS address that doesn't change, so Muse is set up once.
+- **Hosting on Cloud Run** instead of ngrok (planned in `MUSE_HOSTING_PLAN.md`, 2026-11-06: a bucket pulled locally until Cloud SQL): one public HTTPS address that doesn't change, so Muse is set up once.
   It scales to zero, reads `MUSE_WEBHOOK_TOKEN` from Secret Manager, and connects to Cloud SQL like the API. It needs
   Anu's approval and comes with the database work (Cloud SQL).
 - Locally until then: `make webhook` plus ngrok (or Cloudflare Tunnel) for a test from the real Muse.

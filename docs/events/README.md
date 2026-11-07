@@ -11,6 +11,8 @@ Everything about the events work lives here (folder renamed from `docs/grok` on 
 | [`STEPS.md`](./STEPS.md) | The working checklist: every step, its gate (done when), and its status. Updated with each commit |
 | [`SPIKE.md`](./SPIKE.md) | Results of the spike and the manual source checks (X, Choose Chicago, SeatGeek, Do312, Grok Bot, pricing) |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | The design in one page, with diagrams |
+| [`MUSE_V2_PLAN.md`](./MUSE_V2_PLAN.md) | Muse v2 (done 2026-11-04): one sender and one secret, format v1, Muse events `corroborated` |
+| [`MUSE_HOSTING_PLAN.md`](./MUSE_HOSTING_PLAN.md) | The Muse webhook on GCP: Cloud Run and a bucket pulled locally now (G1–G5), straight to Cloud SQL later |
 
 Rules: same as the main project (plan before code, tests pass, review, then commit; never push or touch GCP without approval; no keys or real emails in git). The xAI key goes in `apps/api/.env` and the events agent's own `.env`, never in a file that is committed.
 
