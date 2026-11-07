@@ -42,7 +42,8 @@ def list_mine(user_id: str) -> list[dict]:
         return [_view(m) for m in s.scalars(select(Mood).where(Mood.user_id == uid).order_by(Mood.created_at.desc()))]
 
 
-def create(user_id: str, title: str, pictures: list[str], vibes: list[str], context: str | None = None) -> dict:
+def _clean(title: str, pictures: list[str], vibes: list[str], context: str | None) -> tuple[str, list[str], list[str], str | None]:
+    """The checks a mood must pass to be saved or changed, and its tidied values."""
     title = re.sub(r"\s+", " ", title or "").strip()
     if not 1 <= len(title) <= 60:
         raise MoodError("invalid", "A mood needs a title of 1-60 characters")
@@ -55,12 +56,31 @@ def create(user_id: str, title: str, pictures: list[str], vibes: list[str], cont
     context = re.sub(r"\s+", " ", context or "").strip() or None
     if context and len(context) > 200:
         raise MoodError("invalid", "Keep the context to 200 characters")
+    return title, pictures, vibes, context
+
+
+def create(user_id: str, title: str, pictures: list[str], vibes: list[str], context: str | None = None) -> dict:
+    title, pictures, vibes, context = _clean(title, pictures, vibes, context)
     with session_scope() as s:
         uid = _me(s, user_id)
         if s.scalar(select(func.count()).select_from(Mood).where(Mood.user_id == uid)) >= MAX_MOODS:
             raise MoodError("invalid", f"You can keep up to {MAX_MOODS} moods: delete one first")
         mood = Mood(user_id=uid, title=title, pictures=pictures, vibes=vibes, context=context)
         s.add(mood)
+        s.flush()
+        s.refresh(mood)
+        return _view(mood)
+
+
+def update(user_id: str, mood_id: str, title: str, pictures: list[str], vibes: list[str], context: str | None = None) -> dict:
+    """Rename a mood or change its pictures: everything but the owner and the date is replaced (same checks as a new one)."""
+    title, pictures, vibes, context = _clean(title, pictures, vibes, context)
+    with session_scope() as s:
+        uid = _me(s, user_id)
+        mood = s.get(Mood, _uuid(mood_id)) if _uuid(mood_id) else None
+        if mood is None or mood.user_id != uid:
+            raise MoodError("not_found", "Mood not found")
+        mood.title, mood.pictures, mood.vibes, mood.context = title, pictures, vibes, context
         s.flush()
         s.refresh(mood)
         return _view(mood)

@@ -45,6 +45,22 @@ def test_only_you_see_or_delete_your_moods(client):
     assert client.delete(f"/api/me/moods/{m['id']}", params={"user_id": BESTE}).status_code == 404
 
 
+def test_you_can_rename_a_mood_and_change_its_pictures_but_nobody_else_can(client):
+    m = save(client, context="hidden gem").json()
+    body = {"title": " Sunday   brunch ", "pictures": ["brunch-plate", "terrace", "wine-toast"], "vibes": ["Casual", "outdoor"], "context": None}
+    r = client.put(f"/api/me/moods/{m['id']}", params={"user_id": BESTE}, json=body)
+    assert r.status_code == 200
+    got = r.json()
+    assert got["id"] == m["id"] and got["created_at"] == m["created_at"]          # the same mood, same date
+    assert got["title"] == "Sunday brunch" and got["pictures"] == body["pictures"] and got["vibes"] == ["casual", "outdoor"]
+    assert got["context"] is None
+    assert next(x for x in mine(client) if x["id"] == m["id"])["title"] == "Sunday brunch"
+    assert client.put(f"/api/me/moods/{m['id']}", params={"user_id": MAYA}, json=body).status_code == 404
+    assert next(x for x in mine(client) if x["id"] == m["id"])["title"] == "Sunday brunch"   # untouched by the refused change
+    assert client.put(f"/api/me/moods/{m['id']}", params={"user_id": BESTE}, json={**body, "pictures": []}).status_code == 422
+    assert client.put("/api/me/moods/00000000-0000-0000-0000-000000000000", params={"user_id": BESTE}, json=body).status_code == 404
+
+
 @pytest.mark.parametrize("body", [
     {"title": ""}, {"title": "x" * 61}, {"pictures": []}, {"pictures": ["https://example.com/a.jpg"]},
     {"pictures": [f"p{i}" for i in range(13)]}, {"vibes": ["a", "b", "c", "d", "e", "f"]}, {"vibes": ["x" * 31]},
