@@ -264,10 +264,6 @@ The group sees only summaries like "one vegetarian, budget $$", never who. You c
 Without Jev, plain rules take over (it answers when tagged, and "yes" must be a plain yes). Without Gemini the agent can't plan: you get "Sorry, I couldn't finish that" and nothing risky happens.
 </details>
 
-## Contributing
-
-Plan before code, in small steps. Tests pass first, then review. Commits follow [Conventional Commits](https://www.conventionalcommits.org/) with a scope (`feat(api): ...`), and docs are updated in the same commit as the change. The working agreement is in [`docs/ROLLOUT_PLAN.md`](docs/ROLLOUT_PLAN.md).
-
 ## Your data
 
 - **The group sees summaries, never one person's details.** SeatAll says "one vegetarian, budget $$", not who.
