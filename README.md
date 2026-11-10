@@ -15,9 +15,9 @@
 
 Say what you're after in the group chat, as loose as *"somewhere cozy"* or as exact as *"Italian next Saturday at 7, and one of us is vegetarian"*, and mention `@SeatAll`, or don't: a fast classifier, [Jev](#9-jev-the-small-fast-decisions), can tell when a message is meant for SeatAll, and later whether *"perfect, the 7pm one"* really means *book it*. Can't put it into words? Pick a few pictures on a [mood board](#11-mood-boards) and SeatAll writes the request for you. It already knows who's coming, what each person eats and who's actually free, so it comes back with places that have a table open, ranked for the whole group, or with [things to do](#10-events) that night, from concerts and comedy to free festivals, gathered from five event sources. Everyone votes. One person taps Book.
 
-<p align="center"><img src="docs/images/restaurant-cards.png" width="360" alt="A restaurant request in SeatAll: it checks tables and shows the best fits as cards with a match score"></p>
+<p align="center"><img src="docs/images/group-voting.jpg" width="360" alt="A group chat in SeatAll: restaurant cards with a match score, a Vote button, and a bar showing who voted and which place is most popular"></p>
 
-*A request in the private SeatAll chat. It found Italian places, checked that they have a table at the time asked, and ranked them for the people going, with the reason under each card. In a group chat each card also has a Vote button. Venue photos are loaded live from Google Places and belong to their contributors; this image is a design mockup.*
+*A group chat after SeatAll's suggestions. Each place is a card with a match score and the reason it fits, everyone votes on the card, and the most-voted place gets the **Book** button, shown only to the person organizing. Venue photos are loaded live from Google Places and belong to their contributors.*
 
 ---
 
