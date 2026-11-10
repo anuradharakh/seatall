@@ -16,7 +16,7 @@
   <a href="https://expo.dev/"><img alt="Expo" src="https://img.shields.io/badge/web-Expo%20SDK%2058-000020"></a>
 </p>
 
-<p align="center"><img src="docs/images/group-voting.gif" width="340" alt="A group chat in SeatAll: people vote on restaurant cards, the most popular place is highlighted and the organizer gets a Book button"></p>
+<p align="center"><img src="docs/images/group-voting.gif" width="760" alt="SeatAll group chat in the browser: three restaurant cards with match scores; two people vote, the most popular place is highlighted and the organizer gets a Book button"></p>
 
 <p align="center"><sub>Venue photos load live from Google Places and belong to their owners.</sub></p>
 
