@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from langgraph.errors import GraphRecursionError
 
-from app.agents import claims
+from app.agents import claims, repeat_guard
 from app.agents.orchestrator import agent
 from app.persistence import plans as plan_store
 from app.data.directory import USERS
@@ -21,10 +21,13 @@ from app.services import booking_sync
 from app.services.resolution import group_for_chat
 
 
-# Bounded cost: a turn may call at most this many tools (each costs ~2 graph steps).
 log = logging.getLogger(__name__)
 
-MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "8"))
+# Bounded cost: a turn may make at most this many tool-call rounds (tools called together in one round count once;
+# a round is 2 graph steps). No finished eval turn has needed more than 7, so it only stops a loop; an identical
+# repeated call is stopped sooner by app/agents/repeat_guard.py.
+
+MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "15"))
 GAVE_UP = "That took more steps than I'm allowed in one go — tell me what to focus on and I'll continue."
 
 
@@ -236,6 +239,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     def drain(content: str):
         """Stream one agent turn: yield its steps, and keep its reply, venue cards and the tools that ran."""
         state["reply"] = ""
+        repeat_guard.start(run)               # each pass starts with no calls remembered
         chunks = agent.stream({"messages": [{"role": "user", "content": content}]}, config=config, stream_mode="updates")
         while True:
             try:
@@ -245,6 +249,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
             except GraphRecursionError:
                 state["reply"] = GAVE_UP
                 break
+            stopped = False
             for node, update in chunk.items():
                 for msg in (update or {}).get("messages", []) or []:
                     kind = msg.__class__.__name__
@@ -252,6 +257,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                         name = getattr(msg, "name", "")
                         state["called"].add(name)
                         result = _parse_tool_result(msg)
+                        stopped = stopped or repeat_guard.stopped(result)
                         step = _step_for_tool(name, result)
                         if step:
                             yield "step", {"type": "step", "text": step}
@@ -268,6 +274,11 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                             text = _msg_text(msg)
                             if text.strip():
                                 state["reply"] = text
+            if stopped:
+                # the repeat guard refused an identical call: end the pass here instead of letting the model spend the
+                # step cap on it; a run with no words gets one tool-free reply below (_write_reply)
+                chunks.close()
+                break
 
     yield from drain(_with_background(_tag_sender(user_id, group_id, message, shared), background, group_id))
     found = claims.unbacked(state["reply"], state["called"]) if state["reply"] != GAVE_UP else []

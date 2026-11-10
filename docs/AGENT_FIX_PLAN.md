@@ -174,6 +174,37 @@ costs up to 19% on restaurant flows). The scenarios replay recorded Jev answers,
 real Jev on 126 cases × 3: What 99.2%, Where 100%, Occasion 99.2%, the restaurant level 100% (it never called a
 restaurant outing "home" or "not planning"), median 89 ms, p95 135 ms. Still open: Jev's price per call.
 
+## After the batches: the repeat-call loop (2026-11-09)
+
+**Found:** 4 of 3,049 saved eval traces (Oct 25–27) ended on the step cap's "That took more steps than I'm allowed".
+Each was the organizer's "@SeatAll ok, let's move it to Sunday at 6:30pm" (TEST_001): Gemini called `set_plan_time`
+8 times with the same details, got the same "needs confirmation" answer each time, and never wrote a reply.
+**Root cause:** the person's words already sounded like a yes, while the confirmation gate (rightly) waits for a yes
+in a *later* message; the gate's next step said "the same call then carries out exactly this summary", which read as
+"call it again", and a repeat in the same turn got an answer that looked like the first. No finished eval turn ever
+needed more than 7 tool rounds (6,814 turns: 99.6% used 4 or fewer).
+
+**Fix:**
+- `confirmations._needs`: the next step is the reply ("reply now: show this summary… nothing more to call for it in
+  this turn"); a repeat in the same turn says "Already proposed in this turn: calling it again changes nothing" and
+  is marked `repeated`. The rule itself is unchanged: the go-ahead still has to come in a later message.
+- `app/agents/repeat_guard.py`, for every tool (in `tools._for_model`): the same call (tool and details) runs while
+  its answer changes; the 2nd identical answer is marked; the next identical call is not run, and the runner ends the
+  pass with one tool-free reply (`runner._write_reply`) instead of spending the cap. Times and the guard's own marks
+  don't count as a change. Each pass of a turn starts afresh; a tool called outside an agent run is never guarded.
+  A stop is logged (`activity_events`, point `repeat_guard`).
+- The step cap stays, raised from 8 to 15 rounds (`SEATALL_MAX_TOOL_CALLS`), as the last backstop.
+
+**Checked (real Gemini and Jev, routing on):** TEST_001 × 20: no turn hit the cap; at the move, 19 runs called
+`set_plan_time` once and replied, 1 called it twice (marked as a repeat) and replied; 16 of 20 passed, the 4 failures
+all the existing message-3 one (Beste's "I can't make it, can we do Sunday?" also records her as declined: 10 of 41
+runs on Oct 27, 2 of 7 on Nov 2). All 47 scenarios once: 44 passed; the other two fail about half the time before too
+(`new_user_asked_dietary_once` 6 of 11, `vague_outing_suggests_interests` 18 of 36). In those 67 runs the guard never
+stopped a call.
+
+Open, for Anu: whether an organizer's own clear instruction ("let's move it to Sunday 6:30") may count as the
+go-ahead. That would change the confirmation rule, so it is not part of this fix.
+
 ## Decisions needed
 
 Agreed 2026-10-24 (Beste: "start with batch 0 and continue until you complete all batches"): the plan as written,

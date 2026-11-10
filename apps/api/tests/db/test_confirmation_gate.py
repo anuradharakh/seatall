@@ -50,7 +50,12 @@ def test_the_first_call_only_proposes_even_if_the_person_already_said_yes_in_tha
 def test_the_same_run_cannot_approve_its_own_proposal(plan):
     started = datetime.now(timezone.utc) - timedelta(seconds=5)        # a run that began BEFORE the proposal above
     out = gate(plan, run={"started_at": started, "user_message": "yes"})
-    assert out["needs_confirmation"] is True and "this very turn" in out["message"]
+    assert out["needs_confirmation"] is True and "Already proposed in this turn" in out["message"]
+    # calling again in the same turn is marked as a repeat, and the next step is the reply, never another call
+    # (the "same call then carries out…" wording looped set_plan_time 8 times, evals 2026-10-25/27)
+    assert out["repeated"] is True and out["next_step"] == c.NEXT_REPLY
+    assert "same call" not in out["next_step"] and out["next_step"].startswith("reply now")
+
 
 
 def test_a_reply_that_is_not_a_clear_yes_confirms_nothing(plan):
@@ -150,3 +155,9 @@ def test_the_plan_block_shows_the_speaker_their_waiting_summary_and_nobody_else(
         for p in s.scalars(select(PendingAction).where(PendingAction.plan_id == uuid.UUID(plan))):
             p.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     assert "Waiting for this person's go-ahead" not in plan_context.build(CHAT, plan, ALBERTO)
+
+
+def test_a_new_proposal_says_the_reply_comes_next_not_another_call(plan):
+    """(Last in this file: it leaves a pending proposal of another kind behind.)"""
+    out = gate(plan, kind="cancel_plan", params={}, run=run_ctx("cancel it"))
+    assert out["needs_confirmation"] is True and out["next_step"] == c.NEXT_REPLY and "repeated" not in out

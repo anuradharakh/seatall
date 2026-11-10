@@ -1912,15 +1912,22 @@ ALL_TOOLS = [
 
 def _for_model(tool):
     """Every tool's result passes through privacy.for_model (batch 2): private profile data never reaches the model,
-    whichever tool returns it. functools.wraps keeps the signature, which LangChain reads to inject `config`."""
+    whichever tool returns it. functools.wraps keeps the signature, which LangChain reads to inject `config`.
+    The repeat guard (app/agents/repeat_guard.py) stops the same call with the same answer being made over and over
+    in one turn."""
     import functools
+    from app.agents import repeat_guard
     from app.agents.privacy import for_model
-    inner = tool.func
+    inner, name = tool.func, tool.name
 
     @functools.wraps(inner)
     def guarded(*args, **kwargs):
+        call = {**kwargs, "_args": list(args)} if args else kwargs      # LangChain passes keywords; just in case
+        stop = repeat_guard.before(name, call)
+        if stop is not None:
+            return stop
         speaker = current_ids(kwargs.get("config"))[0] if kwargs.get("config") else None
-        return for_model(inner(*args, **kwargs), speaker)
+        return repeat_guard.after(name, call, for_model(inner(*args, **kwargs), speaker))
     tool.func = guarded
     return tool
 

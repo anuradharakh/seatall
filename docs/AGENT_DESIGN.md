@@ -56,7 +56,7 @@ With the model choosing the order of steps, the rules that matter are enforced i
 | Buttons act, not just talk | The chat's suggestion buttons change the plan in code before SeatAll replies (budget step, home area, the venue meant), and their message says it is already done, so the model neither forgets nor repeats the change. Vote, Book, Cancel and RSVP buttons call the API directly |
 | No double booking | `bookings.idempotency_key` + provider idempotency |
 | IDs never come from the model | `user_id`, `plan_id`, `conversation_id` injected from the request config |
-| Bounded cost | Max tool calls per turn (e.g. 8); explore-style searches capped at 3 |
+| Bounded cost | Max 15 tool-call rounds per turn (`SEATALL_MAX_TOOL_CALLS`); the same call with the same details and the same answer is stopped at the 3rd try (`app/agents/repeat_guard.py`); explore-style searches capped at 3 |
 | Facts come from tables | Tools read RSVPs, preferences and options from Postgres each call; nothing cached in the prompt |
 | Every decision is measurable | `app/agents/decisions.py`: `log_decision(point, ...)` writes an `activity_events` row (`type = agent_decision`; payload: point, plan_id, conversation_id, user_id, input_summary, output, confidence, route, latency_ms, model) and a LangSmith run `decision:<point>`; best effort, never breaks a turn; `decisions(...)` reads them back for evals |
 
@@ -66,7 +66,7 @@ With the model choosing the order of steps, the rules that matter are enforced i
 
 | Step type | Style |
 |---|---|
-| Understanding messages, choosing tools, writing replies | LLM (ReAct loop, at most 8 tool calls per turn) |
+| Understanding messages, choosing tools, writing replies | LLM (ReAct loop, at most 15 tool-call rounds per turn) |
 | Who may do what, explicit "yes", fees shown, ids, idempotency, booking and cancelling | **Deterministic code inside the tools** |
 | Plan facts | Read from Postgres on every step |
 
