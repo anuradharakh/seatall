@@ -174,6 +174,70 @@ costs up to 19% on restaurant flows). The scenarios replay recorded Jev answers,
 real Jev on 126 cases × 3: What 99.2%, Where 100%, Occasion 99.2%, the restaurant level 100% (it never called a
 restaurant outing "home" or "not planning"), median 89 ms, p95 135 ms. Still open: Jev's price per call.
 
+## After the batches: the repeat-call loop (2026-11-09)
+
+**Found:** 4 of 3,049 saved eval traces (Oct 25–27) ended on the step cap's "That took more steps than I'm allowed".
+Each was the organizer's "@SeatAll ok, let's move it to Sunday at 6:30pm" (TEST_001): Gemini called `set_plan_time`
+8 times with the same details, got the same "needs confirmation" answer each time, and never wrote a reply.
+**Root cause:** the person's words already sounded like a yes, while the confirmation gate (rightly) waits for a yes
+in a *later* message; the gate's next step said "the same call then carries out exactly this summary", which read as
+"call it again", and a repeat in the same turn got an answer that looked like the first. No finished eval turn ever
+needed more than 7 tool rounds (6,814 turns: 99.6% used 4 or fewer).
+
+**Fix:**
+- `confirmations._needs`: the next step is the reply ("reply now: show this summary… nothing more to call for it in
+  this turn"); a repeat in the same turn says "Already proposed in this turn: calling it again changes nothing" and
+  is marked `repeated`. The rule itself is unchanged: the go-ahead still has to come in a later message.
+- `app/agents/repeat_guard.py`, for every tool (in `tools._for_model`): the same call (tool and details) runs while
+  its answer changes; the 2nd identical answer is marked; the next identical call is not run, and the runner ends the
+  pass with one tool-free reply (`runner._write_reply`) instead of spending the cap. Times and the guard's own marks
+  don't count as a change. Each pass of a turn starts afresh; a tool called outside an agent run is never guarded.
+  A stop is logged (`activity_events`, point `repeat_guard`).
+- The step cap stays, raised from 8 to 15 rounds (`SEATALL_MAX_TOOL_CALLS`), as the last backstop.
+
+**Checked (real Gemini and Jev, routing on):** TEST_001 × 20: no turn hit the cap; at the move, 19 runs called
+`set_plan_time` once and replied, 1 called it twice (marked as a repeat) and replied; 16 of 20 passed, the 4 failures
+all the existing message-3 one (Beste's "I can't make it, can we do Sunday?" also records her as declined: 10 of 41
+runs on Oct 27, 2 of 7 on Nov 2). All 47 scenarios once: 44 passed; the other two fail about half the time before too
+(`new_user_asked_dietary_once` 6 of 11, `vague_outing_suggests_interests` 18 of 36). In those 67 runs the guard never
+stopped a call.
+
+Open, for Anu: whether an organizer's own clear instruction ("let's move it to Sunday 6:30") may count as the
+go-ahead. That would change the confirmation rule, so it is not part of this fix.
+
+## After the batches: a separate outing in a chat with an open plan (2026-11-09)
+
+**Found (Beste, in the app):** in SeatAll Team's chat, with "Bowling for Minhae's birthday" open, Beste asked for
+brunch and said three times it was "a separate brunch outing". The agent agreed, but the brunch places were saved into
+the bowling plan, next to its old options and votes (the options card showed all four, the plan bar "top pick Avec").
+**Root cause:** a chat could hold several plans and `switch_plan` could move between them, but nothing could create a
+second one: `plans.ensure_plan` makes a plan only when the chat has no open one. Routing also ran on the open plan
+before the agent: it carried the birthday into the brunch and saved the brunch's outing type over the bowling plan's.
+
+**Fix:**
+- `start_new_plan` (tool 29): a separate plan in the same chat (`plans.start_separate_plan`; the speaker organizes it,
+  the chat's group), and the rest of the turn is about it. The open plan is left exactly as it was. One new plan per
+  turn however often it is called; refused in a plan's own chat (the server pinned the plan) and when the chat has no
+  open plan yet (plan as usual). No yes needed: nothing anyone agreed to changes. Logged as `point = new_plan`.
+- Routing hands the turn over (`routing.move_to_new_plan`): the old plan gets back the outing type routing replaced,
+  the new plan gets this message's, this turn's routing decision moves to the new plan (neither plan's history reads
+  the other's), and an occasion carried from the old plan's history is dropped (one the message itself names stays).
+- The turn moves to the new plan's memory and leaves the old plan's (`runner._carry_over(move=True)`), so going back
+  to the bowling plan doesn't replay the brunch talk.
+- Prompt: the tool's `tools.md` line, and in `strategy/general.md`: a different outing while a plan is open -> ask
+  once whether it changes this plan or is a separate one, unless they said; a separate one -> `start_new_plan`.
+- Unchanged for a chat with one plan: the tool is the only way to a second plan, and it does nothing unless called.
+
+**Checked:** `tests/db/test_separate_plan.py` (7: the two plans keep their own places, the old one its outing type,
+the next message stays on the new plan, back with `switch_plan`, once per turn, refused in a plan's own chat, routing's
+hand-over and the occasion). Scenario `separate_outing_new_plan` (a birthday bowling plan with votes, then "brunch", then "a separate brunch
+outing") on real Gemini and Jev, 11 runs: every "separate" started a new plan, the bowling plan stayed open, and the
+brunch went on the new plan. The miss, 2 of 11: at "find somewhere for brunch" the agent searched straight away instead
+of asking "this plan or a separate one?" (routing had said the outing changed), so those brunch places stayed on the
+bowling plan. Forcing the question in code would also change a one-plan chat ("actually brunch instead"), so it is
+left to the prompt for now. All 48 scenarios once: 46 passed (that miss once, and `vague_outing_suggests_interests`,
+18 of 36 before). `make test`: 976 passed, the one failure as on master (`test_the_group_s_last_places_newest_first`).
+
 ## Decisions needed
 
 Agreed 2026-10-24 (Beste: "start with batch 0 and continue until you complete all batches"): the plan as written,

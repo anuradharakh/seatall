@@ -35,7 +35,8 @@ type Session = {
   setAgain: (a: AgainPrompt | null) => void;
   // Plans opened from a list, so the plan screen has its summary without refetching.
   rememberPlan: (p: PlanSummary) => void;
-  findPlan: (id: string) => Promise<PlanSummary | null>;
+  /** The plan, null when it isn't this person's or is gone (403 / 404), "error" when it couldn't be loaded. */
+  findPlan: (id: string) => Promise<PlanSummary | null | "error">;
 };
 
 const Ctx = createContext<Session | null>(null);
@@ -73,7 +74,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const rememberPlan = useCallback((p: PlanSummary) => setPlans((m) => ({ ...m, [p.id]: p })), []);
   // A plan opened by URL: look it up in this person's current and past plans.
-  const findPlan = useCallback(async (id: string) => {
+  const findPlan = useCallback(async (id: string): Promise<PlanSummary | null | "error"> => {
     if (plans[id]) return plans[id];
     if (!user) return null;
     const [current, past] = await Promise.all([
@@ -83,8 +84,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const listed = [...current, ...past].find((p) => p.id === id);
     if (listed) return listed;
     // not in either list (a cancelled plan, say): the plan itself, if this person is in it
-    const view = await getPlan(user.user_id, id).catch(() => null);
-    if (!view) return null;
+    let unreachable = false;
+    const view = await getPlan(user.user_id, id).catch((e) => {
+      unreachable = e?.status !== 403 && e?.status !== 404;   // the server said no, or never answered
+      return null;
+    });
+    if (!view) return unreachable ? "error" : null;
     const people = view.participants ?? [];
     return {
       id: view.id, title: view.title ?? null, status: view.status, venue_name: null,

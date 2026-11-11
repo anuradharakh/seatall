@@ -217,7 +217,7 @@ sequenceDiagram
     API->>AG: run in the background (takes the conversation lock)
     AG->>DB: choose the plan - read the plan facts and the chat since its last reply (not addressed to it)
     AG->>AG: check whether the venue cancelled (booking_sync)
-    loop up to 8 tool calls
+    loop up to 15 tool calls
         AG->>G: system prompt + plan block + last messages
         G-->>AG: call a tool (or a final reply)
         AG->>T: run the tool (user and plan ids injected by the server)

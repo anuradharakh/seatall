@@ -63,7 +63,7 @@ If 1 or 2 fails, fall back to option A (same Scout code without the A2A wrapper)
 | Cost and latency | At most 2 rounds, a cooldown, a 40 s timeout. The conversation lock means a slow call delays that chat, hence the immediate "asking the scout" line |
 | A2A SDK churn | Pin the version, follow the current docs, spike first |
 | New vendor key | `XAI_API_KEY` is paid and per account; nothing else breaks without it |
-| Tool-call budget | `search_events` counts toward the 8 tool calls per turn |
+| Tool-call budget | `search_events` counts toward the 15 tool-call rounds per turn |
 
 ## 8. Verification
 

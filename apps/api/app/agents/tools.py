@@ -1393,6 +1393,49 @@ def switch_plan(plan_id: str, config: RunnableConfig = None) -> dict:
 
 
 @tool
+def start_new_plan(title: Optional[str] = None, config: RunnableConfig = None) -> dict:
+    """Start a SEPARATE plan in this chat for a different outing, leaving the plan in the plan block exactly as it is
+    (its places, votes, time and people stay). Only when the person says it's another outing, not a change to this
+    one (a change is update_plan_details, set_plan_time or a new search on this plan); when that isn't clear, ask
+    first. The rest of this turn works on the new plan (the speaker organizes it): carry on as with any new plan,
+    resolve_participants first. `title`: a short name if they gave one ("Sunday brunch").
+    """
+    import uuid
+    from app.db.models import Plan
+    user_id, chat_id = current_ids(config)
+    run = run_state(config)
+    if run.get("pinned"):
+        return {"started": False, "message": "This chat belongs to one plan. A separate outing is planned from the "
+                                             "group chat or the private SeatAll chat."}
+    if run.get("new_plan_id"):                      # one new plan per turn, however often it is called
+        bind_plan(config, run["new_plan_id"])
+        return {"started": True, "plan": {"id": run["new_plan_id"]}, "message": "Already started in this turn: "
+                "you are on the new plan. Carry on with it."}
+    old = _plan_id_or_none(config, chat_id)
+    if old is None:
+        return {"started": False, "message": "This chat has no open plan yet: just plan this one (resolve_participants)."}
+    with session_scope() as s:
+        plan = plan_store.start_separate_plan(s, chat_id, user_id, title)
+        if plan is None:
+            return {"started": False, "message": "Only someone on SeatAll can start a plan."}
+        new, old_title = str(plan.id), s.get(Plan, uuid.UUID(old)).title
+    bind_plan(config, new)
+    run["new_plan_id"] = new
+    from app.agents import decisions, routing
+    moved, guide = routing.move_to_new_plan(run.get("routing_note"), old, new, chat_id, user_id)
+    if moved:
+        run["routing"] = guide                      # this turn's routing, for the new plan
+    elif run.get("routing"):
+        run["routing"] = {k: v for k, v in run["routing"].items() if k != "occasion"}   # never the old plan's occasion
+    decisions.log_decision("new_plan", plan_id=new, conversation_id=chat_id, user_id=user_id,
+                           input_summary=run.get("user_message") or "", output={"previous_plan": old})
+    return {"started": True, "plan": {"id": new, "title": (title or "").strip() or None},
+            "previous_plan": {"id": old, "title": old_title},
+            "message": "Started a separate plan; the other one is unchanged (it is under \"Other plans in this chat\"). "
+                       "Carry on with this one: who's coming first."}
+
+
+@tool
 def decide_suggestion(accept: bool, suggestion_id: Optional[str] = None, config: RunnableConfig = None) -> dict:
     """Accept or dismiss a change someone suggested (ORGANIZER ONLY). With no `suggestion_id` it acts on the one open
     suggestion; with several open it returns them (`several_open`) so the organizer can say which. Accepting a new
@@ -1906,21 +1949,29 @@ ALL_TOOLS = [
     update_plan_details,
     set_plan_time,
     switch_plan,
+    start_new_plan,
     hand_off_plan,
     cancel_plan,
 ]
 
 def _for_model(tool):
     """Every tool's result passes through privacy.for_model (batch 2): private profile data never reaches the model,
-    whichever tool returns it. functools.wraps keeps the signature, which LangChain reads to inject `config`."""
+    whichever tool returns it. functools.wraps keeps the signature, which LangChain reads to inject `config`.
+    The repeat guard (app/agents/repeat_guard.py) stops the same call with the same answer being made over and over
+    in one turn."""
     import functools
+    from app.agents import repeat_guard
     from app.agents.privacy import for_model
-    inner = tool.func
+    inner, name = tool.func, tool.name
 
     @functools.wraps(inner)
     def guarded(*args, **kwargs):
+        call = {**kwargs, "_args": list(args)} if args else kwargs      # LangChain passes keywords; just in case
+        stop = repeat_guard.before(name, call)
+        if stop is not None:
+            return stop
         speaker = current_ids(kwargs.get("config"))[0] if kwargs.get("config") else None
-        return for_model(inner(*args, **kwargs), speaker)
+        return repeat_guard.after(name, call, for_model(inner(*args, **kwargs), speaker))
     tool.func = guarded
     return tool
 

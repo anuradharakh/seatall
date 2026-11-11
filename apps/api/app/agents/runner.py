@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from langgraph.errors import GraphRecursionError
 
-from app.agents import claims
+from app.agents import claims, repeat_guard
 from app.agents.orchestrator import agent
 from app.persistence import plans as plan_store
 from app.data.directory import USERS
@@ -21,10 +21,13 @@ from app.services import booking_sync
 from app.services.resolution import group_for_chat
 
 
-# Bounded cost: a turn may call at most this many tools (each costs ~2 graph steps).
 log = logging.getLogger(__name__)
 
-MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "8"))
+# Bounded cost: a turn may make at most this many tool-call rounds (tools called together in one round count once;
+# a round is 2 graph steps). No finished eval turn has needed more than 7, so it only stops a loop; an identical
+# repeated call is stopped sooner by app/agents/repeat_guard.py.
+
+MAX_TOOL_CALLS = int(os.getenv("SEATALL_MAX_TOOL_CALLS", "15"))
 GAVE_UP = "That took more steps than I'm allowed in one go — tell me what to focus on and I'll continue."
 
 
@@ -173,15 +176,21 @@ def _messages(thread_key: str) -> list:
     return agent.get_state({"configurable": {"thread_id": thread_key}}).values.get("messages", []) or []
 
 
-def _carry_over(start_key: str, end_key: str, already: int) -> None:
+def _carry_over(start_key: str, end_key: str, already: int, move: bool = False) -> None:
     """A run can start in one memory and end on another plan (it created a plan, or switched to one).
     The next message will be handled in the memory of the plan it ended on, so the turn that led there
     (the question just asked, the options just shown) is copied into it. Otherwise "yes, do it" would
-    arrive in a memory that never saw the question."""
+    arrive in a memory that never saw the question. `move`: the turn started a separate plan (start_new_plan), so
+    it is about that plan only and leaves the plan it started on (its memory doesn't keep the other outing's talk)."""
     try:
         turn = _messages(start_key)[already:]
         if turn:
             agent.update_state({"configurable": {"thread_id": end_key}}, {"messages": turn}, as_node="agent")
+            if move:
+                from langchain_core.messages import RemoveMessage
+                gone = [RemoveMessage(id=m.id) for m in turn if getattr(m, "id", None)]
+                if gone:
+                    agent.update_state({"configurable": {"thread_id": start_key}}, {"messages": gone}, as_node="agent")
     except Exception:
         log.exception("could not carry this turn over to the plan's memory (%s -> %s)", start_key, end_key)
 
@@ -211,9 +220,11 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     already = len(_messages(start_key))   # where this turn begins in the starting memory
     # Shared by every tool call of this run. `started_at` and `user_message` are what the confirmation gate
     # checks: the person's own words in THIS run, and that a proposal came from an earlier one.
-    run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message}
+    # `pinned`: the server named the plan (a plan's own chat), so start_new_plan refuses there.
+    run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message, "pinned": plan_id is not None}
     from app.agents import routing                     # S24b: shadow = label in the background only; on = guide the prompt
-    run["routing"] = routing.for_run(group_id, plan, user_id, message)
+    run["routing_note"] = {}                           # what routing wrote this turn (start_new_plan moves it)
+    run["routing"] = routing.for_run(group_id, plan, user_id, message, note=run["routing_note"])
     config = {"configurable": {
         "thread_id": start_key,           # the agent's memory
         "chat_id": group_id,              # the chat the message belongs to (plans and chat messages are keyed by it)
@@ -236,6 +247,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     def drain(content: str):
         """Stream one agent turn: yield its steps, and keep its reply, venue cards and the tools that ran."""
         state["reply"] = ""
+        repeat_guard.start(run)               # each pass starts with no calls remembered
         chunks = agent.stream({"messages": [{"role": "user", "content": content}]}, config=config, stream_mode="updates")
         while True:
             try:
@@ -245,6 +257,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
             except GraphRecursionError:
                 state["reply"] = GAVE_UP
                 break
+            stopped = False
             for node, update in chunk.items():
                 for msg in (update or {}).get("messages", []) or []:
                     kind = msg.__class__.__name__
@@ -252,6 +265,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                         name = getattr(msg, "name", "")
                         state["called"].add(name)
                         result = _parse_tool_result(msg)
+                        stopped = stopped or repeat_guard.stopped(result)
                         step = _step_for_tool(name, result)
                         if step:
                             yield "step", {"type": "step", "text": step}
@@ -268,6 +282,11 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                             text = _msg_text(msg)
                             if text.strip():
                                 state["reply"] = text
+            if stopped:
+                # the repeat guard refused an identical call: end the pass here instead of letting the model spend the
+                # step cap on it; a run with no words gets one tool-free reply below (_write_reply)
+                chunks.close()
+                break
 
     yield from drain(_with_background(_tag_sender(user_id, group_id, message, shared), background, group_id))
     found = claims.unbacked(state["reply"], state["called"]) if state["reply"] != GAVE_UP else []
@@ -286,7 +305,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     _log_usage(run, group_id, user_id, message, usage, started, gave_up=reply == GAVE_UP)
     end_key = run.get("plan_id") or group_id
     if end_key != start_key:
-        _carry_over(start_key, end_key, already)
+        _carry_over(start_key, end_key, already, move=run.get("new_plan_id") == end_key)
     if run.get("plan_id") and routing.mode() != "off":
         routing.remember_outing(run["plan_id"], group_id)    # a plan made in this run gets the outing it's about
 

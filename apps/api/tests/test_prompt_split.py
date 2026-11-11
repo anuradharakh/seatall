@@ -46,6 +46,9 @@ INTENDED = {
         # A5 why a place doesn't work (readiness plan P3; Beste asked for no fixed reason list, 2026-11-02)
         '- note_why_not: the speaker says why one of the plan\'s options doesn\'t work for them ("too far for me", "no parking"): keeps their reason as a short phrase in their own terms, so SeatAll learns what they tend to turn down. Their own reason only; never dietary or health needs. It changes nothing in the plan.',
         "- When someone says why a place doesn't work for them, note_why_not for that place with their reason in a few of their own words, then carry on (another option, or search again).",
+        # A separate plan in the same chat (2026-11-09: a "separate brunch" was saved into the open birthday plan)
+        "- start_new_plan: a separate plan in this chat for a different outing; the open plan stays exactly as it is, and the rest of this turn is about the new one.",
+        '- Someone brings up a different outing while a plan is open (another occasion, activity or day: "brunch on Sunday" during a birthday plan): ask once whether it changes this plan or is a separate one, unless they already said. A separate one -> start_new_plan, then plan it as usual (who\'s coming first); the other plan stays as it was.',
     ],
     "removed": [
         '- A "Heads up" in the summary (people haven\'t answered, most votes went elsewhere): say it plainly and let the organizer decide; votes are advisory.',

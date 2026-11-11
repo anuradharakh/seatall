@@ -97,6 +97,10 @@ NEXT_AFTER_NO_GO = ("if their message changes something (a time, a place, who's 
                     "ask once, in a few words, whether to go ahead with exactly this summary or what to change. Never "
                     "say their reply was unclear and never ask for a \"yes\".")
 
+NEXT_REPLY = ("reply now: show this summary in your own words and ask for their go-ahead; nothing more to call for it "
+              "in this turn (their go-ahead in their next message carries it out)")
+SAME_TURN = "Already proposed in this turn: calling it again changes nothing."
+
 
 def _needs(summary: str, why: str, next_step: str | None = None) -> dict:
     return {
@@ -106,8 +110,10 @@ def _needs(summary: str, why: str, next_step: str | None = None) -> dict:
         # words, batch 1/5): the reply is the model's, and it has to show the summary to get an informed yes
         "message": f"{why} The summary is what the person agrees to; nothing changes before their own go-ahead "
                    "in their next message (in their own words: never ask them to type \"yes\").",
-        "next_step": next_step or ("their go-ahead in the next message: the same call then carries out exactly this "
-                                   "summary (not again in this turn)"),
+        # "the same call then carries out…" read as "call it again" when the person's words already sounded like a
+        # yes ("ok, let's move it to Sunday"): the model called set_plan_time 8 times in one turn and never replied
+        # (evals 2026-10-25/27). The next step now says what this turn does: reply, call nothing more for it.
+        "next_step": next_step or NEXT_REPLY,
     }
 
 
@@ -165,7 +171,7 @@ def gate(plan_id, user_id: str, kind: str, params: dict, summary: str, run: dict
                 return None
             if earlier_run:
                 return _needs(same.summary, NOT_A_GO_AHEAD, NEXT_AFTER_NO_GO)
-            return _needs(same.summary, "This was just proposed in this very turn.")
+            return {**_needs(same.summary, SAME_TURN), "repeated": True}
 
         expired_same = same is not None
         for p in mine:

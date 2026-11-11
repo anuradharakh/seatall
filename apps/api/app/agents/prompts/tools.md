@@ -33,6 +33,7 @@ The server decides who may do what. Each result says what happened (`status`) an
 - update_plan_details: the organizer changes title, party size or occasion.
 - remind_to_vote: send the "Remind to vote" alert (organizer only, only when they ask for it): everyone in the plan who hasn't voted gets a bell alert, the chat gets one line with counts only, at most once an hour.
 - switch_plan: work on another of this chat's plans (by its id from "Other plans in this chat").
+- start_new_plan: a separate plan in this chat for a different outing; the open plan stays exactly as it is, and the rest of this turn is about the new one.
 - hand_off_plan: give the plan to someone who accepted it (organizer only, with their yes).
 - cancel_plan: end the plan (organizer only, with their yes); a booking on it is cancelled too, and the summary shows any fee.
 

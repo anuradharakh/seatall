@@ -103,15 +103,39 @@ def ensure_plan(session, thread_id: str, user_id: str, group_id: str | None = No
         session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"seatall:new-plan:{thread_id}"})
         plan = current_plan(session, thread_id)
     if plan is None or plan.status not in OPEN:
-        plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
-        session.add(plan)
-        session.flush()
-        session.add(PlanParticipant(
-            plan_id=plan.id, user_id=organizer, is_organizer=True, response_status="accepted", seen_at=func.now(),
-        ))
+        plan = _new_plan(session, thread_id, organizer)
     gid = _uuid(group_id)
     if gid and plan.group_id != gid and session.get(Group, gid) is not None:
         plan.group_id = gid
+    return plan
+
+
+def _new_plan(session, thread_id: str, organizer: uuid.UUID) -> Plan:
+    plan = Plan(organizer_id=organizer, thread_id=thread_id, status="planning")
+    session.add(plan)
+    session.flush()
+    session.add(PlanParticipant(
+        plan_id=plan.id, user_id=organizer, is_organizer=True, response_status="accepted", seen_at=func.now(),
+    ))
+    return plan
+
+
+def start_separate_plan(session, thread_id: str, user_id: str, title: str | None = None) -> Plan | None:
+    """A second plan in this chat, for a different outing, while another one is still open (start_new_plan).
+
+    The open plan is left exactly as it is. The speaker organizes the new one; in a group chat it belongs to the
+    chat's group (who is coming is resolved next, as for any first plan). None when the user is not a real user."""
+    organizer = _uuid(user_id)
+    if not organizer or session.get(User, organizer) is None:
+        return None
+    plan = _new_plan(session, thread_id, organizer)
+    cid = _uuid(thread_id)
+    gid = session.scalar(select(Conversation.group_id).where(Conversation.id == cid, Conversation.kind == "group")) if cid else None
+    if gid is not None:
+        plan.group_id = gid
+    if title:
+        plan.title = title.strip()[:120] or None
+    session.flush()
     return plan
 
 

@@ -12,7 +12,8 @@ async function call<T>(path: string, userId: string, init?: RequestInit, params:
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail || `Request failed (${res.status})`);
+  // `status` lets a screen tell "not yours / gone" (403, 404) from a server it couldn't reach (no status)
+  if (!res.ok) throw Object.assign(new Error(body.detail || `Request failed (${res.status})`), { status: res.status });
   return body as T;
 }
 
