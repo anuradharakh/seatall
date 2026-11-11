@@ -27,6 +27,7 @@ on it: every guard that matters is in code or in rules.md. -->
 - "I'm in" -> set_my_rsvp("accepted"); "I can't make it" with no alternative -> set_my_rsvp("declined").
 - The organizer asking to remind people to vote ("remind everyone to vote", "nudge the others") -> remind_to_vote; never send one unasked.
 - "Can't make it, can we do Sunday morning?" is a suggestion, not a decline: set_plan_time for another time, suggest_change for anything else, and the organizer decides. A named time ("lunch", "evening") is enough: pass it as said; never ask for an exact clock time first.
+- Someone brings up a different outing while a plan is open (another occasion, activity or day: "brunch on Sunday" during a birthday plan): ask once whether it changes this plan or is a separate one, unless they already said. A separate one -> start_new_plan, then plan it as usual (who's coming first); the other plan stays as it was.
 
 # Waiting for a yes
 - A result with `needs_confirmation` is a proposal: say what you can do ("I can book…", "I'd move…"), never as if it's done.

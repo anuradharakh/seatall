@@ -176,15 +176,21 @@ def _messages(thread_key: str) -> list:
     return agent.get_state({"configurable": {"thread_id": thread_key}}).values.get("messages", []) or []
 
 
-def _carry_over(start_key: str, end_key: str, already: int) -> None:
+def _carry_over(start_key: str, end_key: str, already: int, move: bool = False) -> None:
     """A run can start in one memory and end on another plan (it created a plan, or switched to one).
     The next message will be handled in the memory of the plan it ended on, so the turn that led there
     (the question just asked, the options just shown) is copied into it. Otherwise "yes, do it" would
-    arrive in a memory that never saw the question."""
+    arrive in a memory that never saw the question. `move`: the turn started a separate plan (start_new_plan), so
+    it is about that plan only and leaves the plan it started on (its memory doesn't keep the other outing's talk)."""
     try:
         turn = _messages(start_key)[already:]
         if turn:
             agent.update_state({"configurable": {"thread_id": end_key}}, {"messages": turn}, as_node="agent")
+            if move:
+                from langchain_core.messages import RemoveMessage
+                gone = [RemoveMessage(id=m.id) for m in turn if getattr(m, "id", None)]
+                if gone:
+                    agent.update_state({"configurable": {"thread_id": start_key}}, {"messages": gone}, as_node="agent")
     except Exception:
         log.exception("could not carry this turn over to the plan's memory (%s -> %s)", start_key, end_key)
 
@@ -214,9 +220,11 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     already = len(_messages(start_key))   # where this turn begins in the starting memory
     # Shared by every tool call of this run. `started_at` and `user_message` are what the confirmation gate
     # checks: the person's own words in THIS run, and that a proposal came from an earlier one.
-    run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message}
+    # `pinned`: the server named the plan (a plan's own chat), so start_new_plan refuses there.
+    run = {"plan_id": plan, "started_at": datetime.now(timezone.utc), "user_message": message, "pinned": plan_id is not None}
     from app.agents import routing                     # S24b: shadow = label in the background only; on = guide the prompt
-    run["routing"] = routing.for_run(group_id, plan, user_id, message)
+    run["routing_note"] = {}                           # what routing wrote this turn (start_new_plan moves it)
+    run["routing"] = routing.for_run(group_id, plan, user_id, message, note=run["routing_note"])
     config = {"configurable": {
         "thread_id": start_key,           # the agent's memory
         "chat_id": group_id,              # the chat the message belongs to (plans and chat messages are keyed by it)
@@ -297,7 +305,7 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
     _log_usage(run, group_id, user_id, message, usage, started, gave_up=reply == GAVE_UP)
     end_key = run.get("plan_id") or group_id
     if end_key != start_key:
-        _carry_over(start_key, end_key, already)
+        _carry_over(start_key, end_key, already, move=run.get("new_plan_id") == end_key)
     if run.get("plan_id") and routing.mode() != "off":
         routing.remember_outing(run["plan_id"], group_id)    # a plan made in this run gets the outing it's about
 

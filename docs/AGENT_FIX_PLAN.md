@@ -205,6 +205,39 @@ stopped a call.
 Open, for Anu: whether an organizer's own clear instruction ("let's move it to Sunday 6:30") may count as the
 go-ahead. That would change the confirmation rule, so it is not part of this fix.
 
+## After the batches: a separate outing in a chat with an open plan (2026-11-09)
+
+**Found (Beste, in the app):** in SeatAll Team's chat, with "Bowling for Minhae's birthday" open, Beste asked for
+brunch and said three times it was "a separate brunch outing". The agent agreed, but the brunch places were saved into
+the bowling plan, next to its old options and votes (the options card showed all four, the plan bar "top pick Avec").
+**Root cause:** a chat could hold several plans and `switch_plan` could move between them, but nothing could create a
+second one: `plans.ensure_plan` makes a plan only when the chat has no open one. Routing also ran on the open plan
+before the agent: it carried the birthday into the brunch and saved the brunch's outing type over the bowling plan's.
+
+**Fix:**
+- `start_new_plan` (tool 29): a separate plan in the same chat (`plans.start_separate_plan`; the speaker organizes it,
+  the chat's group), and the rest of the turn is about it. The open plan is left exactly as it was. One new plan per
+  turn however often it is called; refused in a plan's own chat (the server pinned the plan) and when the chat has no
+  open plan yet (plan as usual). No yes needed: nothing anyone agreed to changes. Logged as `point = new_plan`.
+- Routing hands the turn over (`routing.move_to_new_plan`): the old plan gets back the outing type routing replaced,
+  the new plan gets this message's, this turn's routing decision moves to the new plan (neither plan's history reads
+  the other's), and an occasion carried from the old plan's history is dropped (one the message itself names stays).
+- The turn moves to the new plan's memory and leaves the old plan's (`runner._carry_over(move=True)`), so going back
+  to the bowling plan doesn't replay the brunch talk.
+- Prompt: the tool's `tools.md` line, and in `strategy/general.md`: a different outing while a plan is open -> ask
+  once whether it changes this plan or is a separate one, unless they said; a separate one -> `start_new_plan`.
+- Unchanged for a chat with one plan: the tool is the only way to a second plan, and it does nothing unless called.
+
+**Checked:** `tests/db/test_separate_plan.py` (7: the two plans keep their own places, the old one its outing type,
+the next message stays on the new plan, back with `switch_plan`, once per turn, refused in a plan's own chat, routing's
+hand-over and the occasion). Scenario `separate_outing_new_plan` (a birthday bowling plan with votes, then "brunch", then "a separate brunch
+outing") on real Gemini and Jev, 11 runs: every "separate" started a new plan, the bowling plan stayed open, and the
+brunch went on the new plan. The miss, 2 of 11: at "find somewhere for brunch" the agent searched straight away instead
+of asking "this plan or a separate one?" (routing had said the outing changed), so those brunch places stayed on the
+bowling plan. Forcing the question in code would also change a one-plan chat ("actually brunch instead"), so it is
+left to the prompt for now. All 48 scenarios once: 46 passed (that miss once, and `vague_outing_suggests_interests`,
+18 of 36 before). `make test`: 976 passed, the one failure as on master (`test_the_group_s_last_places_newest_first`).
+
 ## Decisions needed
 
 Agreed 2026-10-24 (Beste: "start with batch 0 and continue until you complete all batches"): the plan as written,

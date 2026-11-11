@@ -448,15 +448,17 @@ def _has_venues(plan_id: str | None) -> bool:
                     or s.scalar(select(exists().where(Booking.plan_id == pid))))
 
 
-def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend=None) -> RoutingFacts:
-    """Ask Jev, work out the facts, log the decision. Never raises."""
+def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend=None,
+          note: dict | None = None) -> RoutingFacts:
+    """Ask Jev, work out the facts, log the decision. Never raises. `note` (the run's) gets what this turn's routing
+    wrote, so a separate plan started later in the turn can take it over (move_to_new_plan)."""
     try:
         h = _history(plan_id, chat_id)
         prev = outings.lookup(h.activity)
         decision = classify(message, _recent(chat_id, user_id), prev.name if prev else None, backend)
         f = facts(decision, h.activity, h.asked, h.changes, h.where, h.occasion, _people(chat_id, plan_id, user_id))
         f = replace(f, restaurants=restaurant_level(f, _has_venues(plan_id)))
-        decisions.log_decision(
+        decision_id = decisions.log_decision(
             "routing", plan_id=plan_id, conversation_id=chat_id, user_id=user_id, input_summary=message,
             output={"label": f.current.key if f.current else decision.label, "jev_top": decision.label,
                     "category": f.current.category if f.current else decision.category,
@@ -468,8 +470,12 @@ def route(chat_id: str, plan_id: str | None, user_id: str, message: str, backend
                     "sections": sections(f), "restaurants": f.restaurants,
                     "previous": h.activity, "mode": mode()},
             confidence=decision.probability, route=f.status, latency_ms=decision.latency_ms, model=decision.model)
+        replaced = None
         if plan_id and f.status in SURE and f.current is not None:
-            _save_outing(plan_id, f.current.key)
+            replaced = _save_outing(plan_id, f.current.key)
+        if note is not None:
+            note.update(facts=f, plan_id=plan_id, decision_id=decision_id, replaced=replaced,
+                        own_occasion=_own_occasion(decision, f))
         return f
     except Exception:
         log.warning("routing failed (chat=%s)", chat_id, exc_info=True)
@@ -487,11 +493,67 @@ def _save_outing(plan_id: str, key: str) -> None:
     from app.persistence.messages import _uuid
     pid = _uuid(plan_id)
     if pid is None or outings.lookup(key) is None:
-        return
+        return None
     with session_scope() as s:
         plan = s.get(Plan, pid)
         if plan is not None and plan.subcategory != key:
-            plan.subcategory = key
+            before, plan.subcategory = plan.subcategory, key
+            return (before,)                    # what it replaced (None when the plan had no outing yet)
+    return None
+
+
+def _own_occasion(decision: RouteDecision, f: RoutingFacts) -> str | None:
+    """The occasion this message itself names (Jev saw it), not one carried over from the plan's history."""
+    if f.occasion is None or (decision.occasion_probability or 0.0) < threshold():
+        return None
+    seen = outings.occasion(decision.occasion)
+    return f.occasion.key if seen is not None and seen.key == f.occasion.key else None
+
+
+def move_to_new_plan(note: dict | None, old_plan_id: str | None, new_plan_id: str, chat_id: str,
+                     user_id: str) -> tuple[bool, dict | None]:
+    """A separate plan was started in this turn (start_new_plan): what routing did this turn belongs to the new plan.
+
+    Routing ran before the agent, on the chat's open plan. So: the old plan gets back the outing type it had (routing
+    saved this message's over it), the new plan gets this message's outing, this turn's routing decision moves to the
+    new plan (so neither plan's history reads the other's), and an occasion carried over from the old plan's history
+    is dropped ("a separate brunch" is not the old plan's birthday). Returns (moved, the routing for the rest of the
+    turn: live mode only, else None); (False, None) when this turn's routing wasn't about the old plan. Never raises."""
+    if not note or note.get("plan_id") is None or str(note["plan_id"]) != str(old_plan_id):
+        return False, None
+    from app.db.models import ActivityEvent, Plan
+    from app.db.session import session_scope
+    from app.persistence.messages import _uuid
+    try:
+        f = note.get("facts")
+        if note.get("replaced") is not None:
+            with session_scope() as s:
+                plan = s.get(Plan, _uuid(old_plan_id))
+                if plan is not None:
+                    plan.subcategory = note["replaced"][0]
+        if f is not None and f.status in SURE and f.current is not None:
+            _save_outing(new_plan_id, f.current.key)
+        own = note.get("own_occasion")
+        if note.get("decision_id"):
+            with session_scope() as s:
+                row = s.get(ActivityEvent, note["decision_id"])
+                if row is not None:
+                    payload = dict(row.payload or {})
+                    output = dict(payload.get("output") or {})
+                    if output.get("occasion") and output["occasion"] != own:
+                        output["occasion"] = None
+                    output["moved_from_plan"] = str(old_plan_id)
+                    row.plan_id, payload["plan_id"], payload["output"] = _uuid(new_plan_id), str(new_plan_id), output
+                    row.payload = payload
+        note.update(plan_id=new_plan_id, replaced=None)
+        if f is None:
+            return False, None
+        f = replace(f, occasion=outings.occasion(own) if own else None, occasion_dropped=None)
+        note["facts"] = f
+        return True, (_for_prompt(f, chat_id, new_plan_id, user_id) if mode() == "on" else None)
+    except Exception:
+        log.warning("could not move routing to the new plan (old=%s new=%s)", old_plan_id, new_plan_id, exc_info=True)
+        return False, None
 
 
 def remember_outing(plan_id: str | None, chat_id: str) -> None:
@@ -513,7 +575,7 @@ def open_outing(f: RoutingFacts) -> bool:
     return f.status in ("clear", "kept") and f.current is not None and f.current.key.startswith("any_")
 
 
-def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> dict | None:
+def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str, note: dict | None = None) -> dict | None:
     """What an agent run needs from routing. Shadow: label in the background and return None (no delay, no
     prompt change). On: label now and return {"line", "sections", "restaurants"} for the prompt (plus "occasion" and
     "food", the activity's yes / maybe / no from the outing sheet, when known). Off: nothing."""
@@ -523,7 +585,11 @@ def for_run(chat_id: str, plan_id: str | None, user_id: str, message: str) -> di
     if m == "shadow":
         threading.Thread(target=route, args=(chat_id, plan_id, user_id, message), daemon=True).start()
         return None
-    f = route(chat_id, plan_id, user_id, message)
+    return _for_prompt(route(chat_id, plan_id, user_id, message, note=note), chat_id, plan_id, user_id)
+
+
+def _for_prompt(f: RoutingFacts, chat_id: str, plan_id: str | None, user_id: str) -> dict | None:
+    """What the run's prompt gets from routing's facts (live mode)."""
     ideas = ""
     if open_outing(f) and not f.asked_before:        # ideas once: after SeatAll has asked, no more pushing
         from app.agents import outing_ideas

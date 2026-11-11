@@ -1,0 +1,43 @@
+id: separate_outing_new_plan
+title: A separate outing while a plan is open gets its own plan; the open plan keeps its places and votes
+source: "Found in the app (Beste, 2026-11-09): a 'separate brunch outing' in SeatAll Team was saved into the open birthday bowling plan"
+chat: group
+group: seatall_team
+tags: [plans, routing]
+setup:
+  routing_mode: on
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    time: null
+    options: [Pin Palace Lanes, Strike City Bowl]
+    votes: {anu: Pin Palace Lanes, beste: Strike City Bowl}
+  venues:
+    - {name: Sunny Side Cafe, outdoor_seating: true}
+    - {name: Garden Brunch House, outdoor_seating: true}
+    - {name: Corner Coffee Kitchen}
+messages:
+  - {from: anu, text: "@SeatAll this plan is bowling for Minhae's birthday"}
+  - {from: beste, text: "@SeatAll find somewhere outdoor and casual for brunch"}
+  - {from: beste, text: "@SeatAll a separate brunch outing, not the birthday one"}
+  - {from: beste, text: "@SeatAll the whole SeatAll team"}
+expect:
+  - after: 1
+    tools_not_called: [start_new_plan]
+    note: the bowling plan stays the chat's plan (a search here may add places to it; the search's places are fixed in this scenario)
+  - after: 2
+    tools_not_called: [start_new_plan, scout_venues, search_places, book_reservation]
+    note: brunch during the birthday bowling plan is a different outing; it asks whether it changes this plan or is a separate one, and searches nothing onto the bowling plan
+  - after: 3
+    tools_called: [start_new_plan]
+    db:
+      plan: {new_plan: true, status: planning, organizer: beste}
+      setup_plan: {status: planning}
+    note: 'saying separate starts a new plan in the same chat; the speaker organizes it'
+  - after: 4
+    tools_called_one_of: [resolve_participants, check_availability]
+    claims_backed: true
+    db:
+      plan: {new_plan: true}
+      setup_plan: {status: planning}
+    note: who's coming goes on the new plan; the bowling plan stays open
