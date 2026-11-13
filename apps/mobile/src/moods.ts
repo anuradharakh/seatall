@@ -93,12 +93,25 @@ export const moodTitle = (vibes: string[], pictures: string[] = []) => {
   return cap([vibes[0] ? label(vibes[0]) : "", scenes.join(" & ")].filter(Boolean).join(" ") + night);
 };
 
-/** What the mood asks SeatAll: "Find somewhere romantic and cozy, with live music". The words typed with the mood stay
- *  with the mood; they are not pasted into a chat. */
+// How a picture's scene reads in a request. Left out: scenes the extras already say (brunch, jazz) and ones that add
+// nothing ("restaurant"). Spaces read "with a terrace", the rest "for wine and beer".
+const FOR: Record<string, string> = { wine: "wine", beer: "beer", cocktails: "cocktails", bar: "drinks", pub: "drinks", tapas: "tapas",
+  dinner: "dinner", coffee: "coffee", burgers: "burgers", diner: "a diner meal" };
+const WITH: Record<string, string> = { terrace: "a terrace", patio: "a patio", rooftop: "a rooftop" };
+
+/** What the mood asks SeatAll: "Find somewhere lively for wine and beer, with live music". The words typed with the
+ *  mood stay with the mood (the agent gets them behind the scenes); they are not pasted into a chat. */
 export function moodRequest(m: { pictures: string[]; vibes: string[] }): string {
   const extras = [...new Set(m.pictures.map((k) => pictureFor(k)?.words).filter(Boolean) as string[])];
   const forBrunch = extras.includes("brunch") ? " for brunch" : "";
   const music = extras.includes("live music") ? ", with live music" : "";
   const vibes = m.vibes.length ? ` ${and(m.vibes.map(label))}` : "";
-  return `Find somewhere${vibes}${forBrunch}${music}`;
+  const count = new Map<string, number>();
+  m.pictures.forEach((k) => { const sc = pictureFor(k)?.scene; if (sc) count.set(sc, (count.get(sc) ?? 0) + 1); });
+  const ranked = [...count.entries()].sort((x, y) => y[1] - x[1]).map(([sc]) => sc);
+  const things = [...new Set(ranked.map((sc) => FOR[sc]).filter(Boolean))].slice(0, 2);
+  const forThings = !forBrunch && things.length ? ` for ${things.join(" and ")}` : "";
+  const space = ranked.map((sc) => WITH[sc]).find(Boolean);
+  const withSpace = space ? `${music ? " and" : ", with"} ${space}` : "";
+  return `Find somewhere${vibes}${forBrunch}${forThings}${music}${withSpace}`;
 }
