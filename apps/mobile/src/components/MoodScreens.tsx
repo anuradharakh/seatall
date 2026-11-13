@@ -169,7 +169,7 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const request = moodRequest({ pictures: keys, vibes, context: ctx });
+  const request = moodRequest({ pictures: keys, vibes });
   const pics = keys.map(pictureFor).filter(Boolean) as NonNullable<ReturnType<typeof pictureFor>>[];
   const mosaic = [0, 1, 2, 3].map((i) => pics[i % Math.max(pics.length, 1)]);
 

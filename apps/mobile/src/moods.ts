@@ -85,11 +85,12 @@ export const moodTitle = (vibes: string[]) => {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "My mood";
 };
 
-/** What the mood asks SeatAll: "Find somewhere romantic and cozy, with live music: candlelit, hidden gem". */
-export function moodRequest(m: { pictures: string[]; vibes: string[]; context?: string | null }): string {
+/** What the mood asks SeatAll: "Find somewhere romantic and cozy, with live music". The words typed with the mood stay
+ *  with the mood; they are not pasted into a chat. */
+export function moodRequest(m: { pictures: string[]; vibes: string[] }): string {
   const extras = [...new Set(m.pictures.map((k) => pictureFor(k)?.words).filter(Boolean) as string[])];
   const forBrunch = extras.includes("brunch") ? " for brunch" : "";
   const music = extras.includes("live music") ? ", with live music" : "";
   const vibes = m.vibes.length ? ` ${and(m.vibes.map(label))}` : "";
-  return `Find somewhere${vibes}${forBrunch}${music}${m.context ? `: ${m.context}` : ""}`;
+  return `Find somewhere${vibes}${forBrunch}${music}`;
 }
