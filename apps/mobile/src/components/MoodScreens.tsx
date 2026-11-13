@@ -164,7 +164,7 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
   // the pictures' vibes first, then the ones picked in Add context; at most 5 (a plan's limit)
   const vibes = saved?.vibes ?? [...new Set([...vibesOf(pictures), ...chosenVibes])].slice(0, 5);
   const ctx = saved ? saved.context : context || null;
-  const [title, setTitle] = useState(saved?.title ?? moodTitle(vibes));
+  const [title, setTitle] = useState(saved?.title ?? moodTitle(vibes, keys));
   const [savedTitle, setSavedTitle] = useState(saved?.title);    // what the server has, for a saved mood
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -179,7 +179,7 @@ export function MoodResultScreen({ userId, pictures, context, chosenVibes = [], 
     setBusy(null);
   };
   const save = () => run("save", async () => {
-    await saveMood(userId, { title: title.trim() || moodTitle(vibes), pictures: keys, vibes, context: ctx });
+    await saveMood(userId, { title: title.trim() || moodTitle(vibes, keys), pictures: keys, vibes, context: ctx });
     toast.show("Saved to your moods"); onSaved();
   });
   // a saved mood's title is saved when you leave the field; empty goes back to what it was

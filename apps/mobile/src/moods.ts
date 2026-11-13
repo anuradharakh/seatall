@@ -4,61 +4,61 @@
 
 import { VIBES } from "./prefs";
 
-export type MoodPicture = { key: string; vibe: string; words?: string; tall?: boolean; source: number };
+export type MoodPicture = { key: string; scene?: string; vibe: string; words?: string; tall?: boolean; source: number };
 export type Mood = { id: string; title: string; pictures: string[]; vibes: string[]; context: string | null; created_at: string };
 
 export const MOOD_PICTURES: MoodPicture[] = [
-  { key: "candlelit-dinner", vibe: "romantic", tall: true, source: require("../assets/moods/candlelit-dinner.jpg") },
-  { key: "cocktail-bar", vibe: "nightlife", source: require("../assets/moods/cocktail-bar.jpg") },
-  { key: "brunch-plate", vibe: "casual", words: "brunch", tall: true, source: require("../assets/moods/brunch-plate.jpg") },
-  { key: "terrace", vibe: "outdoor", source: require("../assets/moods/terrace.jpg") },
-  { key: "tapas-wine", vibe: "cozy", tall: true, source: require("../assets/moods/tapas-wine.jpg") },
-  { key: "dark-dining", vibe: "upscale", source: require("../assets/moods/dark-dining.jpg") },
-  { key: "wine-toast", vibe: "lively", source: require("../assets/moods/wine-toast.jpg") },
-  { key: "industrial-hall", vibe: "trendy", tall: true, source: require("../assets/moods/industrial-hall.jpg") },
-  { key: "burgers-friends", vibe: "casual", source: require("../assets/moods/burgers-friends.jpg") },
-  { key: "live-jazz", vibe: "artsy", words: "live music", source: require("../assets/moods/live-jazz.jpg") },
-  { key: "glass-front-dining", vibe: "trendy", source: require("../assets/moods/glass-front-dining.jpg") },
-  { key: "umbrella-patio", vibe: "outdoor", source: require("../assets/moods/umbrella-patio.jpg") },
-  { key: "bar-crowd-glow", vibe: "nightlife", source: require("../assets/moods/bar-crowd-glow.jpg") },
-  { key: "wine-and-flowers", vibe: "romantic", source: require("../assets/moods/wine-and-flowers.jpg") },
-  { key: "quiet-dark-dining", vibe: "quiet", source: require("../assets/moods/quiet-dark-dining.jpg") },
-  { key: "brunch-spread", vibe: "casual", words: "brunch", source: require("../assets/moods/brunch-spread.jpg") },
-  { key: "pendant-lights-dining", vibe: "upscale", source: require("../assets/moods/pendant-lights-dining.jpg") },
-  { key: "beers-cheers", vibe: "lively", source: require("../assets/moods/beers-cheers.jpg") },
-  { key: "candlelit-plate", vibe: "intimate", source: require("../assets/moods/candlelit-plate.jpg") },
-  { key: "family-table-from-above", vibe: "family_friendly", source: require("../assets/moods/family-table-from-above.jpg") },
-  { key: "piazza-cafe", vibe: "cozy", source: require("../assets/moods/piazza-cafe.jpg") },
-  { key: "eclectic-bar", vibe: "artsy", source: require("../assets/moods/eclectic-bar.jpg") },
-  { key: "spiral-stair-hall", vibe: "trendy", source: require("../assets/moods/spiral-stair-hall.jpg") },
-  { key: "green-terrace-lunch", vibe: "outdoor", source: require("../assets/moods/green-terrace-lunch.jpg") },
-  { key: "backlit-bottle-bar", vibe: "nightlife", source: require("../assets/moods/backlit-bottle-bar.jpg") },
-  { key: "terrace-at-night", vibe: "romantic", source: require("../assets/moods/terrace-at-night.jpg") },
-  { key: "bright-coffee-shop", vibe: "quiet", source: require("../assets/moods/bright-coffee-shop.jpg") },
-  { key: "pink-chairs-cafe", vibe: "casual", source: require("../assets/moods/pink-chairs-cafe.jpg") },
-  { key: "wood-paneled-dining", vibe: "upscale", source: require("../assets/moods/wood-paneled-dining.jpg") },
-  { key: "busy-dining-room", vibe: "lively", source: require("../assets/moods/busy-dining-room.jpg") },
-  { key: "disco-ball-bar", vibe: "intimate", source: require("../assets/moods/disco-ball-bar.jpg") },
-  { key: "family-cheers", vibe: "cozy", source: require("../assets/moods/family-cheers.jpg") },
-  { key: "long-warm-bar", vibe: "trendy", source: require("../assets/moods/long-warm-bar.jpg") },
-  { key: "beach-deck", vibe: "outdoor", source: require("../assets/moods/beach-deck.jpg") },
-  { key: "pub-crowd", vibe: "nightlife", source: require("../assets/moods/pub-crowd.jpg") },
-  { key: "rose-and-candle", vibe: "romantic", source: require("../assets/moods/rose-and-candle.jpg") },
-  { key: "window-cafe", vibe: "quiet", source: require("../assets/moods/window-cafe.jpg") },
-  { key: "burger-and-fries", vibe: "casual", source: require("../assets/moods/burger-and-fries.jpg") },
-  { key: "festival-lights-market", vibe: "lively", source: require("../assets/moods/festival-lights-market.jpg") },
-  { key: "candle-and-small-plates", vibe: "intimate", source: require("../assets/moods/candle-and-small-plates.jpg") },
-  { key: "retro-diner", vibe: "family_friendly", source: require("../assets/moods/retro-diner.jpg") },
-  { key: "neon-corner-restaurant", vibe: "trendy", source: require("../assets/moods/neon-corner-restaurant.jpg") },
-  { key: "bistro-patio", vibe: "outdoor", source: require("../assets/moods/bistro-patio.jpg") },
-  { key: "neon-bar-corridor", vibe: "nightlife", source: require("../assets/moods/neon-bar-corridor.jpg") },
-  { key: "rooftop-terrace", vibe: "outdoor", source: require("../assets/moods/rooftop-terrace.jpg") },
-  { key: "red-bar", vibe: "nightlife", source: require("../assets/moods/red-bar.jpg") },
-  { key: "harbor-window-seats", vibe: "cozy", source: require("../assets/moods/harbor-window-seats.jpg") },
-  { key: "red-banquette-dining", vibe: "upscale", source: require("../assets/moods/red-banquette-dining.jpg") },
-  { key: "curtain-framed-dinner", vibe: "artsy", source: require("../assets/moods/curtain-framed-dinner.jpg") },
-  { key: "velvet-chair-lounge", vibe: "upscale", source: require("../assets/moods/velvet-chair-lounge.jpg") },
-  { key: "wooden-lamp-dining", vibe: "cozy", source: require("../assets/moods/wooden-lamp-dining.jpg") },
+  { key: "candlelit-dinner", scene: "dinner", vibe: "romantic", tall: true, source: require("../assets/moods/candlelit-dinner.jpg") },
+  { key: "cocktail-bar", scene: "cocktails", vibe: "nightlife", source: require("../assets/moods/cocktail-bar.jpg") },
+  { key: "brunch-plate", scene: "brunch", vibe: "casual", words: "brunch", tall: true, source: require("../assets/moods/brunch-plate.jpg") },
+  { key: "terrace", scene: "terrace", vibe: "outdoor", source: require("../assets/moods/terrace.jpg") },
+  { key: "tapas-wine", scene: "tapas", vibe: "cozy", tall: true, source: require("../assets/moods/tapas-wine.jpg") },
+  { key: "dark-dining", scene: "dinner", vibe: "upscale", source: require("../assets/moods/dark-dining.jpg") },
+  { key: "wine-toast", scene: "wine", vibe: "lively", source: require("../assets/moods/wine-toast.jpg") },
+  { key: "industrial-hall", scene: "restaurant", vibe: "trendy", tall: true, source: require("../assets/moods/industrial-hall.jpg") },
+  { key: "burgers-friends", scene: "burgers", vibe: "casual", source: require("../assets/moods/burgers-friends.jpg") },
+  { key: "live-jazz", scene: "jazz", vibe: "artsy", words: "live music", source: require("../assets/moods/live-jazz.jpg") },
+  { key: "glass-front-dining", scene: "restaurant", vibe: "trendy", source: require("../assets/moods/glass-front-dining.jpg") },
+  { key: "umbrella-patio", scene: "patio", vibe: "outdoor", source: require("../assets/moods/umbrella-patio.jpg") },
+  { key: "bar-crowd-glow", scene: "bar", vibe: "nightlife", source: require("../assets/moods/bar-crowd-glow.jpg") },
+  { key: "wine-and-flowers", scene: "wine", vibe: "romantic", source: require("../assets/moods/wine-and-flowers.jpg") },
+  { key: "quiet-dark-dining", scene: "dinner", vibe: "quiet", source: require("../assets/moods/quiet-dark-dining.jpg") },
+  { key: "brunch-spread", scene: "brunch", vibe: "casual", words: "brunch", source: require("../assets/moods/brunch-spread.jpg") },
+  { key: "pendant-lights-dining", scene: "dinner", vibe: "upscale", source: require("../assets/moods/pendant-lights-dining.jpg") },
+  { key: "beers-cheers", scene: "beer", vibe: "lively", source: require("../assets/moods/beers-cheers.jpg") },
+  { key: "candlelit-plate", scene: "dinner", vibe: "intimate", source: require("../assets/moods/candlelit-plate.jpg") },
+  { key: "family-table-from-above", scene: "restaurant", vibe: "family_friendly", source: require("../assets/moods/family-table-from-above.jpg") },
+  { key: "piazza-cafe", scene: "coffee", vibe: "cozy", source: require("../assets/moods/piazza-cafe.jpg") },
+  { key: "eclectic-bar", scene: "bar", vibe: "artsy", source: require("../assets/moods/eclectic-bar.jpg") },
+  { key: "spiral-stair-hall", scene: "restaurant", vibe: "trendy", source: require("../assets/moods/spiral-stair-hall.jpg") },
+  { key: "green-terrace-lunch", scene: "terrace", vibe: "outdoor", source: require("../assets/moods/green-terrace-lunch.jpg") },
+  { key: "backlit-bottle-bar", scene: "bar", vibe: "nightlife", source: require("../assets/moods/backlit-bottle-bar.jpg") },
+  { key: "terrace-at-night", scene: "terrace", vibe: "romantic", source: require("../assets/moods/terrace-at-night.jpg") },
+  { key: "bright-coffee-shop", scene: "coffee", vibe: "quiet", source: require("../assets/moods/bright-coffee-shop.jpg") },
+  { key: "pink-chairs-cafe", scene: "coffee", vibe: "casual", source: require("../assets/moods/pink-chairs-cafe.jpg") },
+  { key: "wood-paneled-dining", scene: "dinner", vibe: "upscale", source: require("../assets/moods/wood-paneled-dining.jpg") },
+  { key: "busy-dining-room", scene: "restaurant", vibe: "lively", source: require("../assets/moods/busy-dining-room.jpg") },
+  { key: "disco-ball-bar", scene: "bar", vibe: "intimate", source: require("../assets/moods/disco-ball-bar.jpg") },
+  { key: "family-cheers", scene: "restaurant", vibe: "cozy", source: require("../assets/moods/family-cheers.jpg") },
+  { key: "long-warm-bar", scene: "bar", vibe: "trendy", source: require("../assets/moods/long-warm-bar.jpg") },
+  { key: "beach-deck", scene: "terrace", vibe: "outdoor", source: require("../assets/moods/beach-deck.jpg") },
+  { key: "pub-crowd", scene: "pub", vibe: "nightlife", source: require("../assets/moods/pub-crowd.jpg") },
+  { key: "rose-and-candle", scene: "dinner", vibe: "romantic", source: require("../assets/moods/rose-and-candle.jpg") },
+  { key: "window-cafe", scene: "coffee", vibe: "quiet", source: require("../assets/moods/window-cafe.jpg") },
+  { key: "burger-and-fries", scene: "burgers", vibe: "casual", source: require("../assets/moods/burger-and-fries.jpg") },
+  { key: "festival-lights-market", scene: "market", vibe: "lively", source: require("../assets/moods/festival-lights-market.jpg") },
+  { key: "candle-and-small-plates", scene: "tapas", vibe: "intimate", source: require("../assets/moods/candle-and-small-plates.jpg") },
+  { key: "retro-diner", scene: "diner", vibe: "family_friendly", source: require("../assets/moods/retro-diner.jpg") },
+  { key: "neon-corner-restaurant", scene: "restaurant", vibe: "trendy", source: require("../assets/moods/neon-corner-restaurant.jpg") },
+  { key: "bistro-patio", scene: "patio", vibe: "outdoor", source: require("../assets/moods/bistro-patio.jpg") },
+  { key: "neon-bar-corridor", scene: "bar", vibe: "nightlife", source: require("../assets/moods/neon-bar-corridor.jpg") },
+  { key: "rooftop-terrace", scene: "rooftop", vibe: "outdoor", source: require("../assets/moods/rooftop-terrace.jpg") },
+  { key: "red-bar", scene: "bar", vibe: "nightlife", source: require("../assets/moods/red-bar.jpg") },
+  { key: "harbor-window-seats", scene: "restaurant", vibe: "cozy", source: require("../assets/moods/harbor-window-seats.jpg") },
+  { key: "red-banquette-dining", scene: "dinner", vibe: "upscale", source: require("../assets/moods/red-banquette-dining.jpg") },
+  { key: "curtain-framed-dinner", scene: "dinner", vibe: "artsy", source: require("../assets/moods/curtain-framed-dinner.jpg") },
+  { key: "velvet-chair-lounge", scene: "lounge", vibe: "upscale", source: require("../assets/moods/velvet-chair-lounge.jpg") },
+  { key: "wooden-lamp-dining", scene: "dinner", vibe: "cozy", source: require("../assets/moods/wooden-lamp-dining.jpg") },
 ];
 export const MIN_PICKS = 5;
 export const MAX_PICKS = 12; // the server's limit (MAX_PICTURES in app/memory/moods.py)
@@ -79,10 +79,18 @@ export function vibesOf(keys: string[]): string[] {
 const label = (v: string) => v.replace(/_/g, " ");
 const and = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-/** "Romantic & cozy", for a new mood's title. */
-export const moodTitle = (vibes: string[]) => {
-  const t = vibes.slice(0, 2).map(label).join(" & ");
-  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "My mood";
+const EVENING = new Set(["wine", "beer", "cocktails", "bar", "pub", "jazz", "tapas", "dinner", "lounge", "market"]);
+
+/** A new mood's title from its top vibe and what its pictures show: "Lively wine & beer night", "Casual brunch".
+ *  Without pictures' scenes it is the vibes alone ("Romantic & cozy"). The person can rename it. */
+export const moodTitle = (vibes: string[], pictures: string[] = []) => {
+  const count = new Map<string, number>();
+  pictures.forEach((k) => { const sc = pictureFor(k)?.scene; if (sc) count.set(sc, (count.get(sc) ?? 0) + 1); });
+  const scenes = [...count.entries()].sort((a, b) => b[1] - a[1]).map(([sc]) => sc).filter((sc) => sc !== vibes[0]).slice(0, 2);
+  const cap = (t: string) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : "My mood");
+  if (!scenes.length) return cap(vibes.slice(0, 2).map(label).join(" & "));
+  const night = scenes.every((sc) => EVENING.has(sc)) ? " night" : "";
+  return cap([vibes[0] ? label(vibes[0]) : "", scenes.join(" & ")].filter(Boolean).join(" ") + night);
 };
 
 /** What the mood asks SeatAll: "Find somewhere romantic and cozy, with live music". The words typed with the mood stay
