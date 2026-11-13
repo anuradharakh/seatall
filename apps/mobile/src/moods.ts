@@ -39,7 +39,7 @@ export const MOOD_PICTURES: MoodPicture[] = [
   { key: "wood-paneled-dining", vibe: "upscale", source: require("../assets/moods/wood-paneled-dining.jpg") },
   { key: "busy-dining-room", vibe: "lively", source: require("../assets/moods/busy-dining-room.jpg") },
   { key: "disco-ball-bar", vibe: "intimate", source: require("../assets/moods/disco-ball-bar.jpg") },
-  { key: "family-cheers", vibe: "family_friendly", source: require("../assets/moods/family-cheers.jpg") },
+  { key: "family-cheers", vibe: "cozy", source: require("../assets/moods/family-cheers.jpg") },
   { key: "long-warm-bar", vibe: "trendy", source: require("../assets/moods/long-warm-bar.jpg") },
   { key: "beach-deck", vibe: "outdoor", source: require("../assets/moods/beach-deck.jpg") },
   { key: "pub-crowd", vibe: "nightlife", source: require("../assets/moods/pub-crowd.jpg") },
@@ -65,11 +65,15 @@ export const MAX_PICKS = 12; // the server's limit (MAX_PICTURES in app/memory/m
 
 export const pictureFor = (key: string) => MOOD_PICTURES.find((p) => p.key === key);
 
-/** The vibes of some pictures, most picked first, at most 5 (a plan's limit), in our vocabulary. */
+/** The vibes of some pictures, most picked first, at most 5 (a plan's limit), in our vocabulary. A vibe needs at least
+ *  a quarter of the picks (and two pictures) so one odd picture doesn't set it; if none qualifies, the top two. */
 export function vibesOf(keys: string[]): string[] {
   const count = new Map<string, number>();
   keys.forEach((k) => { const v = pictureFor(k)?.vibe; if (v) count.set(v, (count.get(v) ?? 0) + 1); });
-  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v).filter((v) => VIBES.includes(v)).slice(0, 5);
+  const ranked = [...count.entries()].filter(([v]) => VIBES.includes(v)).sort((a, b) => b[1] - a[1]);
+  const need = Math.max(2, Math.ceil(keys.length / 4));
+  const strong = ranked.filter(([, n]) => n >= need);
+  return (strong.length ? strong : ranked.slice(0, 2)).map(([v]) => v).slice(0, 5);
 }
 
 const label = (v: string) => v.replace(/_/g, " ");
