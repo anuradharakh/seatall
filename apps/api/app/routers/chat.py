@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.chat import dispatch, reads, reply_classifier, service
 from app.chat.service import ChatError
+from app.memory import moods
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
 
@@ -19,6 +20,7 @@ class NewMessage(BaseModel):
     text: str
     client_msg_id: str | None = None
     user_timezone: str | None = None   # the sender's device zone, for "tomorrow" in the agent's replies
+    mood_id: str | None = None         # the saved mood this request came from: its words go to the agent, not the chat
 
 
 def _raise(exc: ChatError):
@@ -34,7 +36,8 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
     answers = False
     if created:
         # what runs next: the agent, the plan offer's yes, "Plan it again", or the speak gate (app/chat/dispatch.py)
-        (fn, args), answers = dispatch.next_step(conversation_id, user_id, message, kind, body.user_timezone)
+        note = moods.agent_note(user_id, body.mood_id)
+        (fn, args), answers = dispatch.next_step(conversation_id, user_id, message, kind, body.user_timezone, note)
         if fn is not None:
             background.add_task(fn, *args)
     if created and kind != "assistant" and not message["mentions_agent"] and reply_classifier.shadow_backend():

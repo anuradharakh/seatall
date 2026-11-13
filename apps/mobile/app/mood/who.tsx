@@ -9,11 +9,11 @@ import { useSession } from "../../src/session";
 export default function MoodWho() {
   const { user } = useSession();
   const nav = useNav();
-  const { request } = useLocalSearchParams<{ request?: string }>();
+  const { request, mood } = useLocalSearchParams<{ request?: string; mood?: string }>();
   if (!user || !request) return null;
   const tagged = `@SeatAll ${request}`;
   return (
-    <MoodWhoScreen userId={user.user_id} onBack={() => nav.back("/moods")} onJustMe={() => nav.goToPlan(request)}
-      onGroup={(g) => nav.openGroupWithText(g, tagged)} onNewGroup={() => nav.openNewGroup(undefined, tagged)} />
+    <MoodWhoScreen userId={user.user_id} onBack={() => nav.back("/moods")} onJustMe={() => nav.goToPlan(request, mood)}
+      onGroup={(g) => nav.openGroupWithText(g, tagged, mood)} onNewGroup={() => nav.openNewGroup(undefined, tagged, mood)} />
   );
 }

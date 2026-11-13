@@ -59,10 +59,10 @@ export const createGroup = (u: string, name: string, memberIds: string[]) =>
 export const getMessages = (u: string, conversationId: string, before?: number) =>
   call<{ messages: ConvMessage[]; has_more: boolean }>(
     `/api/conversations/${conversationId}/messages`, u, undefined, before ? { before: String(before) } : {});
-export const postMessage = (u: string, conversationId: string, text: string) =>
+export const postMessage = (u: string, conversationId: string, text: string, moodId?: string) =>
   call<{ message: ConvMessage; created: boolean }>(
     `/api/conversations/${conversationId}/messages`, u,
-    post({ text, client_msg_id: uuid(), user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
+    post({ text, client_msg_id: uuid(), user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(moodId ? { mood_id: moodId } : {}) }));
 
 export const getPlan = (u: string, planId: string) => call<PlanView>(`/api/plans/${planId}`, u);
 // a plain link (the browser downloads the file), not a fetch

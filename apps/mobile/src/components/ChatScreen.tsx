@@ -25,6 +25,7 @@ import { VenuePhoto } from "./VenuePhoto";
 type Props = {
   selectedUser: User;
   starterText?: string;
+  starterMoodId?: string | null;   // the saved mood that text came from: its words go to the agent with the first send
   onStarterTextConsumed?: () => void;
   // Open a plan's shared chat (after someone was invited from this private chat).
   onOpenSharedChat?: (conversationId: string, title: string) => void;
@@ -53,6 +54,7 @@ const newConversationId = () =>
 export default function ChatScreen({
   selectedUser,
   starterText,
+  starterMoodId,
   onStarterTextConsumed,
   onOpenSharedChat,
   resume,
@@ -74,6 +76,7 @@ export default function ChatScreen({
   const [planId, setPlanId] = useState<string | null>(null);
   // the past plan SeatAll just offered to plan again, until the person's first reply
   const [againPlanId, setAgainPlanId] = useState<string | null>(null);
+  const moodRef = useRef<{ id: string; ask: string } | null>(null);   // a mood's request waiting to be sent
 
   const welcome = (): Message => ({
     id: "welcome_user",
@@ -120,6 +123,7 @@ export default function ChatScreen({
   useEffect(() => {
     if (starterText) {
       setText(starterText);
+      moodRef.current = starterMoodId ? { id: starterMoodId, ask: starterText } : null;
       onStarterTextConsumed?.();
     }
   }, [starterText]);
@@ -197,6 +201,9 @@ export default function ChatScreen({
     setLoading(true);
     const againFor = againPlanId;
     setAgainPlanId(null);
+    // sent once, and only if the request itself is still in what they send
+    const moodFor = moodRef.current && outgoing.includes(moodRef.current.ask) ? moodRef.current.id : null;
+    moodRef.current = null;
 
     try {
       const res = await fetch(`${API_BASE_URL}/chat/stream`, {
@@ -207,6 +214,7 @@ export default function ChatScreen({
           user_id: selectedUser.user_id,
           message: outgoing,
           ...(againFor ? { again_plan_id: againFor } : {}),
+          ...(moodFor ? { mood_id: moodFor } : {}),
           // Where this device is right now, so "tomorrow" / "next Thursday" resolve
           // on the user's calendar even when they're planning from another zone.
           user_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,

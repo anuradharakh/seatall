@@ -16,3 +16,5 @@ class ChatRequest(BaseModel):
     # The past plan whose "Plan it again" opened this private chat (first reply only): the agent is told what
     # SeatAll had just asked (app/chat/again.py)
     again_plan_id: Optional[str] = None
+    # The saved mood this message came from ("Find places"): the agent is told its typed words, never shown in a chat
+    mood_id: Optional[str] = None

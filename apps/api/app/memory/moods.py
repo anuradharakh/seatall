@@ -93,3 +93,28 @@ def delete(user_id: str, mood_id: str) -> None:
         if mood is None or mood.user_id != uid:
             raise MoodError("not_found", "Mood not found")
         s.delete(mood)
+
+
+def agent_note(user_id: str, mood_id: str | None) -> str | None:
+    """What the agent is told, behind the scenes, when someone sends a request that came from their mood: the words
+    they typed with it. Only their own mood (never raises: a missing, someone else's or wordless mood is no note).
+    The note is never posted in a chat."""
+    if not mood_id:
+        return None
+    try:
+        with session_scope() as s:
+            uid, mid = _uuid(user_id), _uuid(mood_id)
+            mood = s.get(Mood, mid) if mid else None
+            if uid is None or mood is None or mood.user_id != uid or not (mood.context or "").strip():
+                return None
+            return mood.context.strip()
+    except Exception:
+        return None
+
+
+def with_note(text: str, note: str | None) -> str:
+    """The message the agent gets: their words plus the note, which it uses to choose places and does not repeat."""
+    if not note:
+        return text
+    return (f'{text}\n\n(Context from their saved mood, not said in the chat: "{note}". Use it to choose places; '
+            f"don't quote it back.)")

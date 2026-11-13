@@ -8,7 +8,7 @@ import { useSession } from "../../src/session";
 import { MyGroup } from "../../src/types";
 
 export default function Chat() {
-  const { id, title, groupId, prefill } = useLocalSearchParams<{ id: string; title?: string; groupId?: string; prefill?: string }>();
+  const { id, title, groupId, prefill, mood } = useLocalSearchParams<{ id: string; title?: string; groupId?: string; prefill?: string; mood?: string }>();
   const { user } = useSession();
   const nav = useNav();
   const [group, setGroup] = useState<MyGroup | undefined>();
@@ -24,6 +24,7 @@ export default function Chat() {
       onBack={() => nav.back()}
       onOpenPlan={nav.openPlanId}
       initialText={prefill}
+      moodId={mood}
       onSuggestChange={(planId) => nav.openPlanStep(planId, "change")}
       onOpenInfo={group ? () => nav.openGroupInfo(group.id) : undefined}
     />
