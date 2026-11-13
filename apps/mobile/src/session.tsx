@@ -28,6 +28,8 @@ type Session = {
   // The private SeatAll chat (it stays mounted; these feed it).
   starterText: string;
   setStarterText: (t: string) => void;
+  starterMoodId: string | null;     // the saved mood the starter text came from (its words go to the agent, not the chat)
+  setStarterMoodId: (id: string | null) => void;
   resume: PrivateChat | null;
   setResume: (c: PrivateChat | null) => void;
   // "Plan it again" on a past plan with no group: a fresh private chat opening with SeatAll's line
@@ -46,6 +48,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [starterText, setStarterText] = useState("");
+  const [starterMoodId, setStarterMoodId] = useState<string | null>(null);
   const [resume, setResume] = useState<PrivateChat | null>(null);
   const [again, setAgain] = useState<AgainPrompt | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanSummary>>({});
@@ -67,6 +70,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     stored.set(null);
     setUser(null);
     setStarterText("");
+    setStarterMoodId(null);
     setResume(null);
     setAgain(null);
     setPlans({});
@@ -101,8 +105,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [plans, user]);
 
   const value = useMemo<Session>(() => ({
-    users, user, ready, signIn, signOut, starterText, setStarterText, resume, setResume, again, setAgain, rememberPlan, findPlan,
-  }), [users, user, ready, signIn, signOut, starterText, resume, again, rememberPlan, findPlan]);
+    users, user, ready, signIn, signOut, starterText, setStarterText, starterMoodId, setStarterMoodId, resume, setResume, again, setAgain, rememberPlan, findPlan,
+  }), [users, user, ready, signIn, signOut, starterText, starterMoodId, resume, again, rememberPlan, findPlan]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

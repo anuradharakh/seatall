@@ -9,9 +9,11 @@ SeatAll's question (for the shadow reply classifier), or (None, …) when nothin
 """
 
 from app.chat import again, agent_runner, gate, offer
+from app.memory import moods
 
 
-def next_step(conversation_id: str, user_id: str, message: dict, kind: str, user_timezone: str | None):
+def next_step(conversation_id: str, user_id: str, message: dict, kind: str, user_timezone: str | None,
+              mood_note: str | None = None):
     text, mid, tagged = message["text"], message["id"], message["mentions_agent"]
     again_waiting = again.pending(conversation_id) if kind == "group" else None
     if again_waiting and tagged:
@@ -23,7 +25,9 @@ def next_step(conversation_id: str, user_id: str, message: dict, kind: str, user
         return (offer.accept, (conversation_id, user_id, waiting, user_timezone, mid)), False
     answers = kind != "assistant" and not tagged and agent_runner.answers_agent_question(conversation_id, user_id, mid, text)
     if agent_runner.should_run(kind, tagged) or answers:
-        return (agent_runner.run_for_message, (conversation_id, user_id, text, user_timezone, mid)), answers
+        # a request from their saved mood: the agent also gets the words typed with it (not posted anywhere)
+        return (agent_runner.run_for_message,
+                (conversation_id, user_id, moods.with_note(text, mood_note), user_timezone, mid)), answers
     if kind in ("group", "plan"):
         # not tagged and not an answer: Jev decides, live, whether it was meant for SeatAll (app/chat/gate.py)
         return (gate.gate_then_run, (conversation_id, user_id, text, user_timezone, mid)), False

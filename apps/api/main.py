@@ -253,6 +253,13 @@ def chat_stream(req: ChatRequest):
         # the first reply after "Plan it again": SeatAll's line is kept in the chat, the agent gets it as context
         from app.chat import again
         message, shown = again.private_turn(req.group_id, req.again_plan_id, req.user_id, req.message)
+    if req.mood_id:
+        # a request that came from a saved mood: the agent also gets the words typed with the mood, not shown anywhere
+        from app.memory import moods
+        note = moods.agent_note(req.user_id, req.mood_id)
+        if note:
+            shown = shown or message
+            message = moods.with_note(message, note)
 
     def agent_events():
         try:

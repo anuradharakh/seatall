@@ -25,6 +25,7 @@ type Props = {
   group?: MyGroup;
   onBack: () => void;
   onOpenPlan?: (planId: string) => void;
+  moodId?: string;                 // the saved mood the initial text came from: its words go to the agent with the first send
   initialText?: string;            // filled into the box, never sent by itself (a new group's "plan your first gathering")
   onSuggestChange?: (planId: string) => void;   // the pinned card's "Suggest a change" (guests)
   onOpenInfo?: () => void;         // a group chat's title opens Group info (V16)
@@ -42,11 +43,12 @@ const QUICK = [
   "@SeatAll who hasn't voted yet?",
 ];
 
-export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText, onSuggestChange, onOpenInfo }: Props) {
+export default function GroupChatScreen({ user, conversationId, title, group, onBack, onOpenPlan, initialText, moodId, onSuggestChange, onOpenInfo }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [messages, setMessages] = useState<ConvMessage[]>([]);
   const [text, setText] = useState(initialText ?? "");
+  const moodRef = useRef<string | undefined>(moodId);
   const [error, setError] = useState<string | null>(null);
   const [waitingForAgent, setWaitingForAgent] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -108,8 +110,11 @@ export default function GroupChatScreen({ user, conversationId, title, group, on
     setText("");
     setError(null);
     if (/@seatall/i.test(out)) setWaitingForAgent(true);
+    // a mood's request: its typed words go to the agent once, and only if the request itself is still in the message
+    const moodFor = moodRef.current && initialText && out.includes(initialText.replace(/^@seatall\s*/i, "")) ? moodRef.current : undefined;
+    moodRef.current = undefined;
     try {
-      const r = await postMessage(user.user_id, conversationId, out);
+      const r = await postMessage(user.user_id, conversationId, out, moodFor);
       addMessages([r.message]);
     } catch (e: any) {
       setWaitingForAgent(false);

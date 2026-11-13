@@ -78,3 +78,25 @@ def test_there_is_a_limit_per_person(client, monkeypatch):
 
 def test_an_unknown_person_has_no_moods(client):
     assert client.get("/api/me/moods", params={"user_id": "00000000-0000-0000-0000-000000000000"}).status_code == 404
+
+
+def test_the_agent_note_is_only_your_own_moods_words(client):
+    m = save(client, context="light drinks bar friends").json()
+    assert moods.agent_note(BESTE, m["id"]) == "light drinks bar friends"
+    assert moods.agent_note(MAYA, m["id"]) is None                       # someone else's mood: no note
+    assert moods.agent_note(BESTE, "not-an-id") is None and moods.agent_note(BESTE, None) is None
+    bare = save(client, context="").json()
+    assert moods.agent_note(BESTE, bare["id"]) is None                   # no words typed: nothing to tell
+
+
+def test_the_note_goes_to_the_agent_and_never_into_the_message_text(client):
+    note = "light drinks bar friends"
+    told = moods.with_note("Find somewhere lively", note)
+    assert told.startswith("Find somewhere lively") and note in told and "don't quote" in told
+    assert moods.with_note("Find somewhere lively", None) == "Find somewhere lively"
+    from app.chat import dispatch
+    msg = {"text": "@SeatAll Find somewhere lively", "id": 1, "mentions_agent": True}
+    (fn, args), _ = dispatch.next_step("c", BESTE, msg, "assistant", None, note)
+    assert note in args[2] and msg["text"] == "@SeatAll Find somewhere lively"   # the agent's copy only
+    (fn, args), _ = dispatch.next_step("c", BESTE, msg, "assistant", None)
+    assert args[2] == msg["text"]                                                # no mood: exactly as before

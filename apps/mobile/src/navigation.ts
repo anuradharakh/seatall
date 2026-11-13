@@ -9,7 +9,7 @@ import { AppNotification, ConversationItem, CuratedEvent, CuratedSection, MyGrou
 
 export function useNav() {
   const router = useRouter();
-  const { user, setStarterText, setResume, setAgain, rememberPlan } = useSession();
+  const { user, setStarterText, setStarterMoodId, setResume, setAgain, rememberPlan } = useSession();
   const uid = user?.user_id ?? "";
 
   // Back, or to a safe place when the screen was opened by URL.
@@ -18,10 +18,11 @@ export function useNav() {
   }, [router]);
 
   // The private SeatAll chat, optionally with text ready to send.
-  const goToPlan = useCallback((text?: string) => {
+  const goToPlan = useCallback((text?: string, moodId?: string) => {
     setStarterText(text || "");
+    setStarterMoodId(moodId || null);
     router.push("/concierge");
-  }, [router, setStarterText]);
+  }, [router, setStarterText, setStarterMoodId]);
 
   const openMessages = useCallback(() => router.push("/messages"), [router]);
   const openOnboarding = useCallback(() => router.push("/onboarding"), [router]);
@@ -66,19 +67,19 @@ export function useNav() {
   const openFriend = useCallback((id: string) => router.push({ pathname: "/friends/[id]", params: { id } }), [router]);
   // With friend ids (the Friends tab's Select): Create group opens with them already picked.
   // With text (a mood's request): the new group's "Plan something" opens its chat with that typed in.
-  const openNewGroup = useCallback((withIds?: string[], planText?: string) => router.push(withIds?.length || planText
-    ? { pathname: "/group/new", params: { ...(withIds?.length ? { with: withIds.join(",") } : {}), ...(planText ? { plan: planText } : {}) } } : "/group/new"), [router]);
+  const openNewGroup = useCallback((withIds?: string[], planText?: string, moodId?: string) => router.push(withIds?.length || planText
+    ? { pathname: "/group/new", params: { ...(withIds?.length ? { with: withIds.join(",") } : {}), ...(planText ? { plan: planText } : {}), ...(moodId ? { mood: moodId } : {}) } } : "/group/new"), [router]);
   // A group just made: its chat replaces the Create group screen, optionally with text ready to send.
-  const openNewGroupChat = useCallback((g: MyGroup, prefill?: string) => {
-    if (g.conversation_id) router.replace({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, ...(prefill ? { prefill } : {}) } });
+  const openNewGroupChat = useCallback((g: MyGroup, prefill?: string, moodId?: string) => {
+    if (g.conversation_id) router.replace({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, ...(prefill ? { prefill } : {}), ...(prefill && moodId ? { mood: moodId } : {}) } });
   }, [router]);
 
   // A group's chat with text typed in, not sent (a mood's request, tagged @SeatAll).
-  const openGroupWithText = useCallback((g: MyGroup, text: string) => {
-    if (g.conversation_id) router.push({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, prefill: text } });
+  const openGroupWithText = useCallback((g: MyGroup, text: string, moodId?: string) => {
+    if (g.conversation_id) router.push({ pathname: "/chat/[id]", params: { id: g.conversation_id, title: g.name, groupId: g.id, prefill: text, ...(moodId ? { mood: moodId } : {}) } });
   }, [router]);
   // A saved mood's "Find places": who is it for first (M4); the request travels in the URL.
-  const openMoodWho = useCallback((request: string) => router.push({ pathname: "/mood/who", params: { request } }), [router]);
+  const openMoodWho = useCallback((request: string, moodId?: string) => router.push({ pathname: "/mood/who", params: { request, ...(moodId ? { mood: moodId } : {}) } }), [router]);
 
   const openGroup = useCallback((g: MyGroup) => {
     if (g.conversation_id) openChat(g.conversation_id, g.name, g.id);
