@@ -14,7 +14,8 @@ Secret **names** (Secret Manager) and **environment variable names** (what the c
 | `DATABASE_URL` | Secret | role `seatall_app`, `postgresql+psycopg://…` | The API refuses to start without it |
 | `EVENTS_READER_DATABASE_URL` | Secret | role `events_reader` | **Gap 5:** if missing, the API silently falls back to a local address |
 | `BOOKING_PROVIDER_URL` | Plain | the booking service's URL | |
-| `BOOKING_PROVIDER_KEY` | Secret | same value as the booking service's `BOOKING_API_KEY` | Secret name `BOOKING_API_KEY`, variable name differs |
+| `BOOKING_PROVIDER_KEY` | Secret | same value as the booking service's `BOOKING_API_KEY` | Secret name `BOOKING_API_KEY`, variable name differs. **Required** in production |
+| `BOOKING_PROVIDER_AUTH` | Plain | `google` | The API also sends a Google ID token (audience: the booking service's address) so the booking service can stay private. Unset locally |
 | `JEV_API` | Secret | the TypeSafe key | Secret name `JEV_API_KEY` in the plan; the code reads `JEV_API`. Without it every Jev use falls back to plain rules |
 | `GOOGLE_PLACES_API_KEY` | Secret | | |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Secret | the Calendar OAuth client | **Gap 3:** not in the plan's secret table |
@@ -26,6 +27,7 @@ Secret **names** (Secret Manager) and **environment variable names** (what the c
 | `GEMINI_MODEL` | Plain | `gemini-2.5-flash` | |
 | `SEATALL_WEB_ORIGINS` | Plain | **unset** | The web app is served by the API itself, so the browser calls the same address and CORS is not needed. Only set it (comma separated) if the web app is ever hosted at another address |
 | `SEATALL_ALLOW_USER_ID_PARAM` | Plain | **unset, never `true`** | The old `user_id` URL parameter: with it on, anyone could act as anyone. The tests set it; production must not |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE` | Plain | `3`, `2`, `3`, `3` | Connection caps (gap 8). Defaults are 5, 5, 5, 5, sized for a laptop |
 | `SEATALL_WEB_DIR` | Plain | **unset** | Where the built web app is; the image puts it in `/app/web`, which is the default |
 | `SEATALL_DEMO_TOOLS` | Plain | **unset or `false`** | The demo venue-cancel endpoint; the local `.env.example` sets it `true` |
 | `LANGSMITH_TRACING` | Plain | `false` until Gap 9 is settled | |
@@ -61,13 +63,29 @@ No separate service and no settings. The web files are inside the API image: the
 
 ## 2. Gaps found (to fix before or during deployment)
 
-1. **The booking service cannot be private yet.** The plan says the API calls it "with an ID token, plus its service key", but the API only sends `X-Service-Key` (`apps/api/app/services/booking_provider.py`). A Cloud Run service that requires sign-in rejects that. Either the API adds a Google ID token to its calls (a small code change, `google.oauth2.id_token`), or the booking service is deployed reachable by URL and protected by the service key alone (it is a demo provider, but then it is public). Decide in Phase 3; the runbook shows both.
-2. **The nudges have no home in the plan.** The reminders and the weather warning run from `python -m scripts.run_agent_triggers once` (`make triggers` locally). In production this needs a Cloud Run job on the API image plus a Cloud Scheduler trigger every few minutes. Without it nobody is nudged.
-3. **Secrets missing from the plan's table:** `SEATALL_OAUTH_STATE_SECRET`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (and `LANGSMITH_API_KEY` if tracing stays on). Without the first, the API will not start with `SEATALL_ENV=prod`.
+1. ~~The booking service could not be private~~ **Fixed.** With `BOOKING_PROVIDER_AUTH=google` the API sends a Google ID token (`booking_provider.py`; tested with the token source faked) next to its service key. Let the API's service account invoke the booking service (runbook 3.2). **Not yet proven on Cloud Run**: the first real check is the Phase 3 `curl` through the proxy, then one booking from the API.
+2. ~~The nudges had no home~~ **Now a Cloud Run job** on the API image plus a Scheduler trigger every 5 minutes (runbook 3.5). One pass per run; overlapping runs are safe (each nudge is claimed by a unique key).
+3. ~~Secrets missing from the plan~~ **Added** to the plan's table and to Phase 1 section 5 (`SEATALL_OAUTH_STATE_SECRET` is generated straight into Secret Manager; the Google OAuth client id and secret stay empty until Calendar is turned on). The API now refuses to start in production without the required ones (`app/startup_checks.py`) and names what is missing.
 4. **Names that differ:** secret `JEV_API_KEY` is read as `JEV_API`; secret `BOOKING_API_KEY` is read as `BOOKING_PROVIDER_KEY` by the API and as `BOOKING_API_KEY` by the booking service. Map them when you attach secrets to the service.
-5. **A missing events reader URL is silent.** `apps/api/app/services/events_search.py` falls back to the local `events_reader@localhost` address, so a forgotten secret shows up as event search failing at runtime, not as a failed start. Check it after the first deploy.
+5. ~~A missing events reader URL was silent~~ **Fixed:** `EVENTS_READER_DATABASE_URL` is one of the settings checked at start-up in production.
 6. ~~CORS allowed every origin~~ **Fixed (S12b).** CORS now lists named origins only (`SEATALL_WEB_ORIGINS`), and with the web app served by the API itself the list stays empty in production.
-7. **The demo switch must be off.** `SEATALL_DEMO_TOOLS` is `true` in the local example.
-8. **Database connections.** The API holds several pools (`DB_POOL_SIZE`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE`), the booking service and events job hold their own, and every extra Cloud Run instance multiplies them. Keep the API at one to two instances at first, and compare the total with the instance's `max_connections`.
+7. ~~The demo switch must be off~~ **Enforced:** with `SEATALL_ENV=prod` the API refuses to start if `SEATALL_DEMO_TOOLS` or `SEATALL_ALLOW_USER_ID_PARAM` is on (the local example still has the demo switch `true`).
+8. ~~Database connections~~ **Budgeted and capped.** Every pool and its default, and what production sets (the runbook's deploy commands carry these):
+
+   | Pool | Default | Production | Worst case per process |
+   |---|---|---|---|
+   | API: main (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) | 5 + 5 | 3 + 2 | 5 |
+   | API: agent memory (`SEATALL_CHECKPOINT_POOL_SIZE`) | up to 5 | 3 | 3 |
+   | API: notes store (`SEATALL_STORE_POOL_SIZE`) | up to 5 | 3 | 3 |
+   | API: events reader (`events_search.py`) | 2 + 10 (SQLAlchemy's default overflow) | 2 + 2 (fixed in code) | 4 |
+   | API: live-chat listener (LISTEN) | 1 | 1 | 1 |
+   | **API instance** | | | **16** |
+   | Booking (`BOOKING_DB_POOL_SIZE` + `BOOKING_DB_MAX_OVERFLOW`) | 3 + 2 | 2 + 1 | 3 |
+   | Nudges job (the API's pools, one run at a time) | | as the API | 11 |
+   | Events job / webhook (`EVENTS_DB_POOL_SIZE` + `EVENTS_DB_MAX_OVERFLOW`) | 3 + 2 | unchanged | 5 each |
+
+   With the API at two instances, booking at two, the nudges job, two events jobs at once and the webhook: 32 + 6 + 11 + 10 + 5 = **64**, plus a few for your own `psql` and Cloud SQL's reserved superuser connections (3). Idle use is far lower (about 3 to 7 per API instance).
+   **Measured locally (2026-11-14):** a burst of 60 parallel requests took the API from 3 to 12 connections with the old defaults; with the capped settings all 60 still succeeded (in 2.2 s against 2.5 s) and the burst added 4. So the caps cost nothing visible.
+   **Still to check on the real instance:** `show max_connections` (runbook 3.3). Cloud SQL sets it from the instance's memory and the smallest shared-core sizes allow only tens, so either pick a tier whose limit is comfortably above 70 or lower the pools further (the table says by how much each setting counts). Keep the API at one to two instances.
 9. **Traces and privacy.** LangSmith receives the full prompts and tool results. Until private details are redacted before they leave, leave tracing off in production.
 10. ~~Login~~ **Done (S12a–d).** Create the five accounts with `scripts.create_accounts` (runbook 2.6). Making `seatall-api` public is still a separate, deliberate step.

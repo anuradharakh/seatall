@@ -19,6 +19,7 @@ from app.schemas.chat import ChatRequest
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.persistence import plans as plan_store
 from app.chat.broker import broker
+from app.startup_checks import check_prod_settings
 from app.routers.auth import router as auth_router
 from app.routers.calendar import router as calendar_router
 from app.routers.chat import router as chat_router
@@ -44,6 +45,7 @@ from app.security.current_user import CurrentUser, OwnAccount, user_from_request
 
 @asynccontextmanager
 async def lifespan(_app):
+    check_prod_settings()   # production only: stop at once, naming every missing setting
     broker.start()          # one LISTEN connection for live chat
     yield
     await broker.stop()

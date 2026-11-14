@@ -55,6 +55,7 @@ make api          # :8080      make web   # Expo web http://localhost:19006 (Exp
 make eval-validate  # check the agent scenarios in apps/api/evals/scenarios (no Gemini)   make eval-routing  # the routing label set through real Jev   make eval-yes  # the booking yes check (rules + Jev)
 make triggers     # event-driven nudges, a pass every 30 s (ARGS=once; ARGS="once --advance-hours 25" to fast-forward)
 make demo         # a demo-ready machine: db-up, migrate, reset-demo (asks), seed-events; then make api / booking / web
+make prod-accounts # the five sign-in accounts in the database named by DATABASE_URL in your shell (Cloud SQL via the proxy; ARGS=--dry-run first); refuses to run without it, so it never falls back to the local .env database
 make seed-events  # ~24 made-up demo events dated from today (local only, no API calls)
 make e2e          # browser end-to-end tests (Playwright, apps/mobile/e2e) against the running api + web; makes and removes "E2E …" data
 ```
@@ -119,7 +120,8 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 - S10: pre-run done by Claude (`docs/QA_TEST_PLAN.md` §7); **the team's own two-browser run is still open**.
 
 **Not done / waiting:**
-- S3, S11, S13, BK7 (Cloud SQL, Cloud Run) need Anu's explicit GCP approval. BK8 demo readiness follows.
+- S3, S11, S13, BK7 (Cloud SQL, Cloud Run) need Anu's explicit GCP approval.
+- Deployment prep is done in the repo on the single branch `infra-deployment` (local until Anu says push; the GCP steps are hers): the API serves the web app (one image, `docker build -f apps/api/Dockerfile .`), booking ID token (`BOOKING_PROVIDER_AUTH=google`), production start-up check (`app/startup_checks.py`), connection caps, runbooks Phase 1–4 in `docs/DEPLOYMENT_*.md`, and `.github/workflows/deploy.yml` (manual, `master` only, off until `DEPLOY_ENABLED`; gate tested by `.github/scripts/test_deploy_gated.sh` in CI). BK8 demo readiness follows.
 - **S12 login** (decided 2026-11-14: Alberto, Beste, Minhae, Anu and Sam sign in with their email and one common password, `SEATALL_PASSWORD` in `apps/api/.env`, stored hashed; the other seeded people are invented and cannot sign in). **S12a, S12b, S12c and S12d done** (branch `feature/login`; the web landing screen is the login form, `LoginScreen.tsx`; every route reads the session cookie, the `user_id` URL fallback is off unless `SEATALL_ALLOW_USER_ID_PARAM=true`, which the tests set and production never allows): `POST /api/auth/login|logout`, `GET /api/auth/me`, argon2id, cookie session in `user_sessions`, lockout (5 wrong, 15 min), `current_user_id` dependency, CORS with named origins. S12d: `python -m scripts.create_accounts` (`--dry-run` first) creates the five accounts in the database `DATABASE_URL` names (Cloud SQL through the Auth Proxy): real emails from `seed/accounts.local.json`, the password asked for twice (12+ characters, never read from `.env`), only the hash stored; safe to re-run, a new password signs people out. No Google sign-in: simple email + password only.
 
 ## Known gaps (next candidates)

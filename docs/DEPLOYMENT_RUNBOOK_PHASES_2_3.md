@@ -1,7 +1,7 @@
 # Deploying SeatAll on GCP: Phase 2 (database) and Phase 3 (services) runbook
 
 Continues [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) (Phase 1). Read [`DEPLOYMENT_CONFIG.md`](./DEPLOYMENT_CONFIG.md) first: it lists every setting
-and ten gaps found in the code. **Nothing here has been run.** Placeholders only (`<PROJECT_ID>`, `<CONNECTION_NAME>`); keep filled-in values out of git.
+and the gaps found in the code (most are now fixed; the file says which). **Nothing here has been run.** Placeholders only (`<PROJECT_ID>`, `<CONNECTION_NAME>`); keep filled-in values out of git.
 The `gcloud` flags are written from memory: when one is rejected, check it against Google's current reference before changing anything else.
 
 Nothing in this runbook makes SeatAll public. Every service stays private and you test through authenticated tunnels (section 3.6); going public is a separate decision (end of 3.4).
@@ -111,10 +111,10 @@ The schemas `public`, `langgraph`, `booking`, `events` and the roles `seatall_ap
 
 Alberto, Beste, Minhae, Anu and Sam sign in with their email and one shared password. The script creates them (with their private SeatAll chat and each other as friends)
 and stores only the password's hash. Emails come from `apps/api/seed/accounts.local.json` (git-ignored: one real address per handle; it refuses `@example.com`).
-Use the **project's** Python, not the system one.
+`make prod-accounts` uses the project's Python (not the system one) and refuses to run unless `DATABASE_URL` is set in this shell, so it can never fall back to your local database.
 
 ```bash
-( cd apps/api && .venv/bin/python -m scripts.create_accounts --dry-run )      # shows the database and the five emails, changes nothing
+make prod-accounts ARGS=--dry-run      # shows the database and the five emails, changes nothing
 ```
 
 The database line must say `localhost:5433/seatall` and the emails must be the real ones. Then run it for real: it asks you to type the database name, then the password twice
@@ -122,7 +122,7 @@ The database line must say `localhost:5433/seatall` and the emails must be the r
 never in git or a group channel.
 
 ```bash
-( cd apps/api && .venv/bin/python -m scripts.create_accounts )
+make prod-accounts
 ```
 
 It is safe to run again: a new password or email only updates that account, and a new password signs that person out everywhere. Back up again afterwards if you like (2.5).
@@ -167,16 +167,19 @@ export SA_API="seatall-api@${PROJECT_ID}.iam.gserviceaccount.com"
 
 gcloud run deploy seatall-booking --region "$REGION" --image "$REPO/booking:$TAG" \
   --service-account "$SA_BOOKING" --add-cloudsql-instances "$CONN" \
-  --set-env-vars BOOKING_ENV=prod \
+  --set-env-vars BOOKING_ENV=prod,BOOKING_DB_POOL_SIZE=2,BOOKING_DB_MAX_OVERFLOW=1 \
   --set-secrets BOOKING_DATABASE_URL=BOOKING_DATABASE_URL:latest,BOOKING_API_KEY=BOOKING_API_KEY:latest \
   --min-instances 0 --max-instances 2 --no-allow-unauthenticated
 ```
 
-`--no-allow-unauthenticated` makes it private: callers need a Google ID token. **The API does not send one yet** (gap 1 in `DEPLOYMENT_CONFIG.md`), so the API cannot reach it
-until you choose:
-- **A (recommended):** add an ID-token header to `booking_provider.py`, then let the API's account call it:
-  `gcloud run services add-iam-policy-binding seatall-booking --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker`
-- **B (quick, weaker):** redeploy with `--allow-unauthenticated`; the service key (`X-Service-Key`) is then the only lock. It is a demo provider, but it would be reachable by URL.
+`--no-allow-unauthenticated` makes it private: callers need a Google ID token. The API sends one when `BOOKING_PROVIDER_AUTH=google` is set (section 3.3; code in
+`booking_provider.py`, gap 1 in `DEPLOYMENT_CONFIG.md`), in addition to its service key. Let the API's account call the service:
+
+```bash
+gcloud run services add-iam-policy-binding seatall-booking --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker
+```
+
+Fallback if the token cannot be made to work: redeploy booking with `--allow-unauthenticated` and leave `BOOKING_PROVIDER_AUTH` unset; the service key is then the only lock (a demo provider, but reachable by URL).
 
 Check: `gcloud run services proxy seatall-booking --region "$REGION" --port 8090` in another tab, then `curl localhost:8090/health/ready` returns `{"status":"ready",...}`.
 
@@ -189,17 +192,23 @@ gcloud run deploy seatall-api --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --add-cloudsql-instances "$CONN" \
   --no-cpu-throttling --min-instances 1 --max-instances 2 --timeout 3600 \
   --no-allow-unauthenticated \
-  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false" \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false,DB_POOL_SIZE=3,DB_MAX_OVERFLOW=2,SEATALL_CHECKPOINT_POOL_SIZE=3,SEATALL_STORE_POOL_SIZE=3" \
   --set-secrets "DATABASE_URL=DATABASE_URL:latest,EVENTS_READER_DATABASE_URL=EVENTS_READER_DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,GOOGLE_PLACES_API_KEY=GOOGLE_PLACES_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest"
 ```
 
+The four `*_POOL_*` settings keep each instance to about 16 database connections at worst (measured below the cap on a 60-request burst; see `DEPLOYMENT_CONFIG.md` gap 8 for the whole budget).
 Why these flags: CPU always allocated and one instance minimum, because an agent run finishes after the HTTP response and the live-chat listener runs in the background; a one-hour timeout, because
-the live chat is a long-lived stream. Create the `SEATALL_OAUTH_STATE_SECRET` secret first (it is not in the Phase 1 list; see gap 3) and add the Calendar OAuth client secrets when you turn Calendar on.
-Leave `SEATALL_DEMO_TOOLS` unset.
+the live chat is a long-lived stream. `SEATALL_OAUTH_STATE_SECRET` is created in Phase 1 (section 5); add `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `GOOGLE_OAUTH_REDIRECT_URI` when you turn Calendar on.
+Leave `SEATALL_DEMO_TOOLS`, `SEATALL_ALLOW_USER_ID_PARAM` and `SEATALL_WEB_ORIGINS` unset.
+
+**If the revision fails to deploy,** read its log first: in production the API checks its settings at start (`app/startup_checks.py`) and prints every missing one by name (never the value), for example
+`EVENTS_READER_DATABASE_URL is not set`. Fix the setting and deploy again; the old revision keeps serving until a new one starts.
 
 Check (private tunnel, nothing public):
 
 ```bash
+# first, the real connection limit of the instance (through the proxy of 2.1); compare it with the budget in DEPLOYMENT_CONFIG.md gap 8
+psql "host=127.0.0.1 port=5433 user=postgres dbname=seatall" -c 'show max_connections'
 gcloud run services proxy seatall-api --region "$REGION" --port 8080          # leave running
 curl -s localhost:8080/health            # {"status":"ok"}
 curl -s localhost:8080/health/ready      # {"status":"ready","database":"ok"}  proves the socket URL and the database
@@ -242,10 +251,14 @@ gcloud run jobs create events-ingest-seatgeek --region "$REGION" --image "$REPO/
 # the nudges (gap 2): the API image, another command
 gcloud run jobs create seatall-triggers --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --set-cloudsql-instances "$CONN" \
-  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL}" \
+  --task-timeout 10m --max-retries 0 --parallelism 1 \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,DB_POOL_SIZE=3,DB_MAX_OVERFLOW=2,SEATALL_CHECKPOINT_POOL_SIZE=3,SEATALL_STORE_POOL_SIZE=3" \
   --set-secrets "DATABASE_URL=DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest" \
   --command=python --args="-m,scripts.run_agent_triggers,once"
 ```
+
+The nudges job is one pass (`once`) over every open group plan, then it exits. A pass that overlaps the next scheduled one is harmless: each nudge is claimed with a unique key, so it fires once
+(`app/agents/triggers.py`). `--max-retries 0` because the next scheduled run is the retry.
 
 Run each once by hand and read its log before scheduling anything:
 

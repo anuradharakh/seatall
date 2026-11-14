@@ -35,7 +35,7 @@ order of work. Target is one environment, GCP prod, proven locally first (decisi
 
 **Phase 3: services (S13 and BK7, approval).** Deploy booking (private), then the API (CPU always allocated; it serves the web app too), then the events job and the Muse webhook. Smoke test through the real URLs. Write the rollback: redeploy the previous image tag (Cloud Run keeps revisions), restore the database from the backup.
 
-**Phase 4: delivery pipeline.** See section 5.
+**Phase 4: delivery pipeline (written, not enabled).** `.github/workflows/deploy.yml` and [`DEPLOYMENT_RUNBOOK_PHASE_4.md`](./DEPLOYMENT_RUNBOOK_PHASE_4.md): a manually started workflow that builds the images, runs the migrations as Cloud Run jobs, deploys each service with no traffic, checks `/health/ready` at a test address and only then moves traffic. It stays switched off (`DEPLOY_ENABLED`) until one manual deploy (Phase 3) has worked end to end. See section 5.
 
 **Phase 5: events in production.** Run the ingest job by hand first; the daily Scheduler trigger only after the data terms are settled. Create the Muse URLs with `scripts.muse_show_urls` against the production database (they are shown once).
 
@@ -48,11 +48,12 @@ order of work. Target is one environment, GCP prod, proven locally first (decisi
 | `BOOKING_DATABASE_URL`, `BOOKING_API_KEY` | booking; the API sends the key | Secret Manager |
 | `EVENTS_DATABASE_URL`, `EVENTS_ADMIN_DATABASE_URL` (migrations only) | events job, webhook | Secret Manager |
 | `XAI_API_KEY`, `SEATGEEK_CLIENT_ID`, `JEV_API_KEY`, `GOOGLE_PLACES_API_KEY` | API / events job | already in Secret Manager |
+| `SEATALL_OAUTH_STATE_SECRET` (random; required), `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (when Calendar is turned on) | API | Secret Manager |
 | `LUMA_OAUTH` (the SeatAll Luma sign-in; `LUMA_TOKEN_STORE=gcp`) | events job | create, then grant Secret Accessor and Secret Version Adder |
 | Calendar token key (KMS, `SEATALL_KMS_KEY`) | API | Cloud KMS key |
-| `GCP_PROJECT_ID`, `GCP_LOCATION`, `EVENTS_ENV=prod`, `SEATALL_ENV` | all | plain environment variables |
+| `GCP_PROJECT_ID`, `GCP_LOCATION`, `EVENTS_ENV=prod`, `SEATALL_ENV`, `BOOKING_PROVIDER_URL`, `BOOKING_PROVIDER_AUTH=google` (the API shows a Google ID token to the private booking service) | all / API | plain environment variables |
 
-Outside `local` the services refuse to start without their database URLs and service keys (already in the code). No secret goes in an image or in git.
+With `SEATALL_ENV=prod` the API checks its settings once at start (`app/startup_checks.py`) and refuses to start, naming every problem, if `EVENTS_READER_DATABASE_URL`, `SEATALL_OAUTH_STATE_SECRET`, `SEATALL_KMS_KEY`, `BOOKING_PROVIDER_URL` or `BOOKING_PROVIDER_KEY` is missing, or if `SEATALL_ALLOW_USER_ID_PARAM` or `SEATALL_DEMO_TOOLS` is on. A new Cloud Run revision that fails this check never takes traffic, so the old one keeps serving. No secret goes in an image or in git.
 
 ## 5. GitHub Actions
 
@@ -61,7 +62,7 @@ Outside `local` the services refuse to start without their database URLs and ser
 | Stage | Workflow | When | GCP access |
 |---|---|---|---|
 | CI | `ci.yml` (in the repo) | every PR and push to `master` | none |
-| Build and push images | `deploy.yml` (later) | manual, on `master` | Workload Identity Federation: GitHub proves who it is to GCP, no key file is stored |
+| Build and push images | `deploy.yml` (written, off until `DEPLOY_ENABLED`) | manual, on `master` | Workload Identity Federation: GitHub proves who it is to GCP, no key file is stored |
 | Deploy to Cloud Run | same workflow | same run, after the images are pushed | a deployer service account that can only deploy these services |
 | Migrations | same workflow, as a step before the new revision takes traffic | same run | Cloud SQL Client |
 
@@ -70,12 +71,14 @@ Order: CI now. CD only after one manual deploy has worked end to end (Phase 3) a
 ## 6. Decisions still open
 
 - Region (secrets are already in `us-central1`; use the same).
-- The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split.
+- The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split. The connection budget (about 70 at worst, `DEPLOYMENT_CONFIG.md` gap 8) must fit the tier's `max_connections`: check it with `show max_connections` once the instance exists.
 - Who holds GCP admin rights, and who can start the deploy workflow.
 
 ## 7. What is not verified
 
 My `gcloud` was not logged in when this was written, so **nothing about the project's current resources is known** (whether any Cloud SQL instance, Cloud Run service or repository exists).
+
+Production-mode rehearsal of the API image (2026-11-14, local database, `SEATALL_ENV=prod`): with only the database set the container exits with code 3 and names the five missing settings; with the demo switch and the `user_id` switch left on it exits naming both (no value is ever printed); with everything set it starts, `/health` and `/health/ready` answer 200, `/docs`, `/openapi.json` and `/redoc` are 404, a page request gets the web app, `?user_id=` and the demo endpoint get 401, and the sign-in cookie is `HttpOnly; SameSite=lax; Secure`. The image runs as a non-root user with no `tests` folder. With `BOOKING_PROVIDER_AUTH=google` and no metadata server a booking call fails with "could not get a Google ID token" after about 3 s (`ProviderUnavailable`, no crash). **Not covered locally:** a real Cloud Run metadata server, so the token itself is first proven in Phase 3.
 
 Web app inside the API image (2026-11-14): the image builds from the repo root, runs as a non-root user against the local database, and a browser signed in, reloaded a deep link (`/plans`) and stayed signed in with every request going to one address.
 

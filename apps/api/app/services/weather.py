@@ -38,7 +38,7 @@ RISK_ORDER = ("rain", "wind", "cold", "heat")
 
 
 def user_agent() -> str:
-    return os.getenv("SEATALL_NWS_USER_AGENT", "SeatAll (UChicago capstone; https://github.com/anuradharakh/seatall_poc)")
+    return os.getenv("SEATALL_NWS_USER_AGENT", "SeatAll (UChicago capstone; https://github.com/anuradharakh/seatall)")
 
 
 def cache_seconds() -> int:

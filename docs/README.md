@@ -40,6 +40,7 @@ The [README](../README.md) is the project overview. Its deep dives explain each 
 | [`DEPLOYMENT_CONFIG.md`](./DEPLOYMENT_CONFIG.md) | Every setting each service needs in production, and the gaps found in the code |
 | [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) | Phase 1 as copy-paste `gcloud` steps (placeholders only) |
 | [`DEPLOYMENT_RUNBOOK_PHASES_2_3.md`](./DEPLOYMENT_RUNBOOK_PHASES_2_3.md) | Phase 2 (migrations on Cloud SQL) and Phase 3 (build, deploy, smoke test, rollback) |
+| [`DEPLOYMENT_RUNBOOK_PHASE_4.md`](./DEPLOYMENT_RUNBOOK_PHASE_4.md) | Phase 4: the manual deploy workflow (Workload Identity Federation, migration jobs, gated rollout, rollback) |
 
 `images/` holds the README screenshots, `diagrams/` the system picture.
 
