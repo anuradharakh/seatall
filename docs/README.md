@@ -10,6 +10,7 @@
 | [`BOOKING_SERVICE_ROLLOUT_PLAN.md`](./BOOKING_SERVICE_ROLLOUT_PLAN.md) | Steps BK1–BK8 to make the booking service durable and wire it into SeatAll | BK1–BK6 done; BK7–BK8 wait for GCP approval |
 | [`AGENT_DESIGN.md`](./AGENT_DESIGN.md) | ReAct vs deterministic; guardrails inside the agent's tools | Current |
 | [`DEPLOYMENT_PLAN.md`](./DEPLOYMENT_PLAN.md) | How SeatAll goes onto GCP: what runs where, blockers, phases (0 repo-only CI and containers, 1 foundations, 2 database, 3 services, 4 delivery pipeline), secrets, GitHub Actions and what it costs | Plan; Phase 0 in the repo, nothing in GCP |
+| [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) | Phase 1 as copy-paste `gcloud` steps: look first, APIs, registry, one service account per service, secrets, a KMS key, Cloud SQL. Placeholders only, safe to publish | Written; nothing run |
 | [`events/README.md`](./events/README.md) | The events service (`apps/events`): five sources (SeatGeek, Choose Chicago, Grok/X, Luma, Muse) into one deduplicated `seatall_events` table, mood search by embeddings, read-only access for the app. Design, build plan, diagrams | Built and tested locally on branch `events`; not deployed |
 | [`ROLLOUT_PLAN.md`](./ROLLOUT_PLAN.md) | Step-by-step build plan, laptop → prod, review-and-approve workflow | Current |
 | [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md) | Happy path TEST_001 ("3 Girls"), acceptance scenarios A/B/C, P0/P1 cases, group chat cases, results log | Current |
