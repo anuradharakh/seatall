@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises:
-See docs/events/EVENTS_IMPLEMENTATION_PLAN.md section 1 for what each table and constraint is for.
+Later migrations renamed and reshaped these tables; the current schema is in docs/events/DESIGN.md section 4.
 """
 from alembic import op
 

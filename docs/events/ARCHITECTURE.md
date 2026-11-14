@@ -1,6 +1,6 @@
 # Events: the design in one page
 
-Status (2026-10-29): **the ingest service is built and tested locally (branch `events`, `apps/events`); the `search_events` tool and chat cards are the next branch; nothing is deployed.** Detail: [`DESIGN.md`](./DESIGN.md) · build status: [`EVENTS_IMPLEMENTATION_PLAN.md`](./EVENTS_IMPLEMENTATION_PLAN.md) section 7 · evidence: [`SPIKE.md`](./SPIKE.md). The full system picture (with icons) is [`../diagrams/seatall-architecture.png`](../diagrams/seatall-architecture.png).
+Status (2026-10-29): **the ingest service is built and tested locally (branch `events`, `apps/events`); the `search_events` tool and chat cards are the next branch; nothing is deployed.** Detail: [`DESIGN.md`](./DESIGN.md). The full system picture (with icons) is [`../diagrams/seatall-architecture.png`](../diagrams/seatall-architecture.png).
 
 ## The idea
 

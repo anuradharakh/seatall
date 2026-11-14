@@ -1,4 +1,4 @@
-"""Design contracts for the whole tool layer and prompt (docs/AGENT_FIX_PLAN.md), checked across EVERY tool and prompt
+"""Design contracts for the whole tool layer and prompt (docs/AGENT_DESIGN.md "The six design rules"), checked across EVERY tool and prompt
 file, so a new tool or line that breaks a rule fails here instead of in a scenario weeks later. No LLM, no database.
 
 A rule today's code still breaks is marked xfail(strict) with the batch that fixes it: once fixed, the marker has to

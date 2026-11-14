@@ -108,3 +108,6 @@ docs/*.xlsx
 .claude/settings.local.json
 .claude/launch.json
 .claude/worktrees/
+
+# Finished plan docs kept on your own machine only (removed from the repo 2026-11-14)
+docs/_archive_local/

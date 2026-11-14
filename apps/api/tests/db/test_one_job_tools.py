@@ -1,4 +1,4 @@
-"""Batch 4d / 4e (docs/AGENT_FIX_PLAN.md): one job per tool. A named place or a bowling alley is votable after one
+"""Design rule 3 (docs/AGENT_DESIGN.md): one job per tool. A named place or a bowling alley is votable after one
 search_places call; rank_venues re-ranks the plan's saved places without a new list; who's coming brings the group's
 remembered hints. No LLM.
 

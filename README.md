@@ -1077,12 +1077,11 @@ Start at [`docs/README.md`](docs/README.md). The ones you'll use most:
 | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | How the system fits together, and the decision log |
 | [`DATA_MODEL.md`](docs/DATA_MODEL.md) | Every table and column (source of truth for the schema) |
 | [`MEMORY.md`](docs/MEMORY.md) | What SeatAll remembers, for how long, and the privacy rules |
-| [`AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) | How the agent and its guarded tools work |
-| [`AGENT_DESIGN_AUDIT.md`](docs/AGENT_DESIGN_AUDIT.md), [`AGENT_FIX_PLAN.md`](docs/AGENT_FIX_PLAN.md) | The agent design audit (routing, Jev, prompts) and the fixes that followed |
+| [`AGENT_DESIGN.md`](docs/AGENT_DESIGN.md) | How the agent and its guarded tools work, and the six design rules every tool follows |
 | [`BOOKING_SERVICE_DATA_MODEL.md`](docs/BOOKING_SERVICE_DATA_MODEL.md) | The booking service's schema |
 | [`ROLLOUT_PLAN.md`](docs/ROLLOUT_PLAN.md) | The build plan and what is done |
 | [`QA_TEST_PLAN.md`](docs/QA_TEST_PLAN.md) | Acceptance scenarios and the results log |
-| [`events/`](docs/events/README.md) | The events service: design, build plan, testing checklist |
+| [`events/`](docs/events/README.md) | The events service: design, one-page architecture, testing checklist |
 | [`apps/moonshot_mood_board/`](apps/moonshot_mood_board/README.md) | The ambiance-scoring experiment behind mood boards |
 | [`apps/api/evals/`](apps/api/evals/README.md) | The evaluation sets and scenario format |
 

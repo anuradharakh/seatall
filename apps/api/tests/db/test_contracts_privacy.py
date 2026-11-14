@@ -1,4 +1,4 @@
-"""Design contract, rule 4 (docs/AGENT_FIX_PLAN.md): genuinely private profile data never reaches the model, whatever
+"""Design contract, rule 4 (docs/AGENT_DESIGN.md "The six design rules"): genuinely private profile data never reaches the model, whatever
 tool returns it. What everyone already sees in the app (who is in the plan, who hasn't answered) is fine. No LLM.
 
 Run with local Postgres up:  make test-db

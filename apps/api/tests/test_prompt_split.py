@@ -1,5 +1,5 @@
 """S24a: the prompt was split into files (identity, rules, tools, strategy) with no change to what the model is told;
-S24c batch 6: the prompt was rewritten on purpose (docs/PROMPT_DRAFT_BATCH6.md, approved by Beste).
+S24c batch 6: the prompt was rewritten on purpose (approved by Beste, 2026-10-25).
 
 tests/fixtures/prompt_after_batch6.txt is the approved text (the S24a original, prompt_before_s24a.txt, is kept for
 the record). Every line in it must appear in the assembled prompt word for word, and nothing new may appear, apart
