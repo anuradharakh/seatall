@@ -8,6 +8,7 @@ from app.persistence import plan_edits, plan_suggestions, rsvp, votes
 from app.persistence import plans as plan_store
 from app.persistence.plan_chat import HTTP_STATUS, PlanActionError
 from app.persistence.votes import VoteError
+from app.security.current_user import CurrentUser, OwnAccount
 
 router = APIRouter(prefix="/api/plans", tags=["plans"])
 _STATUS = {"not_found": 404, "forbidden": 403, "invalid": 422, "conflict": 409}
@@ -72,7 +73,7 @@ class Decision(BaseModel):
 
 
 @router.post("/{plan_id}/votes")
-def post_vote(plan_id: str, body: NewVote, user_id: str):
+def post_vote(plan_id: str, body: NewVote, user_id: CurrentUser):
     try:
         return votes.cast_vote(plan_id, user_id, body.option_id)
     except VoteError as exc:
@@ -80,7 +81,7 @@ def post_vote(plan_id: str, body: NewVote, user_id: str):
 
 
 @router.post("/{plan_id}/remind-votes")
-def post_remind_votes(plan_id: str, user_id: str):
+def post_remind_votes(plan_id: str, user_id: CurrentUser):
     """The organizer's "Remind to vote": an alert to everyone who hasn't voted, once an hour at most."""
     try:
         return votes.remind_to_vote(plan_id, user_id)
@@ -89,7 +90,7 @@ def post_remind_votes(plan_id: str, user_id: str):
 
 
 @router.post("/{plan_id}/again")
-def post_again(plan_id: str, user_id: str):
+def post_again(plan_id: str, user_id: CurrentUser):
     """A past plan's "Plan it again": SeatAll's line with what the plan was, in the group chat or for your private
     chat. Nothing is booked or created (app/chat/again.py)."""
     from app.chat import again
@@ -97,7 +98,7 @@ def post_again(plan_id: str, user_id: str):
 
 
 @router.post("/{plan_id}/rsvp")
-def post_rsvp(plan_id: str, body: NewRsvp, user_id: str):
+def post_rsvp(plan_id: str, body: NewRsvp, user_id: CurrentUser):
     try:
         return rsvp.set_rsvp(plan_id, user_id, body.status)
     except PlanActionError as exc:
@@ -112,12 +113,12 @@ def _act(fn, *args, **kwargs):
 
 
 @router.post("/{plan_id}/suggestions")
-def post_suggestion(plan_id: str, body: NewSuggestion, user_id: str):
+def post_suggestion(plan_id: str, body: NewSuggestion, user_id: CurrentUser):
     return _act(plan_suggestions.create, plan_id, user_id, body.kind, body.proposed_start_at, body.proposed_option_id, body.note)
 
 
 @router.get("/{plan_id}/calendar.ics")
-def calendar_file(plan_id: str, user_id: str):
+def calendar_file(plan_id: str, user_id: CurrentUser):
     """The booked plan as an .ics file (Apple Calendar, Outlook): for people who add it themselves."""
     from app.services import calendar_links
     status, view = plan_store.get_plan_view(plan_id, user_id)
@@ -131,55 +132,55 @@ def calendar_file(plan_id: str, user_id: str):
 
 
 @router.get("/{plan_id}/suggestions")
-def get_suggestions(plan_id: str, user_id: str):
+def get_suggestions(plan_id: str, user_id: CurrentUser):
     return {"suggestions": _act(plan_suggestions.list_for, plan_id, user_id)}
 
 
 @router.post("/{plan_id}/suggestions/{suggestion_id}/accept")
-def accept_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Decision | None = None):
+def accept_suggestion(plan_id: str, suggestion_id: str, user_id: CurrentUser, body: Decision | None = None):
     return _act(plan_suggestions.resolve, plan_id, suggestion_id, user_id, True, body.expected_version if body else None)
 
 
 @router.post("/{plan_id}/suggestions/{suggestion_id}/dismiss")
-def dismiss_suggestion(plan_id: str, suggestion_id: str, user_id: str, body: Decision | None = None):
+def dismiss_suggestion(plan_id: str, suggestion_id: str, user_id: CurrentUser, body: Decision | None = None):
     return _act(plan_suggestions.resolve, plan_id, suggestion_id, user_id, False, body.expected_version if body else None)
 
 
 @router.post("/{plan_id}/budget/{direction}")
-def step_budget(plan_id: str, direction: str, user_id: str):
+def step_budget(plan_id: str, direction: str, user_id: CurrentUser):
     """One budget step cheaper or pricier for this plan (the chat's "Cheaper option" button). Anyone in the plan."""
     return _act(plan_edits.step_budget, plan_id, user_id, direction)
 
 
 @router.post("/{plan_id}/area/near-me")
-def area_near_me(plan_id: str, user_id: str):
+def area_near_me(plan_id: str, user_id: CurrentUser):
     """The plan's area becomes the caller's home area (the chat's "Closer to me" button). Anyone in the plan."""
     return _act(plan_edits.area_near_me, plan_id, user_id)
 
 
 @router.patch("/{plan_id}")
-def patch_plan(plan_id: str, body: PlanDetails, user_id: str):
+def patch_plan(plan_id: str, body: PlanDetails, user_id: CurrentUser):
     """Edit the plan's details (organizer only). Send the version you last saw; a stale one gets 409."""
     return _act(plan_edits.update_details, plan_id, user_id, body.changes, body.expected_version)
 
 
 @router.post("/{plan_id}/reschedule")
-def post_reschedule(plan_id: str, body: Reschedule, user_id: str):
+def post_reschedule(plan_id: str, body: Reschedule, user_id: CurrentUser):
     return _act(plan_edits.reschedule, plan_id, user_id, body.start_at, body.end_at, body.expected_version)
 
 
 @router.post("/{plan_id}/organizer")
-def post_hand_off(plan_id: str, body: HandOff, user_id: str):
+def post_hand_off(plan_id: str, body: HandOff, user_id: CurrentUser):
     return _act(plan_edits.hand_off, plan_id, user_id, body.new_organizer_id, body.expected_version)
 
 
 @router.post("/{plan_id}/cancel-plan")
-def post_cancel_plan(plan_id: str, body: CancelPlan, user_id: str):
+def post_cancel_plan(plan_id: str, body: CancelPlan, user_id: CurrentUser):
     return _act(plan_edits.cancel_plan, plan_id, user_id, body.with_booking, body.expected_version)
 
 
 @router.post("/{plan_id}/book")
-def book_plan(plan_id: str, body: BookRequest, user_id: str):
+def book_plan(plan_id: str, body: BookRequest, user_id: CurrentUser):
     """Book a venue for the plan (organizer only), the way the Book button does it.
 
     Without `confirm` nothing is booked: the answer says exactly what would be (venue, day, time, party and
@@ -215,13 +216,13 @@ def book_plan(plan_id: str, body: BookRequest, user_id: str):
 
 
 @router.put("/{plan_id}/availability")
-def put_availability(plan_id: str, body: AvailabilityBody, user_id: str):
+def put_availability(plan_id: str, body: AvailabilityBody, user_id: CurrentUser):
     """Replace the caller's free times for this plan (for people without a calendar, and guests)."""
     return _act(availability_store.set_slots, plan_id, user_id, [s.model_dump() for s in body.slots])
 
 
 @router.get("/{plan_id}/availability")
-def get_availability_for_plan(plan_id: str, user_id: str):
+def get_availability_for_plan(plan_id: str, user_id: CurrentUser):
     """The caller's own free times plus the group-level answer (never anyone else's times)."""
     mine = _act(availability_store.my_slots, plan_id, user_id)
     from app.db.models import Plan
@@ -234,27 +235,27 @@ def get_availability_for_plan(plan_id: str, user_id: str):
 
 
 @router.get("/{plan_id}/free-times")
-def get_free_times(plan_id: str, user_id: str, days: int = 14):
+def get_free_times(plan_id: str, user_id: CurrentUser, days: int = 14):
     """How many of the plan's people are free at each usual start time over the next `days` (counts only)."""
     return _act(availability_store.free_times, plan_id, user_id, days)
 
 
 @router.get("/{plan_id}/nearby")
-def get_nearby(plan_id: str, user_id: str):
+def get_nearby(plan_id: str, user_id: CurrentUser):
     """Nearby places with a table for the plan's day, time and party (C14): looked up, nothing saved."""
     from app.services import nearby
     return _act(nearby.find, plan_id, user_id)
 
 
 @router.post("/{plan_id}/nearby/{place_id}")
-def pick_nearby(plan_id: str, place_id: str, user_id: str):
+def pick_nearby(plan_id: str, place_id: str, user_id: CurrentUser):
     """Add a nearby place to the plan; a guest's pick is suggested to the organizer too."""
     from app.services import nearby
     return _act(nearby.pick, plan_id, user_id, place_id)
 
 
 @router.post("/{plan_id}/complete")
-def complete_plan(plan_id: str, user_id: str, background: BackgroundTasks):
+def complete_plan(plan_id: str, user_id: CurrentUser, background: BackgroundTasks):
     """The organizer marks a booked plan as done; SeatAll then learns from it in the background."""
     from sqlalchemy import func
     from app.db.models import Plan

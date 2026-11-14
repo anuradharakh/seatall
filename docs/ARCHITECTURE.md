@@ -35,7 +35,7 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 | Plans tab, "My Plans": invitations (Accept / Decline), upcoming, drafts, can't make it (`MyPlansScreen.tsx`) | Built | Photos |
 | Google Calendar free/busy (tokens encrypted, reconnect banner) | Built (Google "testing" mode) | Contacts import |
 | Add a booked plan to your calendar: a pre-filled Google Calendar link and an `.ics` file (`calendar_links.py`) | Built | Writing the event straight into connected calendars (needs a write scope and an event-id table) |
-| Login | Email + password for five people, a cookie session, a login screen (S12a, S12c). **The API still takes `user_id` from the URL** until S12b moves every route to the cookie | The API reads the user from the session only; production accounts (S12d) |
+| Login | Email + password for five people, a cookie session, a login screen (S12a, S12c). The API reads the user from the cookie on every route (S12b); the `user_id` URL fallback is off by default and never on in production | Production accounts (S12d) |
 | Cloud deployment (Cloud SQL, Cloud Run) | **Not built**: needs explicit approval (S11, S13, BK7) | |
 | Checking table availability **before** showing options | **Not built**: tables are checked after a venue is picked | Planned next, with lunch/brunch slots |
 | Agent reads the chat it is not mentioned in (answers only when mentioned) | Built | |
@@ -430,7 +430,7 @@ flowchart TB
 
 | Area | Today | Planned |
 |---|---|---|
-| Login | A login screen (email + the shared password in `SEATALL_PASSWORD`) for five people; a cookie session. The API still accepts `user_id` in the URL outside production until S12b | The API reads the user from the session only (S12b); no Google sign-in |
+| Login | A login screen (email + the shared password in `SEATALL_PASSWORD`) for five people; a cookie session. Every route reads the cookie (S12b); `user_id` in the URL is ignored unless `SEATALL_ALLOW_USER_ID_PARAM=true` (tests only) | Production accounts (S12d); no Google sign-in |
 | Service-to-service | The backend sends `X-Service-Key`; the booking service refuses callers without it outside local development | Cloud Run identity tokens |
 | Booking service guards | Debug reset/state off when `BOOKING_ENV=prod`; CORS closed; venue-cancel demo tool only with `BOOKING_DEMO_TOOLS` | |
 | Calendar | Free/busy scope only, tokens encrypted (local key; Cloud KMS in prod), signed OAuth state, reconnect banner | |

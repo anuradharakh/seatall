@@ -12,6 +12,7 @@ import {
   Linking,
 } from "react-native";
 
+import { notifySignedOut } from "../services/authApi";
 import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { AgainPrompt, Message, Place, PrivateChat, Reservation, User } from "../types";
@@ -208,6 +209,7 @@ export default function ChatScreen({
     try {
       const res = await fetch(`${API_BASE_URL}/chat/stream`, {
         method: "POST",
+        credentials: "include",                     // the session cookie says who is sending (the user_id in the body is ignored)
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           group_id: conversationId,
@@ -221,6 +223,7 @@ export default function ChatScreen({
         }),
       });
 
+      if (res.status === 401) { notifySignedOut(); return; }       // the session ended: back to the sign-in screen
       // Streaming path (web / any client whose fetch exposes a readable body).
       const reader = (res as any).body?.getReader?.();
       if (reader) {

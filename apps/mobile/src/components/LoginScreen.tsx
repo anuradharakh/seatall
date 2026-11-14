@@ -6,7 +6,6 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 
 import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { User } from "../types";
 import { AvatarStack, toneFor } from "./ui";
 
 // The landing screen (the v2 design handoff, screen 1) with sign-in: email and password, nothing else (S12; no Google sign-in and no sign-up,
@@ -14,7 +13,6 @@ import { AvatarStack, toneFor } from "./ui";
 // The design's "See which friends are here" (contacts sync) was dropped (docs/READINESS_PLAN.md C3).
 
 type Props = {
-  users: User[];
   /** Resolves to the server's message when the sign-in failed, or null when it worked. */
   onSignIn: (email: string, password: string) => Promise<string | null>;
 };
@@ -46,7 +44,7 @@ function WarmBackground() {
   );
 }
 
-export default function LoginScreen({ users, onSignIn }: Props) {
+export default function LoginScreen({ onSignIn }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
   const [email, setEmail] = useState("");
@@ -60,7 +58,8 @@ export default function LoginScreen({ users, onSignIn }: Props) {
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/stats/seated`).then((r) => r.json()).then((d) => setSeated(d.people)).catch(() => setSeated(null));
   }, []);
-  const faces = users.slice(0, 4).map((u) => ({ name: u.name, avatar_tone: toneFor(u.name) }));
+  // Before anyone signs in the app knows nobody, so these faces are only decoration.
+  const faces = ["Ana", "Ben", "Cleo", "Dev"].map((name) => ({ name, avatar_tone: toneFor(name) }));
 
   const ready = email.trim().length > 0 && password.length > 0 && !busy;
   const submit = async () => {

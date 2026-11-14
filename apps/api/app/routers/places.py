@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from app.data import directory
 from app.services import place_photos
+from app.security.current_user import CurrentUser, OwnAccount
 
 router = APIRouter(prefix="/api/places", tags=["places"])
 
@@ -13,7 +14,7 @@ NONE = "private, max-age=3600"        # and remembers "no photo" for an hour
 
 
 @router.get("/photo")
-def get_photo(place_id: str, user_id: str, w: int = 600):
+def get_photo(place_id: str, user_id: CurrentUser, w: int = 600):
     """Redirect to the place's first photo; 404 (the app shows its placeholder) when there is none."""
     if user_id not in directory.USERS:
         raise HTTPException(status_code=403, detail="Unknown user")

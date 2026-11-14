@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.chat import dispatch, reads, reply_classifier, service
 from app.chat.service import ChatError
 from app.memory import moods
+from app.security.current_user import CurrentUser, OwnAccount
 
 router = APIRouter(prefix="/api/conversations", tags=["chat"])
 
@@ -28,7 +29,7 @@ def _raise(exc: ChatError):
 
 
 @router.post("/{conversation_id}/messages")
-def post_message(conversation_id: str, body: NewMessage, user_id: str, background: BackgroundTasks):
+def post_message(conversation_id: str, body: NewMessage, user_id: CurrentUser, background: BackgroundTasks):
     try:
         message, created, kind = service.post_message(user_id, conversation_id, body.text, body.client_msg_id)
     except ChatError as exc:
@@ -47,7 +48,7 @@ def post_message(conversation_id: str, body: NewMessage, user_id: str, backgroun
 
 
 @router.get("/{conversation_id}/messages")
-def get_messages(conversation_id: str, user_id: str, before: int | None = None, limit: int = service.DEFAULT_PAGE):
+def get_messages(conversation_id: str, user_id: CurrentUser, before: int | None = None, limit: int = service.DEFAULT_PAGE):
     try:
         return service.list_messages(user_id, conversation_id, before, limit)
     except ChatError as exc:
@@ -55,7 +56,7 @@ def get_messages(conversation_id: str, user_id: str, before: int | None = None, 
 
 
 @router.post("/{conversation_id}/read")
-def post_read(conversation_id: str, user_id: str, body: MarkRead | None = None):
+def post_read(conversation_id: str, user_id: CurrentUser, body: MarkRead | None = None):
     """Mark the chat read up to a message (unread counts, UX refresh B1). Only people in the chat."""
     try:
         return reads.mark_read(user_id, conversation_id, body.up_to if body else None)

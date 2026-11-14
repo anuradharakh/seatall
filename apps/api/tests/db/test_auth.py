@@ -150,8 +150,10 @@ def test_the_cookie_decides_who_a_request_is_from_not_the_url(client):
 
 def test_without_a_cookie_the_old_url_parameter_works_only_when_allowed(client, monkeypatch):
     c = probe_app()
-    monkeypatch.delenv("SEATALL_ALLOW_USER_ID_PARAM", raising=False)
-    assert c.get("/who", params={"user_id": "abc"}).json() == {"id": "abc"}       # local default
+    monkeypatch.setenv("SEATALL_ALLOW_USER_ID_PARAM", "true")
+    assert c.get("/who", params={"user_id": "abc"}).json() == {"id": "abc"}
+    monkeypatch.delenv("SEATALL_ALLOW_USER_ID_PARAM")
+    assert c.get("/who", params={"user_id": "abc"}).status_code == 401           # off by default
     monkeypatch.setenv("SEATALL_ALLOW_USER_ID_PARAM", "false")
     assert c.get("/who", params={"user_id": "abc"}).status_code == 401
     monkeypatch.setenv("SEATALL_ALLOW_USER_ID_PARAM", "true")

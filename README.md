@@ -1041,7 +1041,7 @@ make eval-yes         # yes-check accuracy with real Jev
 1. **Cost per turn.** A turn makes 4–7 LLM calls; latency and cost are real.
 2. **Less predictable step order.** ReAct lets the model choose the order; guards keep it safe, not deterministic.
 3. **Demo booking only.** No real reservation is ever made.
-4. **Simple login only.** Five people sign in with an email and one shared password (no Google sign-in, no sign-up); the API still accepts `user_id` in the URL outside production until every route reads the session cookie (S12b).
+4. **Simple login only.** Five people sign in with an email and one shared password (no Google sign-in, no sign-up); every API route reads the session cookie.
 5. **Local only.** Cloud SQL and Cloud Run deployment are designed but not built.
 6. **Chicago only** for the pilot.
 7. **Tables checked late for named venues.** `scout_venues` checks new suggestions first, but a venue the user names is checked only after it is picked.

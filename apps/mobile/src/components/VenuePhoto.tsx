@@ -10,8 +10,9 @@ import { StyleSheet, View } from "react-native";
 import { API_BASE_URL } from "../constants/api";
 import { useSession } from "../session";
 
-export function venuePhotoUrl(userId: string, placeId: string, width = 600) {
-  return `${API_BASE_URL}/api/places/photo?${new URLSearchParams({ place_id: placeId, user_id: userId, w: String(width) })}`;
+// The photo route needs a sign-in; the browser sends the session cookie with the image request (the argument is kept for the callers).
+export function venuePhotoUrl(_userId: string, placeId: string, width = 600) {
+  return `${API_BASE_URL}/api/places/photo?${new URLSearchParams({ place_id: placeId, w: String(width) })}`;
 }
 
 export function VenuePhoto({ placeId, width = 600, shade }: { placeId?: string | null; width?: number; shade?: boolean }) {

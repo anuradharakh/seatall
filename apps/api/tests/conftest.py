@@ -1,4 +1,11 @@
+import os
+
 import pytest
+
+# The API reads who is calling from the session cookie. Most tests are about something else and say who they are with `user_id` in the URL,
+# which the API accepts only when this is on (off by default, never on in production). It is set here, once, because module-scoped fixtures call
+# the API too, before any per-test setup runs. The sign-in tests switch it off for themselves.
+os.environ["SEATALL_ALLOW_USER_ID_PARAM"] = "true"
 
 
 @pytest.fixture(autouse=True)

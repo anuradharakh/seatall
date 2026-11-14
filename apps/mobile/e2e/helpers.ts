@@ -2,6 +2,8 @@ import { expect, Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { data } from "./seed";
+
 const API = process.env.E2E_API_URL ?? "http://localhost:8080";
 const API_DIR = join(__dirname, "..", "..", "api");
 
@@ -17,8 +19,7 @@ export function credentialsFor(handle: string): { email: string; password: strin
 
 /** Sign in as a person the way the app does: the email and password go to the API, which sets the session cookie in this browser. */
 export async function signInAs(page: Page, userId: string, path = "/home") {
-  const users: { user_id: string; handle: string }[] = await (await page.request.get(`${API}/users`)).json();
-  const handle = users.find((u) => u.user_id === userId)?.handle;
+  const handle = Object.entries(data().people).find(([, id]) => id === userId)?.[0];      // the seeded people, by id
   if (!handle) throw new Error(`no seeded person has the id ${userId}`);
   const res = await page.request.post(`${API}/api/auth/login`, { data: credentialsFor(handle) });
   expect(res.ok(), `signing in as ${handle}`).toBeTruthy();

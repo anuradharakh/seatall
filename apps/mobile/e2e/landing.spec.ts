@@ -23,9 +23,9 @@ test("sign in from the landing screen and land on Home", async ({ page }) => {
 });
 
 test("a wrong password says so plainly and stays on the landing screen", async ({ page }) => {
-  const { email } = credentialsFor("minhae");
+  // an email nobody has: the answer is the same as for a wrong password, and no real account collects a failed attempt (five in a row lock it)
   await page.goto("/");
-  await page.locator(tid("login-email")).fill(email);
+  await page.locator(tid("login-email")).fill("nobody@example.com");
   await page.locator(tid("login-password")).fill("not-the-password");
   await page.locator(tid("login-submit")).click();
   await expect(page.locator(tid("login-error"))).toHaveText("Email or password is wrong");

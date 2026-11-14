@@ -6,7 +6,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { API_BASE_URL } from "./constants/api";
-import { login, logout, whoAmI } from "./services/authApi";
+import { login, logout, setSignedOutHandler, whoAmI } from "./services/authApi";
 import { getMyPlans, getPlan } from "./services/chatApi";
 import { AgainPrompt, PlanSummary, PrivateChat, User } from "./types";
 
@@ -49,42 +49,50 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [again, setAgain] = useState<AgainPrompt | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanSummary>>({});
 
+  // The list of people is only for the signed-in (the server refuses it otherwise); the app finds yourself in it.
+  const loadUsers = useCallback(
+    () => fetch(`${API_BASE_URL}/users`, { credentials: "include" }).then((res) => (res.ok ? (res.json() as Promise<User[]>) : [])).catch(() => [] as User[]),
+    [],
+  );
+
   useEffect(() => {
     forgetOldPick();
-    Promise.all([
-      fetch(`${API_BASE_URL}/users`).then((res) => res.json() as Promise<User[]>).catch(() => [] as User[]),
-      whoAmI(),
-    ])
-      .then(([list, me]) => {
+    whoAmI()
+      .then(async (me) => {
+        if (!me) return;
+        const list = await loadUsers();
         setUsers(list);
-        setUser(me ? list.find((u) => u.user_id === me.id) ?? null : null);
+        setUser(list.find((u) => u.user_id === me.id) ?? null);
       })
       .finally(() => setReady(true));
-  }, []);
+  }, [loadUsers]);
 
   const signIn = useCallback(async (email: string, password: string): Promise<string | null> => {
     const result = await login(email, password);
     if ("error" in result) return result.error;
-    let list = users;
-    let person = list.find((u) => u.user_id === result.user.id);
-    if (!person) {                                   // the list was empty (the server was down at load): fetch it again
-      list = await fetch(`${API_BASE_URL}/users`).then((r) => r.json() as Promise<User[]>).catch(() => [] as User[]);
-      setUsers(list);
-      person = list.find((u) => u.user_id === result.user.id);
-    }
+    const list = await loadUsers();
+    setUsers(list);
+    const person = list.find((u) => u.user_id === result.user.id);
     if (!person) return "Signed in, but couldn't load your profile. Please try again.";
     setUser(person);
     return null;
-  }, [users]);
+  }, [loadUsers]);
   const signOut = useCallback(() => {
     logout();
     setUser(null);
+    setUsers([]);
     setStarterText("");
     setStarterMoodId(null);
     setResume(null);
     setAgain(null);
     setPlans({});
   }, []);
+
+  // Any request the server answers with "please sign in" (the session ended) returns to the sign-in screen.
+  useEffect(() => {
+    setSignedOutHandler(signOut);
+    return () => setSignedOutHandler(null);
+  }, [signOut]);
 
   const rememberPlan = useCallback((p: PlanSummary) => setPlans((m) => ({ ...m, [p.id]: p })), []);
   // A plan opened by URL: look it up in this person's current and past plans.

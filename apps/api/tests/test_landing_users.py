@@ -20,7 +20,7 @@ def flat(handle):
 def listed(monkeypatch, people):
     monkeypatch.setattr(main, "MOCK_USERS", {p["user_id"]: flat(p["user_id"]) for p in people})
     monkeypatch.setattr("app.data.directory.USERS", {p["user_id"]: p for p in people})
-    return TestClient(main.app).get("/users").json()
+    return TestClient(main.app).get("/users", params={"user_id": "anyone"}).json()      # the list needs a sign-in; the URL fallback stands in here
 
 
 def test_demo_people_come_first_with_anu_second_and_the_rest_keep_their_order(monkeypatch):

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import os
 import uuid
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse, HTMLResponse
 from sqlalchemy import text
@@ -40,6 +40,7 @@ from app.services.group_resolver import (
     get_group_availability_range,
 )
 from app.data.directory import MOCK_USERS, MOCK_GROUPS
+from app.security.current_user import CurrentUser, OwnAccount, user_from_request
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -48,7 +49,9 @@ async def lifespan(_app):
     await broker.stop()
 
 
-app = FastAPI(title="SeatAll POC API", lifespan=lifespan)
+_prod = os.getenv("SEATALL_ENV", "local").lower() in ("prod", "production")
+app = FastAPI(title="SeatAll POC API", lifespan=lifespan,
+              docs_url=None if _prod else "/docs", redoc_url=None if _prod else "/redoc", openapi_url=None if _prod else "/openapi.json")
 app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(stream_router)
@@ -120,8 +123,8 @@ def _never_filled_in(person: dict) -> bool:
 
 
 @app.get("/users")
-def list_users():
-    """Everyone for the landing screen: the demo people first, each labelled member or guest, with last names."""
+def list_users(me: CurrentUser):
+    """Everyone, once you are signed in (the app looks yourself up here): the demo people first, each labelled member or guest, with last names."""
     from app.data.directory import USERS
     users = []
     for uid, flat in MOCK_USERS.items():
@@ -133,7 +136,7 @@ def list_users():
 
 
 @app.get("/users/{user_id}")
-def get_user(user_id: str):
+def get_user(user_id: OwnAccount):
     profile = get_user_profile(user_id)
     if not profile:
         return {"error": "user_not_found"}
@@ -141,17 +144,17 @@ def get_user(user_id: str):
 
 
 @app.get("/users/{user_id}/groups")
-def get_user_groups(user_id: str):
+def get_user_groups(user_id: OwnAccount):
     return get_user_groups_list(user_id)
 
 
 @app.get("/users/{user_id}/recent-contacts")
-def recent_contacts(user_id: str, limit: int = 8):
+def recent_contacts(user_id: OwnAccount, limit: int = 8):
     return get_recent_contacts(user_id, limit=limit)
 
 
 @app.get("/api/plans/{plan_id}")
-def get_plan(plan_id: str, user_id: str):
+def get_plan(plan_id: str, user_id: CurrentUser):
     """A plan from the database. Only its participants may read it (real login: S12)."""
     from app.services import booking_sync
     booking_sync.reconcile_plan(plan_id)      # picks up a venue-side cancellation (throttled)
@@ -164,7 +167,7 @@ def get_plan(plan_id: str, user_id: str):
 
 
 @app.post("/api/plans/{plan_id}/cancel")
-def cancel_plan_booking(plan_id: str, user_id: str, confirm: bool = False):
+def cancel_plan_booking(plan_id: str, user_id: CurrentUser, confirm: bool = False):
     """Cancel the plan's booking (organizer only). Without confirm=true it only
     previews the cancellation policy and fee."""
     from app.services import booking_flow
@@ -177,7 +180,7 @@ def cancel_plan_booking(plan_id: str, user_id: str, confirm: bool = False):
 
 
 @app.post("/api/demo/plans/{plan_id}/venue-cancel")
-def demo_venue_cancel(plan_id: str, user_id: str, reason: str | None = None):
+def demo_venue_cancel(plan_id: str, user_id: CurrentUser, reason: str | None = None):
     """Demo only (SEATALL_DEMO_TOOLS): the venue cancels this plan's reservation. SeatAll notices right away,
     tells the group, and puts the plan back to planning so the agent can offer another table."""
     from app.services import booking_provider, booking_sync
@@ -205,7 +208,7 @@ def demo_venue_cancel(plan_id: str, user_id: str, reason: str | None = None):
 
 
 @app.get("/availability")
-def availability(user_ids: str, days_ahead: int = 7):
+def availability(me: CurrentUser, user_ids: str, days_ahead: int = 7):
     """Generic availability for one or many users (comma-separated user_ids)."""
     ids = [u.strip() for u in user_ids.split(",") if u.strip()]
     return get_availability(ids, days_ahead=days_ahead)
@@ -225,8 +228,9 @@ def _known_user(user_id: str) -> None:
 
 
 @app.post("/chat")
-def chat(req: ChatRequest):
+def chat(req: ChatRequest, request: Request):
     from app.agents.runner import run_agent
+    req.user_id = user_from_request(request, req.user_id)           # the signed-in person, whatever the body says
     _known_user(req.user_id)
     try:
         result = run_agent(req.user_id, req.group_id, req.message, req.user_timezone)
@@ -250,10 +254,11 @@ def _sse(payload: dict) -> str:
 
 
 @app.post("/chat/stream")
-def chat_stream(req: ChatRequest):
+def chat_stream(req: ChatRequest, request: Request):
     """Same agent as /chat, but streams each real step as the agent runs (Server-Sent Events), then a final
     'result' event with the reply and venues. A turn that fails ends with an 'error' event, not a broken stream."""
     from app.agents.runner import run_agent_stream
+    req.user_id = user_from_request(request, req.user_id)           # the signed-in person, whatever the body says
     _known_user(req.user_id)
     message, shown = req.message, None
     if req.again_plan_id:

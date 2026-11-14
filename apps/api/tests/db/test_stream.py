@@ -30,9 +30,10 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def start_server(db_url: str, heartbeat: str = "25") -> tuple[subprocess.Popen, str]:
+def start_server(db_url: str, heartbeat: str = "25", url_user: bool = True) -> tuple[subprocess.Popen, str]:
     port = _free_port()
-    env = {**os.environ, "DATABASE_URL": db_url, "SEATALL_HEARTBEAT_SECONDS": heartbeat}
+    env = {**os.environ, "DATABASE_URL": db_url, "SEATALL_HEARTBEAT_SECONDS": heartbeat,
+           "SEATALL_ALLOW_USER_ID_PARAM": "true" if url_user else "false"}          # these tests name the user in the URL; the sign-in tests cover the cookie
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "main:app", "--port", str(port)], cwd=API_DIR,
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
@@ -134,6 +135,27 @@ def test_reconnect_replays_what_was_missed(server, other_member):
 
 def test_unknown_user_cannot_open_a_stream(server):
     assert httpx.get(f"{server}/api/me/stream", params={"user_id": str(uuid.uuid4())}, timeout=3).status_code == 403
+
+
+def test_the_stream_opens_with_the_session_cookie_and_not_without_one(seeded, test_db_url):
+    """A real API process with the old user_id fallback off (as in production): the cookie alone opens the stream."""
+    from sqlalchemy import select
+    from app.db.models import User
+    from app.db.session import session_scope
+    from scripts.seed import set_login_passwords
+    set_login_passwords("test-password-123")
+    with session_scope() as s:
+        email = s.scalar(select(User.email).where(User.handle == "alberto"))
+    proc, url = start_server(test_db_url, heartbeat="1", url_user=False)
+    try:
+        with httpx.Client(base_url=url, timeout=5) as c:
+            assert c.post("/api/auth/login", json={"email": email, "password": "test-password-123"}).status_code == 200
+            with c.stream("GET", "/api/me/stream") as r:
+                assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+        assert httpx.get(f"{url}/api/me/stream", timeout=3).status_code == 401
+        assert httpx.get(f"{url}/api/me/stream", params={"user_id": ALBERTO}, timeout=3).status_code == 401      # the URL alone is not enough
+    finally:
+        proc.terminate()
 
 
 def test_a_post_on_one_server_reaches_a_member_connected_to_another(seeded, test_db_url, other_member):

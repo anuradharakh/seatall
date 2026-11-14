@@ -11,7 +11,7 @@ const listeners = new Set<Listener>();
 
 function open(userId: string) {
   if (typeof EventSource === "undefined") return; // the app ships as a web app
-  source = new EventSource(`${API_BASE_URL}/api/me/stream?user_id=${encodeURIComponent(userId)}`);
+  source = new EventSource(`${API_BASE_URL}/api/me/stream`, { withCredentials: true });      // the session cookie says who
   streamUser = userId;
   source.onmessage = (e) => {
     try {

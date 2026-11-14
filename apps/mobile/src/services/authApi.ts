@@ -4,6 +4,11 @@ import { API_BASE_URL } from "../constants/api";
 
 export type SignedIn = { id: string; handle: string; display_name: string; full_name: string };
 
+// Any request that comes back "please sign in" (the session ended) tells the app, which returns to the sign-in screen.
+let onSignedOut: (() => void) | null = null;
+export const setSignedOutHandler = (fn: (() => void) | null) => { onSignedOut = fn; };
+export const notifySignedOut = () => onSignedOut?.();
+
 async function send(path: string, init?: RequestInit) {
   return fetch(`${API_BASE_URL}${path}`, { credentials: "include", headers: { "Content-Type": "application/json" }, ...init });
 }
