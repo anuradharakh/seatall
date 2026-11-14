@@ -90,7 +90,7 @@ for sa in "$SA_API" "$SA_EVENTS"; do bind "$sa" roles/aiplatform.user; done     
 
 Check: `gcloud projects get-iam-policy "$PROJECT_ID" --flatten=bindings --filter="bindings.members:serviceAccount:seatall-" --format="table(bindings.role,bindings.members)"`
 
-The deployer's roles come in Phase 4, when the deploy workflow exists.
+The deployer's roles come in Phase 4 ([`DEPLOYMENT_RUNBOOK_PHASE_4.md`](./DEPLOYMENT_RUNBOOK_PHASE_4.md)), when the deploy workflow is switched on.
 
 ## 5. Secrets: create them empty, then grant each service only its own
 

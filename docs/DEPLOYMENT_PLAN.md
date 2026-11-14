@@ -35,7 +35,7 @@ order of work. Target is one environment, GCP prod, proven locally first (decisi
 
 **Phase 3: services (S13 and BK7, approval).** Deploy booking (private), then the API (CPU always allocated; it serves the web app too), then the events job and the Muse webhook. Smoke test through the real URLs. Write the rollback: redeploy the previous image tag (Cloud Run keeps revisions), restore the database from the backup.
 
-**Phase 4: delivery pipeline.** See section 5.
+**Phase 4: delivery pipeline (written, not enabled).** `.github/workflows/deploy.yml` and [`DEPLOYMENT_RUNBOOK_PHASE_4.md`](./DEPLOYMENT_RUNBOOK_PHASE_4.md): a manually started workflow that builds the images, runs the migrations as Cloud Run jobs, deploys each service with no traffic, checks `/health/ready` at a test address and only then moves traffic. It stays switched off (`DEPLOY_ENABLED`) until one manual deploy (Phase 3) has worked end to end. See section 5.
 
 **Phase 5: events in production.** Run the ingest job by hand first; the daily Scheduler trigger only after the data terms are settled. Create the Muse URLs with `scripts.muse_show_urls` against the production database (they are shown once).
 
@@ -62,7 +62,7 @@ With `SEATALL_ENV=prod` the API checks its settings once at start (`app/startup_
 | Stage | Workflow | When | GCP access |
 |---|---|---|---|
 | CI | `ci.yml` (in the repo) | every PR and push to `master` | none |
-| Build and push images | `deploy.yml` (later) | manual, on `master` | Workload Identity Federation: GitHub proves who it is to GCP, no key file is stored |
+| Build and push images | `deploy.yml` (written, off until `DEPLOY_ENABLED`) | manual, on `master` | Workload Identity Federation: GitHub proves who it is to GCP, no key file is stored |
 | Deploy to Cloud Run | same workflow | same run, after the images are pushed | a deployer service account that can only deploy these services |
 | Migrations | same workflow, as a step before the new revision takes traffic | same run | Cloud SQL Client |
 
