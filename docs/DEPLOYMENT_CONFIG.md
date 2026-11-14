@@ -1,0 +1,70 @@
+# Production configuration: what every service needs, and what is missing
+
+Read this with [`DEPLOYMENT_PLAN.md`](./DEPLOYMENT_PLAN.md) section 4. It was made by reading the code (2026-11-14), not by running anything in GCP.
+Secret **names** (Secret Manager) and **environment variable names** (what the code reads) are not always the same; the tables show both.
+
+## 1. Settings per service
+
+**Secret** = comes from Secret Manager. **Plain** = an ordinary environment variable on the Cloud Run service.
+
+### API (`seatall-api`)
+
+| Environment variable | Kind | Value in production | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | Secret | role `seatall_app`, `postgresql+psycopg://…` | The API refuses to start without it |
+| `EVENTS_READER_DATABASE_URL` | Secret | role `events_reader` | **Gap 5:** if missing, the API silently falls back to a local address |
+| `BOOKING_PROVIDER_URL` | Plain | the booking service's URL | |
+| `BOOKING_PROVIDER_KEY` | Secret | same value as the booking service's `BOOKING_API_KEY` | Secret name `BOOKING_API_KEY`, variable name differs |
+| `JEV_API` | Secret | the TypeSafe key | Secret name `JEV_API_KEY` in the plan; the code reads `JEV_API`. Without it every Jev use falls back to plain rules |
+| `GOOGLE_PLACES_API_KEY` | Secret | | |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Secret | the Calendar OAuth client | **Gap 3:** not in the plan's secret table |
+| `GOOGLE_OAUTH_REDIRECT_URI` | Plain | `https://<api-url>/calendar/google/callback` | Must also be added to the OAuth client in the Google console |
+| `SEATALL_OAUTH_STATE_SECRET` | Secret | a long random string | **Gap 3.** Required when `SEATALL_ENV=prod` (never generated there) |
+| `SEATALL_KMS_KEY` | Plain | `projects/<id>/locations/<region>/keyRings/seatall/cryptoKeys/calendar-tokens` | Required when `SEATALL_ENV=prod` |
+| `SEATALL_ENV` | Plain | `prod` | Refuses the local encryption key and a generated state secret |
+| `GCP_PROJECT_ID`, `GCP_LOCATION` | Plain | project id, `us-central1` | Vertex AI (Gemini, embeddings) through the service account, no key |
+| `GEMINI_MODEL` | Plain | `gemini-2.5-flash` | |
+| `SEATALL_DEMO_TOOLS` | Plain | **unset or `false`** | The demo venue-cancel endpoint; the local `.env.example` sets it `true` |
+| `LANGSMITH_TRACING` | Plain | `false` until Gap 9 is settled | |
+| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | Secret / Plain | | Only if tracing is on |
+| `SEATALL_NWS_USER_AGENT` | Plain | an identifying agent string, never a person's email | |
+
+The thresholds and switches (`SEATALL_GATE`, `SEATALL_YES_GATE`, `SEATALL_ROUTING`, …) have working defaults; leave them unset.
+
+### Booking service (`seatall-booking`)
+
+| Environment variable | Kind | Value | Notes |
+|---|---|---|---|
+| `BOOKING_ENV` | Plain | `prod` | Turns off debug and reset endpoints; refuses to start without the two below |
+| `BOOKING_DATABASE_URL` | Secret | role `booking_app` | |
+| `BOOKING_API_KEY` | Secret | a long random string | Every caller must send it as `X-Service-Key` |
+| `BOOKING_DEMO_TOOLS` | Plain | unset | Off unless set when not local |
+| `BOOKING_CORS_ORIGINS` | Plain | unset | Only the API calls it, server to server |
+
+### Events (`seatall-events`: the ingest job and the Muse webhook)
+
+| Environment variable | Kind | Value | Notes |
+|---|---|---|---|
+| `EVENTS_ENV` | Plain | `prod` (already set in the image) | Refuses to start without its database URL |
+| `EVENTS_DATABASE_URL` | Secret | role `events_app` | |
+| `XAI_API_KEY`, `SEATGEEK_CLIENT_ID` | Secret | | Grok costs money per call: keep `GROK_SPEND_CAP_USD` at its default |
+| `LUMA_OAUTH` and `LUMA_TOKEN_STORE=gcp`, `LUMA_TOKEN_SECRET` | Secret / Plain | | The Luma sign-in is renewed and written back to Secret Manager |
+| `GCP_PROJECT_ID`, `GCP_LOCATION` | Plain | | Embeddings through Vertex AI |
+| `EVENTS_SCOPE`, `EVENTS_RADIUS_MILES`, `EVENTS_MIN_DAYS_AHEAD` | Plain | defaults (`friends`, 30, 1) | |
+
+### Web (`seatall-web`)
+
+No runtime settings. `EXPO_PUBLIC_API_BASE_URL` is a **build argument** (the address is baked into the files), so the web image must be rebuilt if the API's address changes.
+
+## 2. Gaps found (to fix before or during deployment)
+
+1. **The booking service cannot be private yet.** The plan says the API calls it "with an ID token, plus its service key", but the API only sends `X-Service-Key` (`apps/api/app/services/booking_provider.py`). A Cloud Run service that requires sign-in rejects that. Either the API adds a Google ID token to its calls (a small code change, `google.oauth2.id_token`), or the booking service is deployed reachable by URL and protected by the service key alone (it is a demo provider, but then it is public). Decide in Phase 3; the runbook shows both.
+2. **The nudges have no home in the plan.** The reminders and the weather warning run from `python -m scripts.run_agent_triggers once` (`make triggers` locally). In production this needs a Cloud Run job on the API image plus a Cloud Scheduler trigger every few minutes. Without it nobody is nudged.
+3. **Secrets missing from the plan's table:** `SEATALL_OAUTH_STATE_SECRET`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (and `LANGSMITH_API_KEY` if tracing stays on). Without the first, the API will not start with `SEATALL_ENV=prod`.
+4. **Names that differ:** secret `JEV_API_KEY` is read as `JEV_API`; secret `BOOKING_API_KEY` is read as `BOOKING_PROVIDER_KEY` by the API and as `BOOKING_API_KEY` by the booking service. Map them when you attach secrets to the service.
+5. **A missing events reader URL is silent.** `apps/api/app/services/events_search.py` falls back to the local `events_reader@localhost` address, so a forgotten secret shows up as event search failing at runtime, not as a failed start. Check it after the first deploy.
+6. **CORS allows every origin, with credentials** (`apps/api/main.py`). Harmless while `user_id` is in the URL, but once login exists it should list only the web app's address.
+7. **The demo switch must be off.** `SEATALL_DEMO_TOOLS` is `true` in the local example.
+8. **Database connections.** The API holds several pools (`DB_POOL_SIZE`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE`), the booking service and events job hold their own, and every extra Cloud Run instance multiplies them. Keep the API at one to two instances at first, and compare the total with the instance's `max_connections`.
+9. **Traces and privacy.** LangSmith receives the full prompts and tool results. Until private details are redacted before they leave, leave tracing off in production.
+10. **Login (S12)** is still the blocker for any public address.

@@ -144,26 +144,29 @@ Changes: creates a billed instance (the main cost of the deployment; the smalles
 ```bash
 gcloud sql instances create seatall-db \
   --database-version=POSTGRES_16 --edition=ENTERPRISE --tier=db-custom-1-3840 --region="$REGION" \
-  --backup-start-time=03:00 --enable-point-in-time-recovery \
-  --no-assign-ip --network=default          # private address only; see the note below
+  --backup-start-time=03:00 --enable-point-in-time-recovery
 gcloud sql databases create seatall --instance=seatall-db
 ```
 
-Note on networking: `--no-assign-ip` needs a private-services connection on the VPC, and Cloud Run then reaches the database through a VPC connector
-or direct VPC egress. If that is more setup than you want for the first deploy, the alternative is Cloud Run's built-in Cloud SQL connection
-(`--add-cloudsql-instances`), which uses the instance connection name over an authenticated socket and does not need a public IP either; decide in Phase 2.
+Networking: the instance gets a public address but **no authorized networks**, so nothing can connect directly. Every connection goes through the
+Cloud SQL Auth Proxy (from your laptop in Phase 2) or Cloud Run's built-in Cloud SQL connection (the services), and both are checked against IAM
+(`roles/cloudsql.client`). A private-only instance (`--no-assign-ip` plus a VPC connection) is stricter but needs a VPC connector, and your laptop could
+not reach it for the migrations; it is a reasonable later step. Do not add `0.0.0.0/0` to authorized networks.
 
-Database users, one per role the code expects. Passwords are prompted, never typed into the command:
+Database users. Only two are made here; the other three roles (`booking_app`, `events_app`, `events_reader`) are created, with the password taken from
+their connection URL, by the setup scripts in Phase 2, so do not create those with `gcloud`. Passwords are prompted, never typed into the command:
 
 ```bash
-for u in seatall_app booking_app events_app events_reader; do
-  read -rs -p "password for $u: " PW; echo
-  gcloud sql users create "$u" --instance=seatall-db --password="$PW"; unset PW
-done
+read -rs -p "password for the built-in admin user postgres: " PW; echo
+gcloud sql users set-password postgres --instance=seatall-db --password="$PW"; unset PW      # used only for setup, from your own machine
+
+read -rs -p "password for seatall_app: " PW; echo
+gcloud sql users create seatall_app --instance=seatall-db --password="$PW"; unset PW        # the API's role
 ```
 
-Put each connection URL into its secret from step 5. pgvector is switched on per database with `CREATE EXTENSION vector;` (run by the migrations in Phase 2).
-Role grants and schemas come from `apps/events/scripts/setup_database.py` and the booking setup script, not from here.
+Choose the passwords for `booking_app`, `events_app` and `events_reader` now too (a password manager is fine), and put the full connection URLs into
+their secrets from step 5. Phase 2 reads the passwords out of those URLs. `postgres` is the Cloud SQL admin (member of `cloudsqlsuperuser`); no service
+ever gets its password.
 
 Check: `gcloud sql instances describe seatall-db --format="value(state,settings.backupConfiguration.enabled)"` prints `RUNNABLE True`.
 
