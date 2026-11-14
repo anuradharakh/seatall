@@ -6,10 +6,13 @@ turn those into a message the agent can act on.
 """
 
 import os
+import threading
 
 import requests
 
 TIMEOUT = float(os.getenv("BOOKING_PROVIDER_TIMEOUT", "10"))
+_token_lock = threading.Lock()
+_credentials = {}   # audience -> Google ID-token credentials (refreshed before they expire)
 
 
 class ProviderUnavailable(Exception):
@@ -28,10 +31,35 @@ def _base() -> str:
     return os.getenv("BOOKING_PROVIDER_URL", "http://localhost:8090").rstrip("/")
 
 
+def _id_token() -> str | None:
+    """A Google ID token for the provider, when BOOKING_PROVIDER_AUTH=google (Cloud Run: the provider is private, so
+    its address only answers callers who show a token for it). Off by default: local runs send no token. The token
+    comes from Cloud Run's metadata server (no key file) and is reused until it is about to expire."""
+    if os.getenv("BOOKING_PROVIDER_AUTH", "").lower() != "google":
+        return None
+    audience = _base()
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2 import id_token
+        with _token_lock:
+            creds = _credentials.get(audience)
+            if creds is None:
+                creds = _credentials[audience] = id_token.fetch_id_token_credentials(audience)
+            if not creds.valid:
+                creds.refresh(Request())
+            return creds.token
+    except Exception as exc:     # no metadata server (not on Cloud Run), or no permission to mint a token
+        _credentials.pop(audience, None)
+        raise ProviderUnavailable(f"could not get a Google ID token for the booking service: {exc}") from exc
+
+
 def _call(method: str, path: str, headers: dict | None = None, **kwargs) -> dict:
     key = os.getenv("BOOKING_PROVIDER_KEY")   # the provider's service credential (required when it is deployed)
     if key:
         headers = {**(headers or {}), "X-Service-Key": key}
+    token = _id_token()
+    if token:
+        headers = {**(headers or {}), "Authorization": f"Bearer {token}"}
     try:
         resp = requests.request(method, _base() + path, headers=headers, timeout=TIMEOUT, **kwargs)
     except (requests.ConnectionError, requests.Timeout) as exc:
