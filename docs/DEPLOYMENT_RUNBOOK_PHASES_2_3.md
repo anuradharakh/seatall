@@ -1,0 +1,267 @@
+# Deploying SeatAll on GCP: Phase 2 (database) and Phase 3 (services) runbook
+
+Continues [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) (Phase 1). Read [`DEPLOYMENT_CONFIG.md`](./DEPLOYMENT_CONFIG.md) first: it lists every setting
+and ten gaps found in the code. **Nothing here has been run.** Placeholders only (`<PROJECT_ID>`, `<CONNECTION_NAME>`); keep filled-in values out of git.
+The `gcloud` flags are written from memory: when one is rejected, check it against Google's current reference before changing anything else.
+
+Nothing in this runbook makes SeatAll public. Until login exists (S12) every service stays private and you test through authenticated tunnels
+(section 3.6).
+
+---
+
+# Phase 2: the database
+
+Goal: the four schemas (`public`, `langgraph`, `booking`, `events`) and five roles exist on the **empty** `seatall-db`, created from your laptop through
+the Cloud SQL Auth Proxy, so you see every error and no running service ever holds admin rights.
+
+## 2.1 Connect
+
+```bash
+brew install cloud-sql-proxy                        # once
+export PROJECT_ID=<PROJECT_ID>  REGION=us-central1
+export CONN=$(gcloud sql instances describe seatall-db --format="value(connectionName)")
+
+# in its own terminal tab, leave it running (it uses your gcloud login; your account needs roles/cloudsql.client, which Owner has)
+cloud-sql-proxy "$CONN" --port 5433
+```
+
+From now on `localhost:5433` is the production database. **Every command below that touches it says so**; commands for your local database are not in this file.
+
+## 2.2 Prepare as the admin (`postgres`)
+
+Cloud SQL only lets its admin create extensions, and Postgres 15+ no longer lets ordinary roles create tables in `public`.
+
+```bash
+psql "host=127.0.0.1 port=5433 user=postgres dbname=seatall" <<'SQL'
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS citext;
+GRANT ALL ON SCHEMA public TO seatall_app;
+GRANT CREATE ON DATABASE seatall TO seatall_app;
+SQL
+```
+
+Check: `\dx` lists `vector`, `pgcrypto`, `citext`. (The migrations say `CREATE EXTENSION IF NOT EXISTS`, which skips an extension that is already there; I have not
+confirmed it skips without the privilege, so if the API migration still complains, run it as `postgres` once.)
+
+## 2.3 Point the tools at production, and check before running anything
+
+The apps read real environment variables first and `.env` files only for what is unset, so exporting these in a **new terminal** wins over any local file. Use the passwords
+you chose in Phase 1 (type them with `read -rs`, not on the command line).
+
+```bash
+read -rs -p "seatall_app: "   P_APP;     echo
+read -rs -p "booking_app: "   P_BOOKING; echo
+read -rs -p "events_app: "    P_EVENTS;  echo
+read -rs -p "events_reader: " P_READER;  echo
+read -rs -p "postgres: "      P_ADMIN;   echo
+
+export DATABASE_URL="postgresql+psycopg://seatall_app:${P_APP}@localhost:5433/seatall"
+export BOOKING_DATABASE_URL="postgresql+psycopg://booking_app:${P_BOOKING}@localhost:5433/seatall"
+export BOOKING_ADMIN_DATABASE_URL="postgresql+psycopg://postgres:${P_ADMIN}@localhost:5433/seatall"
+export EVENTS_DATABASE_URL="postgresql+psycopg://events_app:${P_EVENTS}@localhost:5433/seatall"
+export EVENTS_READER_DATABASE_URL="postgresql+psycopg://events_reader:${P_READER}@localhost:5433/seatall"
+export EVENTS_ADMIN_DATABASE_URL="postgresql+psycopg://postgres:${P_ADMIN}@localhost:5433/seatall"
+export EVENTS_ENV=prod BOOKING_ENV=prod
+```
+
+The URLs you store in Secret Manager for Cloud Run are **different**: they reach the database through the socket Cloud Run provides, e.g.
+`postgresql+psycopg://booking_app:<password>@/seatall?host=/cloudsql/<CONNECTION_NAME>` (same password). Whether the code accepts that form has not been tried;
+Phase 3 checks it on the first deploy.
+
+Safety check: print where each tool would connect (host, port and database only, never the password):
+
+```bash
+for v in DATABASE_URL BOOKING_DATABASE_URL EVENTS_DATABASE_URL EVENTS_ADMIN_DATABASE_URL; do echo "$v -> $(printenv $v | sed 's/.*@//')"; done
+```
+
+All four must end in `localhost:5433/seatall`. If one does not, stop.
+
+## 2.4 Run the migrations (from the repo root, same terminal)
+
+```bash
+# SeatAll's own tables, then the agent's memory tables
+( cd apps/api && .venv/bin/python -m alembic upgrade head && .venv/bin/python -m alembic current \
+  && .venv/bin/python -m scripts.setup_langgraph )
+
+# booking service: creates role booking_app and schema booking (admin URL), then its migrations (its own role)
+( cd apps/fake_booking && .venv/bin/python -m scripts.setup_database && .venv/bin/python -m alembic upgrade head && .venv/bin/python -m alembic current )
+
+# events service: creates roles events_app and events_reader and schema events, then its migrations
+( cd apps/events && .venv/bin/python -m scripts.setup_database && .venv/bin/python -m alembic upgrade head && .venv/bin/python -m alembic current )
+```
+
+(The booking and events virtualenvs are `apps/fake_booking/.venv` and `apps/events/.venv`; `make migrate` creates them. `make migrate` itself is for the local database only.)
+
+Expected `alembic current`: the API at `0012_participant_seen_at` (check `ls apps/api/migrations/versions | tail -1`), events at `0008`.
+
+## 2.5 Check, then back up
+
+```bash
+psql "host=127.0.0.1 port=5433 user=postgres dbname=seatall" -c '\dn' -c '\du' \
+  -c "select schemaname, count(*) from pg_tables where schemaname in ('public','langgraph','booking','events') group by 1"
+gcloud sql backups create --instance=seatall-db --description="after Phase 2 migrations"
+```
+
+The schemas `public`, `langgraph`, `booking`, `events` and the roles `seatall_app`, `booking_app`, `events_app`, `events_reader` must all be listed.
+
+**Data.** Do not run `make seed` against production. It creates 12 invented people and demo groups, and the accounts mapping belongs to local testing. Production gets
+people only once sign-in (S12) exists. (If you want a demo-only environment later, that is a separate decision.)
+
+```bash
+unset P_APP P_BOOKING P_EVENTS P_READER P_ADMIN DATABASE_URL BOOKING_DATABASE_URL BOOKING_ADMIN_DATABASE_URL EVENTS_DATABASE_URL EVENTS_READER_DATABASE_URL EVENTS_ADMIN_DATABASE_URL
+```
+
+Then close the terminal. Undo: `gcloud sql instances restore-backup` or, for an empty database, drop and recreate it (`gcloud sql databases delete seatall --instance=seatall-db`).
+
+---
+
+# Phase 3: the services
+
+Order: booking, API, web, jobs. Everything private. About 20 minutes plus build time.
+
+## 3.1 Build and push the images
+
+On an Apple-silicon Mac, build for `linux/amd64`, or Cloud Run will not start the image.
+
+```bash
+gcloud auth configure-docker "${REGION}-docker.pkg.dev"
+export TAG=$(git rev-parse --short HEAD)
+export REPO="${REGION}-docker.pkg.dev/${PROJECT_ID}/seatall"
+
+for svc in api:apps/api booking:apps/fake_booking events:apps/events; do
+  name=${svc%%:*}; dir=${svc##*:}
+  docker build --platform linux/amd64 -t "$REPO/$name:$TAG" "$dir" && docker push "$REPO/$name:$TAG"
+done
+```
+
+The web image is built later (3.4), because it needs the API's address.
+
+## 3.2 Booking service
+
+```bash
+export SA_BOOKING="seatall-booking@${PROJECT_ID}.iam.gserviceaccount.com"
+export SA_API="seatall-api@${PROJECT_ID}.iam.gserviceaccount.com"
+
+gcloud run deploy seatall-booking --region "$REGION" --image "$REPO/booking:$TAG" \
+  --service-account "$SA_BOOKING" --add-cloudsql-instances "$CONN" \
+  --set-env-vars BOOKING_ENV=prod \
+  --set-secrets BOOKING_DATABASE_URL=BOOKING_DATABASE_URL:latest,BOOKING_API_KEY=BOOKING_API_KEY:latest \
+  --min-instances 0 --max-instances 2 --no-allow-unauthenticated
+```
+
+`--no-allow-unauthenticated` makes it private: callers need a Google ID token. **The API does not send one yet** (gap 1 in `DEPLOYMENT_CONFIG.md`), so the API cannot reach it
+until you choose:
+- **A (recommended):** add an ID-token header to `booking_provider.py`, then let the API's account call it:
+  `gcloud run services add-iam-policy-binding seatall-booking --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker`
+- **B (quick, weaker):** redeploy with `--allow-unauthenticated`; the service key (`X-Service-Key`) is then the only lock. It is a demo provider, but it would be reachable by URL.
+
+Check: `gcloud run services proxy seatall-booking --region "$REGION" --port 8090` in another tab, then `curl localhost:8090/health/ready` returns `{"status":"ready",...}`.
+
+## 3.3 API and agent
+
+```bash
+export BOOKING_URL=$(gcloud run services describe seatall-booking --region "$REGION" --format="value(status.url)")
+
+gcloud run deploy seatall-api --region "$REGION" --image "$REPO/api:$TAG" \
+  --service-account "$SA_API" --add-cloudsql-instances "$CONN" \
+  --no-cpu-throttling --min-instances 1 --max-instances 2 --timeout 3600 \
+  --no-allow-unauthenticated \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false" \
+  --set-secrets "DATABASE_URL=DATABASE_URL:latest,EVENTS_READER_DATABASE_URL=EVENTS_READER_DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,GOOGLE_PLACES_API_KEY=GOOGLE_PLACES_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest"
+```
+
+Why these flags: CPU always allocated and one instance minimum, because an agent run finishes after the HTTP response and the live-chat listener runs in the background; a one-hour timeout, because
+the live chat is a long-lived stream. Create the `SEATALL_OAUTH_STATE_SECRET` secret first (it is not in the Phase 1 list; see gap 3) and add the Calendar OAuth client secrets when you turn Calendar on.
+Leave `SEATALL_DEMO_TOOLS` unset.
+
+Check (private tunnel, nothing public):
+
+```bash
+gcloud run services proxy seatall-api --region "$REGION" --port 8080          # leave running
+curl -s localhost:8080/health            # {"status":"ok"}
+curl -s localhost:8080/health/ready      # {"status":"ready","database":"ok"}  proves the socket URL and the database
+gcloud run services logs read seatall-api --region "$REGION" --limit 50       # look for tracebacks
+```
+
+If `/health/ready` fails, the likely causes are the socket-form URL (section 2.3), a missing `--add-cloudsql-instances`, or a wrong password in the secret.
+
+## 3.4 Web app
+
+The API's address is baked into the files, so build after the API exists. For the private rehearsal use the tunnel address, so the browser talks to your tunnel:
+
+```bash
+docker build --platform linux/amd64 --build-arg EXPO_PUBLIC_API_BASE_URL=http://localhost:8080 -t "$REPO/web:$TAG" apps/mobile
+docker push "$REPO/web:$TAG"
+
+gcloud run deploy seatall-web --region "$REGION" --image "$REPO/web:$TAG" \
+  --min-instances 0 --max-instances 2 --no-allow-unauthenticated
+gcloud run services proxy seatall-web --region "$REGION" --port 3000          # then open http://localhost:3000
+```
+
+Open `http://localhost:3000` with both tunnels running (API on 8080). Pick a person, tap around. A different public address means rebuilding with the new `--build-arg` (and CORS tightened,
+gap 6). Public access needs S12 first.
+
+## 3.5 Jobs and schedules (events and nudges)
+
+```bash
+export SA_EVENTS="seatall-events@${PROJECT_ID}.iam.gserviceaccount.com"
+
+# events: one job per task, same image; arguments after the image start with the Python module (the image's entrypoint is `python -m`)
+gcloud run jobs create events-compile --region "$REGION" --image "$REPO/events:$TAG" \
+  --service-account "$SA_EVENTS" --set-cloudsql-instances "$CONN" \
+  --set-env-vars "GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION}" \
+  --set-secrets "EVENTS_DATABASE_URL=EVENTS_DATABASE_URL:latest" --args="app.compile"
+gcloud run jobs create events-ingest-seatgeek --region "$REGION" --image "$REPO/events:$TAG" \
+  --service-account "$SA_EVENTS" --set-cloudsql-instances "$CONN" \
+  --set-env-vars "GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION}" \
+  --set-secrets "EVENTS_DATABASE_URL=EVENTS_DATABASE_URL:latest,SEATGEEK_CLIENT_ID=SEATGEEK_CLIENT_ID:latest" \
+  --args="app.ingest,--source,seatgeek"
+
+# the nudges (gap 2): the API image, another command
+gcloud run jobs create seatall-triggers --region "$REGION" --image "$REPO/api:$TAG" \
+  --service-account "$SA_API" --set-cloudsql-instances "$CONN" \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL}" \
+  --set-secrets "DATABASE_URL=DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest" \
+  --command=python --args="-m,scripts.run_agent_triggers,once"
+```
+
+Run each once by hand and read its log before scheduling anything:
+
+```bash
+gcloud run jobs execute events-compile --region "$REGION" --wait
+gcloud run jobs execute events-ingest-seatgeek --region "$REGION" --wait     # SeatGeek: only after their terms are settled (plan section 2)
+gcloud run jobs execute seatall-triggers --region "$REGION" --wait
+```
+
+**Schedules come last, and only for what is allowed.** A scheduler needs its own account allowed to run the job:
+
+```bash
+gcloud iam service-accounts create seatall-scheduler --display-name=seatall-scheduler
+gcloud run jobs add-iam-policy-binding seatall-triggers --region "$REGION" \
+  --member="serviceAccount:seatall-scheduler@${PROJECT_ID}.iam.gserviceaccount.com" --role=roles/run.invoker
+gcloud scheduler jobs create http seatall-triggers-every-5-min --location "$REGION" --schedule="*/5 * * * *" \
+  --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/seatall-triggers:run" --http-method=POST \
+  --oauth-service-account-email="seatall-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
+```
+
+Do not schedule the Choose Chicago, SeatGeek or Grok ingests until the event data terms are settled and, for Grok, a budget is agreed (it is paid per call). The Muse webhook
+(`uvicorn webhook.main:app` from the events image, public by URL token) is a Phase 5 step after S12.
+
+## 3.6 Smoke test and rollback
+
+Smoke test, through the tunnels: open the web app, choose a person, send `@SeatAll hello`, check the reply, a vote and the plan screen. Then TEST_001 and scenarios A, B, C from
+[`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md).
+
+**Roll back a service** (Cloud Run keeps old revisions):
+
+```bash
+gcloud run revisions list --service seatall-api --region "$REGION"
+gcloud run services update-traffic seatall-api --region "$REGION" --to-revisions <PREVIOUS_REVISION>=100
+```
+
+**Roll back the database:** `gcloud sql backups list --instance=seatall-db`, then `gcloud sql backups restore <ID> --restore-instance=seatall-db`. A restore replaces the data, so only do it if the
+current data does not matter.
+
+**Stop the spending:** `gcloud run services update seatall-api --region "$REGION" --min-instances 0` (the agent's background work then pauses when idle), or delete a service/job. The database keeps
+billing until stopped (`gcloud sql instances patch seatall-db --activation-policy=NEVER`) or deleted.
