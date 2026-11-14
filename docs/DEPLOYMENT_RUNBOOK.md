@@ -98,20 +98,29 @@ Names come from section 4 of the plan. Create the secret (empty), then add the v
 
 ```bash
 for s in DATABASE_URL EVENTS_READER_DATABASE_URL BOOKING_DATABASE_URL BOOKING_API_KEY EVENTS_DATABASE_URL \
-         EVENTS_ADMIN_DATABASE_URL XAI_API_KEY SEATGEEK_CLIENT_ID JEV_API_KEY GOOGLE_PLACES_API_KEY LUMA_OAUTH; do
+         EVENTS_ADMIN_DATABASE_URL XAI_API_KEY SEATGEEK_CLIENT_ID JEV_API_KEY GOOGLE_PLACES_API_KEY LUMA_OAUTH \
+         SEATALL_OAUTH_STATE_SECRET GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET; do
   gcloud secrets describe "$s" >/dev/null 2>&1 || gcloud secrets create "$s" --replication-policy=automatic
 done
 
 # add a value without it showing on screen or in history (repeat per secret)
 read -rs VALUE; printf '%s' "$VALUE" | gcloud secrets versions add DATABASE_URL --data-file=-; unset VALUE
+
+# two values are random strings you never need to see: generate them straight into Secret Manager
+openssl rand -base64 48 | gcloud secrets versions add SEATALL_OAUTH_STATE_SECRET --data-file=-     # signs the calendar sign-in's state
+openssl rand -base64 36 | gcloud secrets versions add BOOKING_API_KEY --data-file=-                 # the API sends it, the booking service requires it
 ```
+
+`GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are the Google Calendar OAuth client (Google Cloud console, APIs & Services, Credentials). Leave them empty until you turn Calendar on;
+the API starts without them and the Calendar connect button simply does not work yet. `SEATALL_OAUTH_STATE_SECRET` is **required**: in production the API refuses to start without it.
 
 Who may read which secret:
 
 ```bash
 allow() { gcloud secrets add-iam-policy-binding "$2" --member="serviceAccount:$1" --role=roles/secretmanager.secretAccessor >/dev/null; }
 
-for s in DATABASE_URL EVENTS_READER_DATABASE_URL BOOKING_API_KEY JEV_API_KEY GOOGLE_PLACES_API_KEY; do allow "$SA_API" "$s"; done
+for s in DATABASE_URL EVENTS_READER_DATABASE_URL BOOKING_API_KEY JEV_API_KEY GOOGLE_PLACES_API_KEY \
+         SEATALL_OAUTH_STATE_SECRET GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET; do allow "$SA_API" "$s"; done
 for s in BOOKING_DATABASE_URL BOOKING_API_KEY; do allow "$SA_BOOKING" "$s"; done
 for s in EVENTS_DATABASE_URL XAI_API_KEY SEATGEEK_CLIENT_ID LUMA_OAUTH; do allow "$SA_EVENTS" "$s"; done
 

@@ -48,11 +48,12 @@ order of work. Target is one environment, GCP prod, proven locally first (decisi
 | `BOOKING_DATABASE_URL`, `BOOKING_API_KEY` | booking; the API sends the key | Secret Manager |
 | `EVENTS_DATABASE_URL`, `EVENTS_ADMIN_DATABASE_URL` (migrations only) | events job, webhook | Secret Manager |
 | `XAI_API_KEY`, `SEATGEEK_CLIENT_ID`, `JEV_API_KEY`, `GOOGLE_PLACES_API_KEY` | API / events job | already in Secret Manager |
+| `SEATALL_OAUTH_STATE_SECRET` (random; required), `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (when Calendar is turned on) | API | Secret Manager |
 | `LUMA_OAUTH` (the SeatAll Luma sign-in; `LUMA_TOKEN_STORE=gcp`) | events job | create, then grant Secret Accessor and Secret Version Adder |
 | Calendar token key (KMS, `SEATALL_KMS_KEY`) | API | Cloud KMS key |
-| `GCP_PROJECT_ID`, `GCP_LOCATION`, `EVENTS_ENV=prod`, `SEATALL_ENV` | all | plain environment variables |
+| `GCP_PROJECT_ID`, `GCP_LOCATION`, `EVENTS_ENV=prod`, `SEATALL_ENV`, `BOOKING_PROVIDER_URL`, `BOOKING_PROVIDER_AUTH=google` (the API shows a Google ID token to the private booking service) | all / API | plain environment variables |
 
-Outside `local` the services refuse to start without their database URLs and service keys (already in the code). No secret goes in an image or in git.
+With `SEATALL_ENV=prod` the API checks its settings once at start (`app/startup_checks.py`) and refuses to start, naming every problem, if `EVENTS_READER_DATABASE_URL`, `SEATALL_OAUTH_STATE_SECRET`, `SEATALL_KMS_KEY`, `BOOKING_PROVIDER_URL` or `BOOKING_PROVIDER_KEY` is missing, or if `SEATALL_ALLOW_USER_ID_PARAM` or `SEATALL_DEMO_TOOLS` is on. A new Cloud Run revision that fails this check never takes traffic, so the old one keeps serving. No secret goes in an image or in git.
 
 ## 5. GitHub Actions
 

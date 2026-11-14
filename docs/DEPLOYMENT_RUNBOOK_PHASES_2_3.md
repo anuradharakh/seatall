@@ -1,7 +1,7 @@
 # Deploying SeatAll on GCP: Phase 2 (database) and Phase 3 (services) runbook
 
 Continues [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) (Phase 1). Read [`DEPLOYMENT_CONFIG.md`](./DEPLOYMENT_CONFIG.md) first: it lists every setting
-and ten gaps found in the code. **Nothing here has been run.** Placeholders only (`<PROJECT_ID>`, `<CONNECTION_NAME>`); keep filled-in values out of git.
+and the gaps found in the code (most are now fixed; the file says which). **Nothing here has been run.** Placeholders only (`<PROJECT_ID>`, `<CONNECTION_NAME>`); keep filled-in values out of git.
 The `gcloud` flags are written from memory: when one is rejected, check it against Google's current reference before changing anything else.
 
 Nothing in this runbook makes SeatAll public. Every service stays private and you test through authenticated tunnels (section 3.6); going public is a separate decision (end of 3.4).
@@ -172,11 +172,14 @@ gcloud run deploy seatall-booking --region "$REGION" --image "$REPO/booking:$TAG
   --min-instances 0 --max-instances 2 --no-allow-unauthenticated
 ```
 
-`--no-allow-unauthenticated` makes it private: callers need a Google ID token. **The API does not send one yet** (gap 1 in `DEPLOYMENT_CONFIG.md`), so the API cannot reach it
-until you choose:
-- **A (recommended):** add an ID-token header to `booking_provider.py`, then let the API's account call it:
-  `gcloud run services add-iam-policy-binding seatall-booking --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker`
-- **B (quick, weaker):** redeploy with `--allow-unauthenticated`; the service key (`X-Service-Key`) is then the only lock. It is a demo provider, but it would be reachable by URL.
+`--no-allow-unauthenticated` makes it private: callers need a Google ID token. The API sends one when `BOOKING_PROVIDER_AUTH=google` is set (section 3.3; code in
+`booking_provider.py`, gap 1 in `DEPLOYMENT_CONFIG.md`), in addition to its service key. Let the API's account call the service:
+
+```bash
+gcloud run services add-iam-policy-binding seatall-booking --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker
+```
+
+Fallback if the token cannot be made to work: redeploy booking with `--allow-unauthenticated` and leave `BOOKING_PROVIDER_AUTH` unset; the service key is then the only lock (a demo provider, but reachable by URL).
 
 Check: `gcloud run services proxy seatall-booking --region "$REGION" --port 8090` in another tab, then `curl localhost:8090/health/ready` returns `{"status":"ready",...}`.
 
@@ -189,13 +192,16 @@ gcloud run deploy seatall-api --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --add-cloudsql-instances "$CONN" \
   --no-cpu-throttling --min-instances 1 --max-instances 2 --timeout 3600 \
   --no-allow-unauthenticated \
-  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false" \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false" \
   --set-secrets "DATABASE_URL=DATABASE_URL:latest,EVENTS_READER_DATABASE_URL=EVENTS_READER_DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,GOOGLE_PLACES_API_KEY=GOOGLE_PLACES_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest"
 ```
 
 Why these flags: CPU always allocated and one instance minimum, because an agent run finishes after the HTTP response and the live-chat listener runs in the background; a one-hour timeout, because
-the live chat is a long-lived stream. Create the `SEATALL_OAUTH_STATE_SECRET` secret first (it is not in the Phase 1 list; see gap 3) and add the Calendar OAuth client secrets when you turn Calendar on.
-Leave `SEATALL_DEMO_TOOLS` unset.
+the live chat is a long-lived stream. `SEATALL_OAUTH_STATE_SECRET` is created in Phase 1 (section 5); add `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `GOOGLE_OAUTH_REDIRECT_URI` when you turn Calendar on.
+Leave `SEATALL_DEMO_TOOLS`, `SEATALL_ALLOW_USER_ID_PARAM` and `SEATALL_WEB_ORIGINS` unset.
+
+**If the revision fails to deploy,** read its log first: in production the API checks its settings at start (`app/startup_checks.py`) and prints every missing one by name (never the value), for example
+`EVENTS_READER_DATABASE_URL is not set`. Fix the setting and deploy again; the old revision keeps serving until a new one starts.
 
 Check (private tunnel, nothing public):
 
@@ -242,10 +248,14 @@ gcloud run jobs create events-ingest-seatgeek --region "$REGION" --image "$REPO/
 # the nudges (gap 2): the API image, another command
 gcloud run jobs create seatall-triggers --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --set-cloudsql-instances "$CONN" \
-  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL}" \
+  --task-timeout 10m --max-retries 0 --parallelism 1 \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens" \
   --set-secrets "DATABASE_URL=DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest" \
   --command=python --args="-m,scripts.run_agent_triggers,once"
 ```
+
+The nudges job is one pass (`once`) over every open group plan, then it exits. A pass that overlaps the next scheduled one is harmless: each nudge is claimed with a unique key, so it fires once
+(`app/agents/triggers.py`). `--max-retries 0` because the next scheduled run is the retry.
 
 Run each once by hand and read its log before scheduling anything:
 
