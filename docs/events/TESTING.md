@@ -25,7 +25,7 @@ Not needed unless you own that source (don't run them without asking): `make ing
 ## 1. Start the app
 
 - [ ] A stale API on :8080 serves old code. Stop it (`pkill -f "uvicorn main:app"`), then `make api`
-- [ ] `make web` in a second terminal; open http://localhost:19006 and pick a test person (Node 20 prints a warning about Expo wanting Node 22; it still runs)
+- [ ] `make web` in a second terminal; open http://localhost:19006 and sign in with a teammate's email and the shared password (`SEATALL_PASSWORD` in `apps/api/.env`, set by `make seed`) (Node 20 prints a warning about Expo wanting Node 22; it still runs)
 
 ## 2. In the private SeatAll chat (as the person you picked)
 

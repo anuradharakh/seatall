@@ -16,6 +16,7 @@ from app.chat.broker import broker
 from app.db.models import User
 from app.db.session import session_scope
 from app.persistence.messages import _uuid
+from app.security.current_user import CurrentUser, OwnAccount
 
 router = APIRouter(prefix="/api/me", tags=["stream"])
 
@@ -62,7 +63,7 @@ async def _stream(user_id: str, last_id: int | None):
 
 
 @router.get("/stream")
-async def stream(user_id: str, last_event_id: str | None = Header(default=None)):
+async def stream(user_id: CurrentUser, last_event_id: str | None = Header(default=None)):
     uid = _uuid(user_id)
     with session_scope() as s:
         if uid is None or s.get(User, uid) is None:

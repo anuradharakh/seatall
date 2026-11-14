@@ -1,17 +1,20 @@
 // Client for the live-chat, friends, groups and voting endpoints (S8).
-// `user_id` is a query parameter until real login lands (S12).
+// Who is asking is the session cookie (S12b), sent with every request; the `userId` argument is kept so screens need no change, but it is not sent.
 import { API_BASE_URL } from "../constants/api";
+import { notifySignedOut } from "./authApi";
 import type { Mood } from "../moods";
 import type { PrefField, Prefs } from "../prefs";
 import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanAgain, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
-  const qs = new URLSearchParams({ user_id: userId, ...params }).toString();
-  const res = await fetch(`${API_BASE_URL}${path}?${qs}`, {
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`${API_BASE_URL}${path}${qs ? `?${qs}` : ""}`, {
+    credentials: "include",
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401) notifySignedOut();                      // the session ended: back to the sign-in screen
   // `status` lets a screen tell "not yours / gone" (403, 404) from a server it couldn't reach (no status)
   if (!res.ok) throw Object.assign(new Error(body.detail || `Request failed (${res.status})`), { status: res.status });
   return body as T;
@@ -67,7 +70,7 @@ export const postMessage = (u: string, conversationId: string, text: string, moo
 export const getPlan = (u: string, planId: string) => call<PlanView>(`/api/plans/${planId}`, u);
 // a plain link (the browser downloads the file), not a fetch
 export const calendarFileUrl = (u: string, planId: string) =>
-  `${API_BASE_URL}/api/plans/${planId}/calendar.ics?${new URLSearchParams({ user_id: u })}`;
+  `${API_BASE_URL}/api/plans/${planId}/calendar.ics`;
 export type BookResult = {
   booked: boolean; reason?: string; message?: string; missing?: string[]; alternatives?: string[];
   confirmation?: { summary: string }; confirmation_code?: string; venue_name?: string;

@@ -119,7 +119,7 @@ Everything runs **locally**; nothing is deployed and GCP has not been touched. `
 
 **Not done / waiting:**
 - S3, S11, S13, BK7 (Cloud SQL, Cloud Run) need Anu's explicit GCP approval. BK8 demo readiness follows.
-- **S12 login** (a user picker stands in; `user_id` travels in the URL). Plan: email + password for the test people (one shared dev password) and Google sign-in, cookie sessions.
+- **S12 login** (decided 2026-11-14: Alberto, Beste, Minhae, Anu and Sam sign in with their email and one common password, `SEATALL_PASSWORD` in `apps/api/.env`, stored hashed; the other seeded people are invented and cannot sign in). **S12a, S12b, S12c and S12d done** (branch `feature/login`; the web landing screen is the login form, `LoginScreen.tsx`; every route reads the session cookie, the `user_id` URL fallback is off unless `SEATALL_ALLOW_USER_ID_PARAM=true`, which the tests set and production never allows): `POST /api/auth/login|logout`, `GET /api/auth/me`, argon2id, cookie session in `user_sessions`, lockout (5 wrong, 15 min), `current_user_id` dependency, CORS with named origins. S12d: `python -m scripts.create_accounts` (`--dry-run` first) creates the five accounts in the database `DATABASE_URL` names (Cloud SQL through the Auth Proxy): real emails from `seed/accounts.local.json`, the password asked for twice (12+ characters, never read from `.env`), only the hash stored; safe to re-run, a new password signs people out. No Google sign-in: simple email + password only.
 
 ## Known gaps (next candidates)
 

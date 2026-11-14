@@ -21,6 +21,7 @@ google-genai
 google-auth
 google-cloud-kms        # Cloud KMS for calendar tokens in production (SEATALL_KMS_KEY)
 cryptography           # local development key (Fernet)
+argon2-cffi==25.1.0    # password hashes for sign-in (argon2id)
 # Utilities
 pyyaml
 tzdata

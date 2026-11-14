@@ -10,6 +10,7 @@ from app.security import oauth_state
 from app.security.oauth_state import StateError
 from app.services import google_calendar
 from app.services.user_db import get_user_profile
+from app.security.current_user import CurrentUser, OwnAccount
 
 router = APIRouter(tags=["calendar"])
 _STATUS = {"not_found": 404, "invalid": 422, "expired": 409}
@@ -39,7 +40,7 @@ def _calendar_call(fn, *args):
 
 
 @router.get("/calendar/google/connect")
-def calendar_connect(user_id: str):
+def calendar_connect(user_id: CurrentUser):
     """Return the Google consent URL for this user to start the OAuth flow."""
     if not google_calendar.is_configured():
         return {
@@ -76,12 +77,12 @@ def calendar_callback(code: str = None, state: str = None, error: str = None):
 
 
 @router.get("/users/{user_id}/calendar/status")
-def calendar_status(user_id: str):
+def calendar_status(user_id: OwnAccount):
     return calendar.status(user_id)
 
 
 @router.post("/users/{user_id}/calendar/disconnect")
-def calendar_disconnect(user_id: str):
+def calendar_disconnect(user_id: OwnAccount):
     calendar.disconnect(user_id)
     return {"connected": False}
 
@@ -91,11 +92,11 @@ class SelectedCalendars(BaseModel):
 
 
 @router.get("/api/me/calendars")
-def get_calendars(user_id: str):
+def get_calendars(user_id: CurrentUser):
     """The person's Google calendars and which ones count toward availability."""
     return {"calendars": _calendar_call(calendar.calendars, user_id)}
 
 
 @router.put("/api/me/calendars")
-def put_calendars(body: SelectedCalendars, user_id: str):
+def put_calendars(body: SelectedCalendars, user_id: CurrentUser):
     return {"selected_calendar_ids": _calendar_call(calendar.set_selected, user_id, body.calendar_ids)}

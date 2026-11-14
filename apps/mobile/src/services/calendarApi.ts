@@ -1,8 +1,16 @@
 // Google Calendar connection (S16a): status, connect, disconnect and which calendars count.
-// `user_id` is a parameter until real login lands (S12).
+// Who is asking is the session cookie (S12b); the routes with a person in the path only answer for yourself.
 import { Linking } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
+import { notifySignedOut } from "./authApi";
+
+const withCookie = (init: RequestInit = {}): RequestInit => ({ credentials: "include", ...init });
+async function ask(path: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(`${API_BASE_URL}${path}`, withCookie(init));
+  if (res.status === 401) notifySignedOut();
+  return res;
+}
 
 export type CalendarStatus = {
   connected: boolean;
@@ -17,12 +25,12 @@ export type CalendarStatus = {
 export type GoogleCalendar = { id: string; summary: string; primary: boolean; selected: boolean };
 
 export const getCalendarStatus = (userId: string): Promise<CalendarStatus> =>
-  fetch(`${API_BASE_URL}/users/${userId}/calendar/status`).then((r) => r.json());
+  ask(`/users/${userId}/calendar/status`).then((r) => r.json());
 
 /** Opens Google's consent page; resolves to an error message, or null when it was opened. */
 export async function startCalendarConnect(userId: string): Promise<string | null> {
   try {
-    const data = await fetch(`${API_BASE_URL}/calendar/google/connect?user_id=${userId}`).then((r) => r.json());
+    const data = await ask("/calendar/google/connect").then((r) => r.json());
     if (data.auth_url) {
       Linking.openURL(data.auth_url);
       return null;
@@ -34,16 +42,16 @@ export async function startCalendarConnect(userId: string): Promise<string | nul
 }
 
 export const disconnectCalendar = (userId: string) =>
-  fetch(`${API_BASE_URL}/users/${userId}/calendar/disconnect`, { method: "POST" }).catch(() => {});
+  ask(`/users/${userId}/calendar/disconnect`, { method: "POST" }).catch(() => {});
 
 export async function getCalendars(userId: string): Promise<GoogleCalendar[]> {
-  const res = await fetch(`${API_BASE_URL}/api/me/calendars?user_id=${userId}`);
+  const res = await ask("/api/me/calendars");
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Couldn't load your calendars");
   return (await res.json()).calendars;
 }
 
 export async function selectCalendars(userId: string, calendarIds: string[]): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/api/me/calendars?user_id=${userId}`, {
+  const res = await ask("/api/me/calendars", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ calendar_ids: calendarIds }),

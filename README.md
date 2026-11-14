@@ -905,7 +905,7 @@ make booking    # booking service on http://localhost:8090
 make web        # web app on http://localhost:19006
 ```
 
-Optional: `make triggers` for nudges, `make webhook` for Muse. `make status` shows what is running. For a demo machine, `make demo` does the setup in one go. Then open the web app, pick a test person, and try:
+Optional: `make triggers` for nudges, `make webhook` for Muse. `make status` shows what is running. For a demo machine, `make demo` does the setup in one go. Then open the web app, sign in with a teammate's email and the shared `SEATALL_PASSWORD` (set it in `apps/api/.env` first, then `make seed`), and try:
 
 ```text
 @SeatAll plan dinner for the three of us next Saturday at 7pm, Italian
@@ -1041,7 +1041,7 @@ make eval-yes         # yes-check accuracy with real Jev
 1. **Cost per turn.** A turn makes 4–7 LLM calls; latency and cost are real.
 2. **Less predictable step order.** ReAct lets the model choose the order; guards keep it safe, not deterministic.
 3. **Demo booking only.** No real reservation is ever made.
-4. **No real login.** A user picker stands in for email/password and Google sign-in.
+4. **Simple login only.** Five people sign in with an email and one shared password (no Google sign-in, no sign-up); every API route reads the session cookie.
 5. **Local only.** Cloud SQL and Cloud Run deployment are designed but not built.
 6. **Chicago only** for the pilot.
 7. **Tables checked late for named venues.** `scout_venues` checks new suggestions first, but a venue the user names is checked only after it is picked.

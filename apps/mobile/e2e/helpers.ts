@@ -1,9 +1,28 @@
-import { Page } from "@playwright/test";
+import { expect, Page } from "@playwright/test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
-/** Sign in as a test person the way the app remembers it until real login (S12): the user id in the browser. */
+import { data } from "./seed";
+
+const API = process.env.E2E_API_URL ?? "http://localhost:8080";
+const API_DIR = join(__dirname, "..", "..", "api");
+
+/** The email and the shared password of one of the five people who can sign in, from the same git-ignored files the seed reads. */
+export function credentialsFor(handle: string): { email: string; password: string } {
+  const accounts = join(API_DIR, "seed", "accounts.local.json");
+  const emails: Record<string, string> = existsSync(accounts) ? JSON.parse(readFileSync(accounts, "utf8")) : {};
+  const env = readFileSync(join(API_DIR, ".env"), "utf8").match(/^SEATALL_PASSWORD=(.*)$/m);
+  const password = (process.env.SEATALL_PASSWORD ?? env?.[1] ?? "").trim().replace(/^['"]|['"]$/g, "");
+  if (!password) throw new Error("SEATALL_PASSWORD is not set (apps/api/.env), so the browser tests cannot sign in");
+  return { email: emails[handle] ?? `${handle}@example.com`, password };
+}
+
+/** Sign in as a person the way the app does: the email and password go to the API, which sets the session cookie in this browser. */
 export async function signInAs(page: Page, userId: string, path = "/home") {
-  await page.goto("/");
-  await page.evaluate((id) => localStorage.setItem("seatall.user_id", id), userId);
+  const handle = Object.entries(data().people).find(([, id]) => id === userId)?.[0];      // the seeded people, by id
+  if (!handle) throw new Error(`no seeded person has the id ${userId}`);
+  const res = await page.request.post(`${API}/api/auth/login`, { data: credentialsFor(handle) });
+  expect(res.ok(), `signing in as ${handle}`).toBeTruthy();
   await page.goto(path);
 }
 

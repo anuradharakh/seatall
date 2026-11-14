@@ -1,29 +1,25 @@
 // Who is signed in, and the bits of state that used to live in App.tsx and cross screens:
 // the private SeatAll chat's starter text / resume, and the plan last opened from a list.
-// Until login (S12) "signed in" means a person picked on the landing screen; their id is kept
-// in the browser so a reload or a deep link (/plan/<id>) keeps them in.
+// "Signed in" is decided by the server's cookie (S12): on load the app asks who the cookie belongs to, so a reload or a deep link
+// (/plan/<id>) keeps them in. Nothing about who you are is kept in the browser's storage.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Platform } from "react-native";
 
 import { API_BASE_URL } from "./constants/api";
+import { login, logout, setSignedOutHandler, whoAmI } from "./services/authApi";
 import { getMyPlans, getPlan } from "./services/chatApi";
 import { AgainPrompt, PlanSummary, PrivateChat, User } from "./types";
 
-const KEY = "seatall.user_id";
-const stored = {
-  get: () => (Platform.OS === "web" && typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null),
-  set: (id: string | null) => {
-    if (Platform.OS !== "web" || typeof localStorage === "undefined") return;
-    id ? localStorage.setItem(KEY, id) : localStorage.removeItem(KEY);
-  },
-};
+// An older version of the app kept the picked person's id here; it is no longer used, so clear it.
+const OLD_KEY = "seatall.user_id";
+const forgetOldPick = () => { if (typeof localStorage !== "undefined") localStorage.removeItem(OLD_KEY); };
 
 type Session = {
   users: User[];
   user: User | null;
   ready: boolean;                       // users loaded and the stored person restored
-  signIn: (u: User) => void;
+  /** Check the email and password; the person is signed in, or the server's message comes back. */
+  signIn: (email: string, password: string) => Promise<string | null>;
   signOut: () => void;
   // The private SeatAll chat (it stays mounted; these feed it).
   starterText: string;
@@ -53,28 +49,50 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [again, setAgain] = useState<AgainPrompt | null>(null);
   const [plans, setPlans] = useState<Record<string, PlanSummary>>({});
 
-  useEffect(() => {
-    fetch(`${API_BASE_URL}/users`)
-      .then((res) => res.json())
-      .then((list: User[]) => {
-        setUsers(list);
-        const id = stored.get();
-        setUser(list.find((u) => u.user_id === id) ?? null);
-      })
-      .catch(() => console.log("Could not load users"))
-      .finally(() => setReady(true));
-  }, []);
+  // The list of people is only for the signed-in (the server refuses it otherwise); the app finds yourself in it.
+  const loadUsers = useCallback(
+    () => fetch(`${API_BASE_URL}/users`, { credentials: "include" }).then((res) => (res.ok ? (res.json() as Promise<User[]>) : [])).catch(() => [] as User[]),
+    [],
+  );
 
-  const signIn = useCallback((u: User) => { stored.set(u.user_id); setUser(u); }, []);
+  useEffect(() => {
+    forgetOldPick();
+    whoAmI()
+      .then(async (me) => {
+        if (!me) return;
+        const list = await loadUsers();
+        setUsers(list);
+        setUser(list.find((u) => u.user_id === me.id) ?? null);
+      })
+      .finally(() => setReady(true));
+  }, [loadUsers]);
+
+  const signIn = useCallback(async (email: string, password: string): Promise<string | null> => {
+    const result = await login(email, password);
+    if ("error" in result) return result.error;
+    const list = await loadUsers();
+    setUsers(list);
+    const person = list.find((u) => u.user_id === result.user.id);
+    if (!person) return "Signed in, but couldn't load your profile. Please try again.";
+    setUser(person);
+    return null;
+  }, [loadUsers]);
   const signOut = useCallback(() => {
-    stored.set(null);
+    logout();
     setUser(null);
+    setUsers([]);
     setStarterText("");
     setStarterMoodId(null);
     setResume(null);
     setAgain(null);
     setPlans({});
   }, []);
+
+  // Any request the server answers with "please sign in" (the session ended) returns to the sign-in screen.
+  useEffect(() => {
+    setSignedOutHandler(signOut);
+    return () => setSignedOutHandler(null);
+  }, [signOut]);
 
   const rememberPlan = useCallback((p: PlanSummary) => setPlans((m) => ({ ...m, [p.id]: p })), []);
   // A plan opened by URL: look it up in this person's current and past plans.
