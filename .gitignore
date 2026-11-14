@@ -111,3 +111,6 @@ docs/*.xlsx
 
 # Finished plan docs kept on your own machine only (removed from the repo 2026-11-14)
 docs/_archive_local/
+
+# the web build the API image serves (copied in by the Dockerfile)
+apps/api/web/

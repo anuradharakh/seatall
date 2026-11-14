@@ -286,3 +286,8 @@ def chat_stream(req: ChatRequest, request: Request):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# Last: the web app's files, when a build is present (production). It answers any GET no API route did.
+from app.web_static import mount_web
+mount_web(app)
