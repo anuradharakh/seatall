@@ -55,7 +55,7 @@ SeatAll is an AI planner inside a web app that helps friends plan and book an ou
 | 6 | Group **admin** (one per group) + plan **organizer** (only they book) |
 | 7 | Login: email + password and Google sign-in, cookie sessions (planned) |
 | 8 | **Friends:** one-sided adds, no request/accept flow; the group admin creates groups from their friends |
-| 9 | **Three services**: web app, backend (API + agent), booking service. One Cloud SQL instance and database, with separate schemas (`public` + `langgraph` for SeatAll, `booking` for the provider), separate database roles and separate migrations. Services talk only over HTTP |
+| 9 | **Three services**: web app, backend (API + agent), booking service. One Cloud SQL instance and database, with separate schemas (`public` + `langgraph` for SeatAll, `booking` for the provider), separate database roles and separate migrations. Services talk only over HTTP. In production the web app's files are served by the API (one deploy, one address) |
 | 10 | The agent decides what to say; **code enforces what is allowed** (who books, explicit "yes", fees shown, ids from the server) |
 
 ---
@@ -443,7 +443,7 @@ flowchart TB
 
 | Piece | Service |
 |---|---|
-| API + web app | Cloud Run `seatall-api` (CPU always allocated) |
+| API + web app | Cloud Run `seatall-api` (CPU always allocated). One image: the API also serves the built web app (`app/web_static.py`), so both share one address and the sign-in cookie works |
 | Booking service | Cloud Run `seatall-booking`, private |
 | Database | Cloud SQL for PostgreSQL 16 + pgvector, backups + point-in-time recovery |
 | LLM + embeddings | Vertex AI |

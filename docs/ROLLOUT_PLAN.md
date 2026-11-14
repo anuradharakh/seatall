@@ -97,7 +97,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S10** | **Local acceptance** | S8, S9 | Happy path TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres | Pre-run done by Claude; the team's own two-browser run is open |
 | **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; TEST_001 and scenarios A, B, C pass against prod | Not started (needs GCP approval) |
 | **S12** | Login | S5 | Email + password (no Google sign-in); cookie sessions; user picker removed | **S12a done** (login API, `current_user`, seed: `app/security/{passwords,sessions,current_user}.py`, `app/routers/auth.py`). **S12c done** (the landing screen is the login form, `LoginScreen.tsx`, `authApi.ts`; the picker is gone; the browser tests sign in through the API). **S12b done** (every route reads the session cookie via `current_user_id` / `CurrentUser`; the old `user_id` URL parameter is off by default, never on in production, and `tests/db/test_routes_need_sign_in.py` fails for any route left open; the web sends the cookie on every request, the live stream included, and returns to sign-in on a 401). **S12d done** (`apps/api/scripts/create_accounts.py`, tests in `tests/db/test_create_accounts.py`: creates the five accounts, their private chat and friend rows in a fresh database; emails from the git-ignored `seed/accounts.local.json`; the password is typed twice, 12+ characters, never in `.env` or the shell history; re-runnable, a new password ends old sessions; run it against Cloud SQL after `make migrate`, on Anu's go-ahead). No Google sign-in (decided 2026-11-14: keep it simple, email and one shared password). |
-| **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL | Not started (needs GCP approval) |
+| **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL | Image and runbook ready; not deployed (needs GCP approval) |
 | **S14** | Guests and invite links | S7, S13 | A non-member RSVPs through a link without an account | Not started |
 | **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan | Done (web screens for RSVP / suggestions are not built) |
 | **S16** | Calendar in Postgres + Google Contacts import | S12 | Tokens encrypted with KMS; selected calendars; reconnect banner; contacts matched to existing users only | S16a, S16b done; S16c (Contacts import) not built |
@@ -271,7 +271,7 @@ Uses `conversations` + `messages` from S2 — no schema change.
 | `seatall-worker` | Same image; background jobs from Cloud Tasks / Scheduler (S19) |
 | `seatall-fake-booking` | `apps/fake_booking`; in-memory → `max-instances=1` |
 
-- [ ] Dockerfile (multi-stage: web build → Python image)
+- [x] Dockerfile (multi-stage: web build → Python image): `apps/api/Dockerfile`, built from the repo root (`docker build -f apps/api/Dockerfile .`); the API serves the build with `app/web_static.py` (branch `feature/serve-web`, 2026-11-14)
 - [ ] Service account with Cloud SQL Client, Secret Manager Secret Accessor, Vertex AI User
 - [ ] Secrets from Secret Manager (`--set-secrets`)
 - [ ] Google OAuth redirect URIs updated to the Cloud Run URL

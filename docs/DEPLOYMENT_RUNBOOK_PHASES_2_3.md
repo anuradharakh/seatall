@@ -4,8 +4,7 @@ Continues [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) (Phase 1). Read [`D
 and ten gaps found in the code. **Nothing here has been run.** Placeholders only (`<PROJECT_ID>`, `<CONNECTION_NAME>`); keep filled-in values out of git.
 The `gcloud` flags are written from memory: when one is rejected, check it against Google's current reference before changing anything else.
 
-Nothing in this runbook makes SeatAll public. Until login exists (S12) every service stays private and you test through authenticated tunnels
-(section 3.6).
+Nothing in this runbook makes SeatAll public. Every service stays private and you test through authenticated tunnels (section 3.6); going public is a separate decision (end of 3.4).
 
 ---
 
@@ -105,8 +104,28 @@ gcloud sql backups create --instance=seatall-db --description="after Phase 2 mig
 
 The schemas `public`, `langgraph`, `booking`, `events` and the roles `seatall_app`, `booking_app`, `events_app`, `events_reader` must all be listed.
 
-**Data.** Do not run `make seed` against production. It creates 12 invented people and demo groups, and the accounts mapping belongs to local testing. Production gets
-people only once sign-in (S12) exists. (If you want a demo-only environment later, that is a separate decision.)
+**Data.** Do not run `make seed` against production. It creates 12 invented people and demo groups. Production gets only the five people who sign in, created in 2.6.
+(If you want a demo-only environment later, that is a separate decision.)
+
+## 2.6 Create the five sign-in accounts (same terminal, proxy still running)
+
+Alberto, Beste, Minhae, Anu and Sam sign in with their email and one shared password. The script creates them (with their private SeatAll chat and each other as friends)
+and stores only the password's hash. Emails come from `apps/api/seed/accounts.local.json` (git-ignored: one real address per handle; it refuses `@example.com`).
+Use the **project's** Python, not the system one.
+
+```bash
+( cd apps/api && .venv/bin/python -m scripts.create_accounts --dry-run )      # shows the database and the five emails, changes nothing
+```
+
+The database line must say `localhost:5433/seatall` and the emails must be the real ones. Then run it for real: it asks you to type the database name, then the password twice
+(12 or more characters; it never reads `.env`, so the local dev password cannot slip in). Keep that password in your password manager and share it with the team in a direct message,
+never in git or a group channel.
+
+```bash
+( cd apps/api && .venv/bin/python -m scripts.create_accounts )
+```
+
+It is safe to run again: a new password or email only updates that account, and a new password signs that person out everywhere. Back up again afterwards if you like (2.5).
 
 ```bash
 unset P_APP P_BOOKING P_EVENTS P_READER P_ADMIN DATABASE_URL BOOKING_DATABASE_URL BOOKING_ADMIN_DATABASE_URL EVENTS_DATABASE_URL EVENTS_READER_DATABASE_URL EVENTS_ADMIN_DATABASE_URL
@@ -118,7 +137,7 @@ Then close the terminal. Undo: `gcloud sql instances restore-backup` or, for an 
 
 # Phase 3: the services
 
-Order: booking, API, web, jobs. Everything private. About 20 minutes plus build time.
+Order: booking, API (it serves the web app too), jobs. Everything private. About 20 minutes plus build time.
 
 ## 3.1 Build and push the images
 
@@ -129,13 +148,16 @@ gcloud auth configure-docker "${REGION}-docker.pkg.dev"
 export TAG=$(git rev-parse --short HEAD)
 export REPO="${REGION}-docker.pkg.dev/${PROJECT_ID}/seatall"
 
-for svc in api:apps/api booking:apps/fake_booking events:apps/events; do
+# the API image also builds the web app, so it is built from the REPO ROOT (it needs apps/api and apps/mobile) and takes longer
+docker build --platform linux/amd64 -f apps/api/Dockerfile -t "$REPO/api:$TAG" . && docker push "$REPO/api:$TAG"
+
+for svc in booking:apps/fake_booking events:apps/events; do
   name=${svc%%:*}; dir=${svc##*:}
   docker build --platform linux/amd64 -t "$REPO/$name:$TAG" "$dir" && docker push "$REPO/$name:$TAG"
 done
 ```
 
-The web image is built later (3.4), because it needs the API's address.
+There is no separate web image: the web app is inside the API image.
 
 ## 3.2 Booking service
 
@@ -186,21 +208,20 @@ gcloud run services logs read seatall-api --region "$REGION" --limit 50       # 
 
 If `/health/ready` fails, the likely causes are the socket-form URL (section 2.3), a missing `--add-cloudsql-instances`, or a wrong password in the secret.
 
-## 3.4 Web app
+## 3.4 The web app (served by the API)
 
-The API's address is baked into the files, so build after the API exists. For the private rehearsal use the tunnel address, so the browser talks to your tunnel:
+There is nothing to deploy: the API image contains the web app and serves it at the API's own address, so the page and the data share one address and the sign-in cookie works.
+Open it through the tunnel from 3.3 (leave the tunnel running):
 
 ```bash
-docker build --platform linux/amd64 --build-arg EXPO_PUBLIC_API_BASE_URL=http://localhost:8080 -t "$REPO/web:$TAG" apps/mobile
-docker push "$REPO/web:$TAG"
-
-gcloud run deploy seatall-web --region "$REGION" --image "$REPO/web:$TAG" \
-  --min-instances 0 --max-instances 2 --no-allow-unauthenticated
-gcloud run services proxy seatall-web --region "$REGION" --port 3000          # then open http://localhost:3000
+open http://localhost:8080          # use Chrome: the production cookie is Secure, which Chrome accepts on localhost and Safari does not
 ```
 
-Open `http://localhost:3000` with both tunnels running (API on 8080). Pick a person, tap around. A different public address means rebuilding with the new `--build-arg` (and CORS tightened,
-gap 6). Public access needs S12 first.
+Sign in as one of the five (2.6), reload a deep link such as `/plans`, and check you stay signed in.
+
+**Going public is a separate decision** (not a step here). When the smoke test (3.6) has passed and the team agrees, the change is one command: allow unauthenticated callers on `seatall-api`
+(`gcloud run services add-iam-policy-binding seatall-api --region "$REGION" --member=allUsers --role=roles/run.invoker`). Before that, check: the five accounts exist with a strong password,
+`SEATALL_DEMO_TOOLS`, `SEATALL_WEB_ORIGINS` and `SEATALL_ALLOW_USER_ID_PARAM` are unset, tracing is off, and the booking service is still private.
 
 ## 3.5 Jobs and schedules (events and nudges)
 
@@ -250,7 +271,7 @@ Do not schedule the Choose Chicago, SeatGeek or Grok ingests until the event dat
 
 ## 3.6 Smoke test and rollback
 
-Smoke test, through the tunnels: open the web app, choose a person, send `@SeatAll hello`, check the reply, a vote and the plan screen. Then TEST_001 and scenarios A, B, C from
+Smoke test, through the tunnels: open `http://localhost:8080` in Chrome, sign in as one of the five, send `@SeatAll hello`, check the reply, a vote and the plan screen. Then TEST_001 and scenarios A, B, C from
 [`QA_TEST_PLAN.md`](./QA_TEST_PLAN.md).
 
 **Roll back a service** (Cloud Run keeps old revisions):

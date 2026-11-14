@@ -74,6 +74,7 @@ CI: `.github/workflows/ci.yml` runs the tests on every PR (events, API, booking,
 - `apps/api/app/data/directory.py` — users/groups from Postgres in the record shapes `resolution.py`
   uses (`USERS`, `GROUPS`, `MOCK_USERS`, `MOCK_GROUPS`), 30 s cache, `override()` for tests. IDs are UUID strings.
 - `apps/api/app/persistence/checkpoint.py` — `PostgresSaver` pool + `setup_tables()`.
+- `apps/api/app/web_static.py` — production serves the web app from the API (S13, 2026-11-14): when a build is in `apps/api/web` (or `SEATALL_WEB_DIR`) a last catch-all GET serves its files (hashed ones cached a year, `index.html` never), answers a browser's page request with `index.html` (deep links), and returns a plain 404 for `/api/...` and missing files; no build = nothing added (local, tests). One address so the sign-in cookie works. `apps/api/Dockerfile` builds the web app (empty `EXPO_PUBLIC_API_BASE_URL` = same address) and the API in one image, built from the repo root: `docker build -f apps/api/Dockerfile .`. Locally nothing changes (`make web` + `make api`).
 - `apps/api/app/persistence/calendar.py` + `app/security/crypto.py` — Google Calendar connections in Postgres, refresh token encrypted (KMS in prod, local key in dev). No SQLite anywhere in `apps/api`.
 - `apps/api/seed/` — `data.py`, `mock_calendars.json` (dev-only: only marks who "has a calendar" in a plan's scheduling summary; availability reads real connections),
   `accounts.local.json` (git-ignored test Gmail mapping).
