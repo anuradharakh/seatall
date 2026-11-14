@@ -1,6 +1,6 @@
 # Events: the design (five sources, one table, read by the app)
 
-**Status (2026-10-29):** the ingest service is built and tested locally on branch `events` (`apps/events`): five sources, per-source landing tables, one compiled and deduplicated `seatall_events`, embeddings for mood search. **No A2A events agent** (2026-10-19) and **no search endpoint**: the main app reads the table through the read-only role `events_reader` (2026-10-28). The `search_events` tool and chat cards are the next branch; nothing is deployed. Build plan and step status: [`EVENTS_IMPLEMENTATION_PLAN.md`](./EVENTS_IMPLEMENTATION_PLAN.md) section 7. Evidence behind the early choices: [`SPIKE.md`](./SPIKE.md). One-page view: [`ARCHITECTURE.md`](./ARCHITECTURE.md). Sections 1 to 12 below describe the target; where an older sentence differs, this status and section 7 win.
+**Status (2026-10-29):** the ingest service is built and tested locally on branch `events` (`apps/events`): five sources, per-source landing tables, one compiled and deduplicated `seatall_events`, embeddings for mood search. **No A2A events agent** (2026-10-19) and **no search endpoint**: the main app reads the table through the read-only role `events_reader` (2026-10-28). The `search_events` tool and chat cards are the next branch; nothing is deployed. One-page view: [`ARCHITECTURE.md`](./ARCHITECTURE.md). Sections 1 to 12 below describe the target; where an older sentence differs, this status wins.
 
 ## 1. Goal and the shape of the answer
 
@@ -108,7 +108,7 @@ Quality: the starter moods (`make mood ARGS=--all`) look sensible but are not ye
 
 ## 7. How the app reads events (read-only role; no A2A, no search endpoint)
 
-Decided 2026-10-19: **no A2A events agent.** The first plan had the events service speak A2A so two agents could talk visibly in the chat. We dropped it: the work is a data pipeline plus a database search, an agent adds nothing a tool call does not, and it saves the A2A service, the clarifying-question protocol and the exchange card. (The A2A spike in SPIKE.md stays as a record of what is possible.) What we lose is the visible agent-to-agent moment in a demo.
+Decided 2026-10-19: **no A2A events agent.** The first plan had the events service speak A2A so two agents could talk visibly in the chat. We dropped it: the work is a data pipeline plus a database search, an agent adds nothing a tool call does not, and it saves the A2A service, the clarifying-question protocol and the exchange card. What we lose is the visible agent-to-agent moment in a demo.
 
 - **Access (decided 2026-10-28, replaces the HTTP endpoint):** the main app reads `events.seatall_events` directly through a read-only database role, `events_reader` (SELECT only; no events service to call or deploy for search). The retrieval module's query logic moves to the main-app branch as its `search_events` tool. The events service stays an ingest job plus the Muse webhook.
 - **Query in (aggregates only):** date window, area or lat/lng + radius, categories, free-only, budget tier, a few interest keywords. No names or personal preferences leave SeatAll. The window never starts before tomorrow (`not_before`).
@@ -129,7 +129,7 @@ Decided 2026-10-19: **no A2A events agent.** The first plan had the events servi
 
 - Only `https` links; every field capped and stripped of markup; source text is never fed back to a model as instructions; an event from X alone is shown as unconfirmed.
 - Nothing personal leaves SeatAll: the brief has aggregates only.
-- Per-source rate limits and caches; a spend cap for Grok in config. **Measured: about $1.1 for one open X-search call** (27 searches, 96 posts, 260k input tokens, 2026-10-19), not the $0.10 to $0.40 first estimated; X posts are billed per post and Grok searched repeatedly. Two months is about $2 unless a curated account list and a cap on search rounds bring it down. Paid only when someone runs the ingest; questions cost nothing. See SPIKE.md 0.4c.
+- Per-source rate limits and caches; a spend cap for Grok in config. **Measured: about $1.1 for one open X-search call** (27 searches, 96 posts, 260k input tokens, 2026-10-19), not the $0.10 to $0.40 first estimated; X posts are billed per post and Grok searched repeatedly. Two months is about $2 unless a curated account list and a cap on search rounds bring it down. Paid only when someone runs the ingest; questions cost nothing.
 - Nothing is deployed. The xAI and SeatGeek keys live in Secret Manager and are read from there (`app/secrets.py`); a `.env` or environment variable overrides them for offline work. A value is never logged or put in an error message.
 
 ## 10. Deployment on GCP (target; not built, needs approval)

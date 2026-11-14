@@ -70,6 +70,26 @@ With the model choosing the order of steps, the rules that matter are enforced i
 | Who may do what, explicit "yes", fees shown, ids, idempotency, booking and cancelling | **Deterministic code inside the tools** |
 | Plan facts | Read from Postgres on every step |
 
+### The six design rules (S24c, 2026-10-24)
+
+Every tool, the plan block and the prompt are held to these rules. The design audit checked all 25 tools against them
+and the fixes were made by mechanism, so a new tool can't break them the same way. `tests/test_contracts.py` and
+`tests/db/test_contracts_privacy.py` check them across every tool; code comments cite them as "rule N".
+
+1. **True and named for what it is.** Every field, status and message a tool returns is true, and says how certain it is.
+2. **Code decides what can be decided.** Dates, who, whether something was said, the next step, food or home, a "yes":
+   code works them out; the model chooses the words and makes judgement calls.
+3. **One request, one tool; one job per tool**, with a name that says the job.
+4. **The model gets only what it needs, at group level.** Personal facts never reach it unless an action needs them, so
+   a "don't say it" prompt line is only ever a backstop.
+5. **Facts and the next step, never "tell them / say X"** in a tool's answer.
+6. **A short, structured prompt.** What SeatAll is, a few hard rules, how the tools fit together, strategy. No line per
+   scenario, nothing said twice, nothing that contradicts a tool.
+
+No unnecessary restrictions: a check is kept only where it protects money, other people's agreement, privacy or the
+truth. A "yes" is asked only for booking, cancelling a booking or the plan, moving the time (including accepting a
+suggested time) and handing the plan over; changing the title, party size or occasion needs none.
+
 ---
 
 ## 7. Where the prompt lives (S24a)

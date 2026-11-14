@@ -48,7 +48,7 @@ class PlacesService:
 
         for p in places:
             # No `open_now` (true only at search time, not at the outing) and no `reservable` (Google's flag, not a
-            # checked table): the model read both as facts about the plan (audit, docs/AGENT_DESIGN_AUDIT.md).
+            # checked table): the model read both as facts about the plan (design audit 2026-10-24, rule 1 in docs/AGENT_DESIGN.md).
             results.append({
                 "place_id": p.get("id"),
                 "name": p.get("displayName", {}).get("text"),

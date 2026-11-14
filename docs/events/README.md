@@ -5,13 +5,10 @@ Everything about the events work lives here (folder renamed from `docs/grok` on 
 | File | What it is |
 |---|---|
 | [`DESIGN.md`](./DESIGN.md) | **The design**: sources, data model, ingest, compile and dedupe, retrieval and mood search, how SeatAll reads it (read-only role), safety, deployment on GCP |
-| [`EVENTS_IMPLEMENTATION_PLAN.md`](./EVENTS_IMPLEMENTATION_PLAN.md) | **The build plan and status**: schema, adapter contract, the providers, steps E1 to E10 (section 7 is the current state) |
 | [`TESTING.md`](./TESTING.md) | **A checklist for teammates testing the events**: what to run, what to look for in the chat, the plan, the % match and the moods, and what each source owner checks |
-| [`PLAN.md`](./PLAN.md) | The original plan: research, options compared, the A2A spike (its A2A build is superseded by DESIGN.md; **A2A is not used**) |
-| [`STEPS.md`](./STEPS.md) | The working checklist: every step, its gate (done when), and its status. Updated with each commit |
-| [`SPIKE.md`](./SPIKE.md) | Results of the spike and the manual source checks (X, Choose Chicago, SeatGeek, Do312, Grok Bot, pricing) |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | The design in one page, with diagrams |
+| [`LUMA_CATEGORY_PLAN.md`](./LUMA_CATEGORY_PLAN.md) | Fixing Luma's event categories: L0 + L1 built, L2 (a model labels each event) only if needed |
 
 Rules: same as the main project (plan before code, tests pass, review, then commit; never push or touch GCP without approval; no keys or real emails in git). The xAI key goes in `apps/api/.env` and the events agent's own `.env`, never in a file that is committed.
 
-Naming: the feature was first called the "Scout" (PLAN.md and SPIKE.md still use that name). On 2026-10-19 everything was renamed to **events**: folder `apps/events`, schema `events`, tool `search_events`, "events agent" in the chat. (`scout_venues` / Venue Scout on `master` is a different, older feature.)
+Naming: the feature was first called the "Scout". On 2026-10-19 everything was renamed to **events**: folder `apps/events`, schema `events`, tool `search_events`, "events agent" in the chat. (`scout_venues` / Venue Scout on `master` is a different, older feature.)

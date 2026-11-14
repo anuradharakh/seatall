@@ -1,4 +1,4 @@
-"""What a tool result may tell the model about people (design rule 4, docs/AGENT_FIX_PLAN.md batch 2).
+"""What a tool result may tell the model about people (design rule 4, docs/AGENT_DESIGN.md "The six design rules").
 
 Every tool's result passes through `for_model` (tools.py wraps every tool where they are registered), so a new tool is
 covered too. Genuinely private profile data never reaches the model: one person's home area, travel limit, way of

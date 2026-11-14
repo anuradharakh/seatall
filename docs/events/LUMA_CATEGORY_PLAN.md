@@ -57,7 +57,7 @@ This goes in the same commit as L1.
 **Docs in the same commit:**
 - `app/sources/luma/README.md`: how a category is chosen.
 - `docs/events/DESIGN.md` §1b: the new work words.
-- A row in `EVENTS_IMPLEMENTATION_PLAN.md` §7.
+- A line in `DESIGN.md` §5 (Ingest).
 
 ## L2. A model labels each Luma event (more accurate, small cost)
 
