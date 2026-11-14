@@ -39,7 +39,7 @@ Run **TEST_001** first, then A → B → C, first locally, then on prod. Every s
 | Users | `@minhae`, `@anu`, `@beste` exist (`make seed`), mapped to the test Gmail accounts in `apps/api/seed/accounts.local.json` |
 | Preferences used for checks (seed personas) | Minhae: **vegan**, likes Thai / Korean / Mediterranean, dislikes steakhouses, budget **$** · Anu: **gluten-free**, likes Indian / Thai / Italian, budget **declined** (never asked again) · Beste: **no restrictions**, likes Japanese / Mexican / Pizza, budget **$$$** |
 | Calendars | In the test Gmail calendars (seatall.test.anu / beste / minhae): add a busy event Sunday 10:00–12:00 for at least one of them; all three free Sunday 13:00. Each account connected via Profile → Google Calendar and listed as a test user on the OAuth consent screen |
-| Browsers | Three sessions: Minhae (Chrome), Anu (Safari), Beste (Chrome incognito). Before login exists, pick each user in the user picker |
+| Browsers | Three sessions: Minhae (Chrome), Anu (Safari), Beste (Chrome incognito). Each signs in on the landing screen with their email and the shared password (`SEATALL_PASSWORD`) |
 | Services | API `:8080`, demo booking provider `:8090`, Postgres up |
 | Friends | Minhae has Anu and Beste in `friends` (or shares a group with them) |
 
