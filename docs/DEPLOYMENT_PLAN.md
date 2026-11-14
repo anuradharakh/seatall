@@ -71,12 +71,14 @@ Order: CI now. CD only after one manual deploy has worked end to end (Phase 3) a
 ## 6. Decisions still open
 
 - Region (secrets are already in `us-central1`; use the same).
-- The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split.
+- The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split. The connection budget (about 70 at worst, `DEPLOYMENT_CONFIG.md` gap 8) must fit the tier's `max_connections`: check it with `show max_connections` once the instance exists.
 - Who holds GCP admin rights, and who can start the deploy workflow.
 
 ## 7. What is not verified
 
 My `gcloud` was not logged in when this was written, so **nothing about the project's current resources is known** (whether any Cloud SQL instance, Cloud Run service or repository exists).
+
+Production-mode rehearsal of the API image (2026-11-14, local database, `SEATALL_ENV=prod`): with only the database set the container exits with code 3 and names the five missing settings; with the demo switch and the `user_id` switch left on it exits naming both (no value is ever printed); with everything set it starts, `/health` and `/health/ready` answer 200, `/docs`, `/openapi.json` and `/redoc` are 404, a page request gets the web app, `?user_id=` and the demo endpoint get 401, and the sign-in cookie is `HttpOnly; SameSite=lax; Secure`. The image runs as a non-root user with no `tests` folder. With `BOOKING_PROVIDER_AUTH=google` and no metadata server a booking call fails with "could not get a Google ID token" after about 3 s (`ProviderUnavailable`, no crash). **Not covered locally:** a real Cloud Run metadata server, so the token itself is first proven in Phase 3.
 
 Web app inside the API image (2026-11-14): the image builds from the repo root, runs as a non-root user against the local database, and a browser signed in, reloaded a deep link (`/plans`) and stayed signed in with every request going to one address.
 
