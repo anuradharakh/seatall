@@ -24,6 +24,9 @@ Secret **names** (Secret Manager) and **environment variable names** (what the c
 | `SEATALL_ENV` | Plain | `prod` | Refuses the local encryption key and a generated state secret |
 | `GCP_PROJECT_ID`, `GCP_LOCATION` | Plain | project id, `us-central1` | Vertex AI (Gemini, embeddings) through the service account, no key |
 | `GEMINI_MODEL` | Plain | `gemini-2.5-flash` | |
+| `SEATALL_WEB_ORIGINS` | Plain | **unset** | The web app is served by the API itself, so the browser calls the same address and CORS is not needed. Only set it (comma separated) if the web app is ever hosted at another address |
+| `SEATALL_ALLOW_USER_ID_PARAM` | Plain | **unset, never `true`** | The old `user_id` URL parameter: with it on, anyone could act as anyone. The tests set it; production must not |
+| `SEATALL_WEB_DIR` | Plain | **unset** | Where the built web app is; the image puts it in `/app/web`, which is the default |
 | `SEATALL_DEMO_TOOLS` | Plain | **unset or `false`** | The demo venue-cancel endpoint; the local `.env.example` sets it `true` |
 | `LANGSMITH_TRACING` | Plain | `false` until Gap 9 is settled | |
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | Secret / Plain | | Only if tracing is on |
@@ -52,9 +55,9 @@ The thresholds and switches (`SEATALL_GATE`, `SEATALL_YES_GATE`, `SEATALL_ROUTIN
 | `GCP_PROJECT_ID`, `GCP_LOCATION` | Plain | | Embeddings through Vertex AI |
 | `EVENTS_SCOPE`, `EVENTS_RADIUS_MILES`, `EVENTS_MIN_DAYS_AHEAD` | Plain | defaults (`friends`, 30, 1) | |
 
-### Web (`seatall-web`)
+### Web app
 
-No runtime settings. `EXPO_PUBLIC_API_BASE_URL` is a **build argument** (the address is baked into the files), so the web image must be rebuilt if the API's address changes.
+No separate service and no settings. The web files are inside the API image: the Dockerfile builds them with `EXPO_PUBLIC_API_BASE_URL` empty, which means "the address that served the page", so the image does not depend on the API's address and nothing needs rebuilding when it changes.
 
 ## 2. Gaps found (to fix before or during deployment)
 
@@ -63,8 +66,8 @@ No runtime settings. `EXPO_PUBLIC_API_BASE_URL` is a **build argument** (the add
 3. **Secrets missing from the plan's table:** `SEATALL_OAUTH_STATE_SECRET`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (and `LANGSMITH_API_KEY` if tracing stays on). Without the first, the API will not start with `SEATALL_ENV=prod`.
 4. **Names that differ:** secret `JEV_API_KEY` is read as `JEV_API`; secret `BOOKING_API_KEY` is read as `BOOKING_PROVIDER_KEY` by the API and as `BOOKING_API_KEY` by the booking service. Map them when you attach secrets to the service.
 5. **A missing events reader URL is silent.** `apps/api/app/services/events_search.py` falls back to the local `events_reader@localhost` address, so a forgotten secret shows up as event search failing at runtime, not as a failed start. Check it after the first deploy.
-6. **CORS allows every origin, with credentials** (`apps/api/main.py`). Harmless while `user_id` is in the URL, but once login exists it should list only the web app's address.
+6. ~~CORS allowed every origin~~ **Fixed (S12b).** CORS now lists named origins only (`SEATALL_WEB_ORIGINS`), and with the web app served by the API itself the list stays empty in production.
 7. **The demo switch must be off.** `SEATALL_DEMO_TOOLS` is `true` in the local example.
 8. **Database connections.** The API holds several pools (`DB_POOL_SIZE`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE`), the booking service and events job hold their own, and every extra Cloud Run instance multiplies them. Keep the API at one to two instances at first, and compare the total with the instance's `max_connections`.
 9. **Traces and privacy.** LangSmith receives the full prompts and tool results. Until private details are redacted before they leave, leave tracing off in production.
-10. **Login (S12)** is still the blocker for any public address.
+10. ~~Login~~ **Done (S12a–d).** Create the five accounts with `scripts.create_accounts` (runbook 2.6). Making `seatall-api` public is still a separate, deliberate step.

@@ -1,9 +1,0 @@
-node_modules
-dist
-.expo
-e2e
-.env
-.env.*
-*.log
-test-results
-playwright-report

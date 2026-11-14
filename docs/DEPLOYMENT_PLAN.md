@@ -8,7 +8,7 @@ order of work. Target is one environment, GCP prod, proven locally first (decisi
 
 | Piece | Where | Public? | Notes |
 |---|---|---|---|
-| Web app (Expo, exported as static files) | Cloud Run service `seatall-web` (nginx) or served by the API; **decide in Phase 2** | yes | The API does not serve the web build today (no static mount), so a separate static host is the smaller change |
+| Web app (Expo, exported as static files) | **Inside the API image**: `seatall-api` serves the build (`app/web_static.py`); no separate service | yes | Decided 2026-11-14. Two Cloud Run addresses are two sites to a browser, so the sign-in cookie would not reach the API; one address avoids that |
 | API + agent (`apps/api`) | Cloud Run `seatall-api`, **CPU always allocated**, min 1 instance | yes | Agent runs finish after the HTTP response and the live-chat listener runs in the background |
 | Booking service (`apps/fake_booking`) | Cloud Run `seatall-booking` | **no** (IAM only) | Called by the API with an ID token, plus its service key |
 | Events ingest (`apps/events`) | Cloud Run **Job** `events-ingest` + Cloud Scheduler | no | fetch, compile, embed; the same code as `make ingest / compile / embed` |
@@ -20,20 +20,20 @@ order of work. Target is one environment, GCP prod, proven locally first (decisi
 
 ## 2. Blockers before a public URL (not GCP work)
 
-1. **S12 login.** A user picker stands in and `user_id` travels in the URL: on a public address anyone could act as anyone. No public deploy until email/Google sign-in with cookie sessions exists.
+1. **S12 login: done in code** (email and one shared password, cookie sessions, every route reads the cookie; the old `user_id` URL parameter is off in production). What remains is creating the five accounts in Cloud SQL (`scripts.create_accounts`, runbook 2.6) and the deliberate decision to make `seatall-api` public.
 2. **S10.** The team's own two-browser run is still open.
 3. **Event data terms.** Permission from Choose Chicago and SeatGeek's storage terms are open: keep those two sources out of the scheduled production ingest until settled (Grok, Luma and Muse have no such blocker; Grok costs money per call).
-4. Decide whether production gets the seeded demo people or real accounts (S11 says backup, migrate, setup, seed).
+4. ~~Seeded demo people or real accounts~~ Decided: real accounts only (the five people who sign in). Do not run `make seed` against production.
 
 ## 3. Phases
 
-**Phase 0: repo only, no GCP (done in this branch).** `.github/workflows/ci.yml` (tests on every PR), Dockerfiles for the API, the booking service and the events job/webhook, `.dockerignore`, this document.
+**Phase 0: repo only, no GCP (done in this branch).** `.github/workflows/ci.yml` (tests on every PR), Dockerfiles for the API (which also builds and contains the web app; build it from the repo root), the booking service and the events job/webhook, ignore files, this document.
 
 **Phase 1: GCP foundations (needs approval).** First a read-only inventory (`gcloud auth login`; list services, instances, repositories, accounts). Then: enable the APIs (Run, Cloud SQL Admin, Artifact Registry, Secret Manager, Scheduler, Cloud Build, IAM Credentials); Artifact Registry repository; one service account per service with only what it needs (API: Cloud SQL Client, Secret Accessor on its secrets, Vertex User, invoker of booking; booking: Cloud SQL Client; events job: Cloud SQL Client, Secret Accessor, Vertex User, Secret Version Adder on `LUMA_OAUTH`); Cloud SQL instance (smallest size that passes the tests, backups and point-in-time recovery on, pgvector enabled); secrets created empty.
 
-**Phase 2: database (S3 then S11, approval).** Run the migrations on an **empty** production database as a one-off Cloud Run job (`alembic upgrade head` for the app, booking and events, `scripts/setup_langgraph.py`, the role and schema scripts). Then S11: backup, migrate, seed if wanted, TEST_001 and scenarios A, B, C pass against prod.
+**Phase 2: database (S3 then S11, approval).** Run the migrations on an **empty** production database as a one-off Cloud Run job (`alembic upgrade head` for the app, booking and events, `scripts/setup_langgraph.py`, the role and schema scripts). Then create the five accounts (`scripts.create_accounts`), S11: backup, migrate, TEST_001 and scenarios A, B, C pass against prod.
 
-**Phase 3: services (S13 and BK7, approval).** Deploy booking (private), then the API (CPU always allocated), then the web host, then the events job and the Muse webhook. Smoke test through the real URLs. Write the rollback: redeploy the previous image tag (Cloud Run keeps revisions), restore the database from the backup.
+**Phase 3: services (S13 and BK7, approval).** Deploy booking (private), then the API (CPU always allocated; it serves the web app too), then the events job and the Muse webhook. Smoke test through the real URLs. Write the rollback: redeploy the previous image tag (Cloud Run keeps revisions), restore the database from the backup.
 
 **Phase 4: delivery pipeline.** See section 5.
 
@@ -69,14 +69,14 @@ Order: CI now. CD only after one manual deploy has worked end to end (Phase 3) a
 
 ## 6. Decisions still open
 
-- Web hosting: a separate static service, or a static mount in the API.
 - Region (secrets are already in `us-central1`; use the same).
-- Seeded demo people in production, or real accounts only.
 - The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split.
 - Who holds GCP admin rights, and who can start the deploy workflow.
 
 ## 7. What is not verified
 
 My `gcloud` was not logged in when this was written, so **nothing about the project's current resources is known** (whether any Cloud SQL instance, Cloud Run service or repository exists).
+
+Web app inside the API image (2026-11-14): the image builds from the repo root, runs as a non-root user against the local database, and a browser signed in, reloaded a deep link (`/plans`) and stayed signed in with every request going to one address.
 
 What was checked locally (2026-11-02): the three Dockerfiles build (API 837 MB, events 519 MB, booking 342 MB) and run: the API and booking answer `/health` and `/health/ready` with 200 against the local database, and the events image ran `app.compile` against it as a non-root user. The CI steps were rehearsed with the same commands on a clean database, with `apps/api/.env` and Google login hidden: events 266, booking 94 and API 869 tests pass (the web type check passes too). **The workflow itself has not run on GitHub**: the first run may show differences (runner versions, timing), so expect to fix a thing or two. Two findings from the rehearsal: the API's tests need a migrated and seeded app database and placeholder Google credentials (the agent's model is built at import time), and one booking test had gone stale after the brunch and lunch seatings landed (it asked for a table at 11:00; it now asks for 15:00).
