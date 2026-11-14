@@ -103,3 +103,8 @@ SeatAll UX Design.zip
 design_handoff_seatall_mobile/
 docs/~$*
 docs/*.xlsx
+
+# Claude Code: personal settings, preview config, worktrees
+.claude/settings.local.json
+.claude/launch.json
+.claude/worktrees/
