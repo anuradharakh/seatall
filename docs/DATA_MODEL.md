@@ -34,7 +34,7 @@
 | Decision | Detail |
 |---|---|
 | Methods | Email + password (argon2id hash). **Google sign-in** optional (v9 U-13), stored as `users.google_sub` — no Firebase |
-| Session | Short-lived access token + refresh token in `HttpOnly`, `Secure`, `SameSite=Lax` cookies; refresh tokens hashed in `user_sessions` |
+| Session | One random token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), 14 days; only its SHA-256 is stored, in `user_sessions.refresh_token_hash` (built in S12a; no separate access token) |
 | Protection | Rate limit + temporary lockout; CSRF token on state-changing requests |
 | Phone | Collected at the reservation step only; **no SMS verification** (web-only decision) |
 
@@ -117,7 +117,7 @@
 | `timezone` | text | Yes | `'America/Chicago'` | IANA name | From the browser; never asked | U-09 |
 | `status` | text | Yes | `'active'` | IN (`active`, `locked`, `deleted`) | | |
 | `failed_login_count` | int | Yes | `0` | ≥ 0 | Lockout | |
-| `locked_until` | timestamptz | No | | | | |
+| `locked_until` | timestamptz | No | | | | Set for 15 minutes after 5 wrong passwords in a row (`failed_login_count` counts them) |
 | `last_login_at` | timestamptz | No | | | | |
 | `deleted_at` | timestamptz | No | | | Soft delete; hard delete after 30 days | SYS-07 |
 
@@ -127,7 +127,7 @@
 |---|---|---|---|---|---|
 | `id` | uuid | Yes | `gen_random_uuid()` | PK | |
 | `user_id` | uuid | Yes | | FK → `users` | |
-| `refresh_token_hash` | text | Yes | | UNIQUE | |
+| `refresh_token_hash` | text | Yes | | UNIQUE | SHA-256 of the cookie's session token (never the token). The name is from the first design; there is one token, not a refresh pair |
 | `user_agent` | text | No | | | |
 | `expires_at` | timestamptz | Yes | | | |
 | `revoked_at` | timestamptz | No | | | Logout / password change |

@@ -19,6 +19,7 @@ from app.schemas.chat import ChatRequest
 log = logging.getLogger("uvicorn.error")  # shows in the `make api` terminal
 from app.persistence import plans as plan_store
 from app.chat.broker import broker
+from app.routers.auth import router as auth_router
 from app.routers.calendar import router as calendar_router
 from app.routers.chat import router as chat_router
 from app.routers.memory import router as memory_router
@@ -48,6 +49,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="SeatAll POC API", lifespan=lifespan)
+app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(stream_router)
 app.include_router(social_router)
@@ -63,9 +65,14 @@ async def database_unavailable(_request, exc):
     log.error("database unavailable: %s", str(exc).splitlines()[0][:200])
     return JSONResponse(status_code=503, content={"detail": "The database is unavailable right now. Please try again shortly."})
 
+# Cookies need named origins (a browser refuses "*" with credentials). Production lists the web app's address in SEATALL_WEB_ORIGINS
+# (comma separated); locally any localhost port is allowed, so the web app, previews and the browser tests all work.
+_web_origins = [o.strip() for o in os.getenv("SEATALL_WEB_ORIGINS", "").split(",") if o.strip()]
+_local = os.getenv("SEATALL_ENV", "local").lower() not in ("prod", "production")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_web_origins,
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?" if _local else None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

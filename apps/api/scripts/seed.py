@@ -7,6 +7,7 @@ loads the 17 scenario groups used by the tests. Emails come from seed/accounts.l
 
 import argparse
 import json
+import os
 import sys
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -19,10 +20,16 @@ from sqlalchemy.engine import make_url
 from app.db.models import (Conversation, Friend, Group, GroupMember, Message, Plan, PlanOption, PlanParticipant, User,
                            UserPreferences)
 from app.db.session import get_database_url, session_scope
+from app.env import load_env
+from app.security.passwords import hash_password, verify_password
 from seed.data import DEMO_GROUPS, GROUPS, USERS
 
 ACCOUNTS_FILE = Path(__file__).resolve().parents[1] / "seed" / "accounts.local.json"
 NS = uuid.UUID("5ea7a11c-0000-4000-8000-000000000001")  # fixed namespace → same IDs everywhere
+# The people who can sign in (the five teammates: three personal Gmail accounts and two shared test accounts). The other seeded people are
+# invented and have no password, so nobody can sign in as them. They all share SEATALL_PASSWORD from apps/api/.env; only its hash is stored.
+LOGIN_HANDLES = ("alberto", "anu", "beste", "minhae", "sam")
+MIN_PASSWORD = 8
 PREF_FIELDS = ["dietary", "cuisines_like", "cuisines_dislike", "vibes", "budget_tier", "home_area", "preferred_times",
                "activity_interests"]
 
@@ -92,6 +99,20 @@ def seed(emails: dict[str, str], groups: list[dict] | None = None) -> dict[str, 
         return {name: s.scalar(select(func.count()).select_from(m)) for name, m in tables.items()}
 
 
+def set_login_passwords(password: str) -> list[str]:
+    """Give each LOGIN_HANDLES person a password hash for `password` (re-hashed only when it differs). Returns the handles changed."""
+    if len(password) < MIN_PASSWORD:
+        raise ValueError(f"SEATALL_PASSWORD must be at least {MIN_PASSWORD} characters")
+    changed = []
+    with session_scope() as s:
+        for user in s.scalars(select(User).where(User.handle.in_(LOGIN_HANDLES))):
+            if not verify_password(password, user.password_hash):
+                user.password_hash = hash_password(password)
+                user.failed_login_count, user.locked_until = 0, None
+                changed.append(user.handle)
+    return changed
+
+
 WEEKDAY = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 
@@ -132,6 +153,7 @@ def main() -> int:
     parser.add_argument("--allow-remote", action="store_true", help="allow a non-local database (Cloud SQL)")
     parser.add_argument("--all-groups", action="store_true", help="load the 17 scenario groups instead of the 4 demo groups")
     args = parser.parse_args()
+    load_env()
 
     url = make_url(get_database_url())
     if not (url.host in ("localhost", "127.0.0.1") and (url.port or 5432) == 5432) and not args.allow_remote:
@@ -146,6 +168,12 @@ def main() -> int:
         print("  (no apps/api/seed/accounts.local.json: everyone gets <handle>@example.com. Run `make accounts` to set it up.)")
     for name, n in seed(emails, groups).items():
         print(f"  {name:<17} {n}")
+    password = os.getenv("SEATALL_PASSWORD")
+    if password:
+        changed = set_login_passwords(password)
+        print(f"  sign-in: {', '.join(LOGIN_HANDLES)} use SEATALL_PASSWORD ({len(changed)} updated)")
+    else:
+        print("  sign-in: SEATALL_PASSWORD is not set in apps/api/.env, so nobody can sign in yet.")
     print("OK")
     return 0
 

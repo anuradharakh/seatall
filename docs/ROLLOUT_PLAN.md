@@ -96,7 +96,7 @@ After S11, every schema change: local gate → approval → backup → migrate p
 | **S9** | Long-term memory | S7 | "I hate sushi" changes the speaker's profile; a friend's statement doesn't; notes searchable by meaning | Done |
 | **S10** | **Local acceptance** | S8, S9 | Happy path TEST_001 and scenarios A, B, C (`QA_TEST_PLAN.md` §2) pass on local Postgres | Pre-run done by Claude; the team's own two-browser run is open |
 | **S11** | Promote to Cloud SQL | S10 | Backup → migrate → setup → seed; TEST_001 and scenarios A, B, C pass against prod | Not started (needs GCP approval) |
-| **S12** | Login | S5 | Email + password and Google sign-in; cookie sessions; user picker removed | Not started (a user picker stands in) |
+| **S12** | Login | S5 | Email + password (no Google sign-in); cookie sessions; user picker removed | **S12a done** (login API, `current_user`, seed: `app/security/{passwords,sessions,current_user}.py`, `app/routers/auth.py`). Next: S12b every route reads the cookie, S12c the web login screen replaces the picker, S12d production accounts. No Google sign-in (decided 2026-11-14: keep it simple, email and one shared password). A user picker still stands in until S12c |
 | **S13** | Deploy on Cloud Run | S11, S12 | Web URL serves app + API from Cloud Run against Cloud SQL | Not started (needs GCP approval) |
 | **S14** | Guests and invite links | S7, S13 | A non-member RSVPs through a link without an account | Not started |
 | **S15** | Plan flows | S7, S8 | RSVP, "Suggest a change", organizer hand-off, reschedule, availability slots, chat ↔ wizard on one plan | Done (web screens for RSVP / suggestions are not built) |
