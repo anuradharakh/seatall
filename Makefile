@@ -109,6 +109,10 @@ migrate-redo: booking-venv events-venv ## Downgrade to base and upgrade again (r
 	@cd $(BOOKING_DIR) && $(BPY) -m scripts.setup_database && $(BPY) -m alembic upgrade head
 	@cd $(EVENTS_DIR) && $(EPY) -m scripts.setup_database && $(EPY) -m alembic upgrade head
 
+prod-accounts: ## Create the five sign-in accounts in the database named by DATABASE_URL in your shell (Cloud SQL via the proxy); ARGS=--dry-run first
+	@[ -n "$$DATABASE_URL" ] || { echo "Set DATABASE_URL in this shell first (the Cloud SQL proxy address). Without it the script would use apps/api/.env, your LOCAL database."; exit 1; }
+	@cd $(API_DIR) && $(VPY) -m scripts.create_accounts $(ARGS)
+
 seed: ## Load all 12 people and the 4 demo groups (Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test) into the local database (idempotent)
 	@cd $(API_DIR) && $(VPY) -m scripts.seed $(ARGS)
 

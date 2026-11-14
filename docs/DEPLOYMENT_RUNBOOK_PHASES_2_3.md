@@ -111,10 +111,10 @@ The schemas `public`, `langgraph`, `booking`, `events` and the roles `seatall_ap
 
 Alberto, Beste, Minhae, Anu and Sam sign in with their email and one shared password. The script creates them (with their private SeatAll chat and each other as friends)
 and stores only the password's hash. Emails come from `apps/api/seed/accounts.local.json` (git-ignored: one real address per handle; it refuses `@example.com`).
-Use the **project's** Python, not the system one.
+`make prod-accounts` uses the project's Python (not the system one) and refuses to run unless `DATABASE_URL` is set in this shell, so it can never fall back to your local database.
 
 ```bash
-( cd apps/api && .venv/bin/python -m scripts.create_accounts --dry-run )      # shows the database and the five emails, changes nothing
+make prod-accounts ARGS=--dry-run      # shows the database and the five emails, changes nothing
 ```
 
 The database line must say `localhost:5433/seatall` and the emails must be the real ones. Then run it for real: it asks you to type the database name, then the password twice
@@ -122,7 +122,7 @@ The database line must say `localhost:5433/seatall` and the emails must be the r
 never in git or a group channel.
 
 ```bash
-( cd apps/api && .venv/bin/python -m scripts.create_accounts )
+make prod-accounts
 ```
 
 It is safe to run again: a new password or email only updates that account, and a new password signs that person out everywhere. Back up again afterwards if you like (2.5).
