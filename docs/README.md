@@ -3,6 +3,13 @@
 Only docs that describe the system as it is, or work that is still open, live here. A plan is deleted once it is
 fully built: what it decided goes into the reference docs below, and the full text stays in git history.
 
+## Start here
+
+The [README](../README.md) is the project overview. Its deep dives explain each part for a first-time reader:
+[the product](deep-dives/HOW_IT_WORKS.md) · [the agent](deep-dives/AGENT.md) · [system](deep-dives/SYSTEM.md) ·
+[booking](deep-dives/BOOKING.md) · [events](deep-dives/EVENTS.md) · [mood boards](deep-dives/MOOD_BOARDS.md) ·
+[privacy](deep-dives/PRIVACY.md) · [results](deep-dives/RESULTS.md). To run it: [`GETTING_STARTED.md`](GETTING_STARTED.md).
+
 ## How the system works (reference)
 
 | Doc | What it answers |
