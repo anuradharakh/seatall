@@ -10,6 +10,7 @@ Run with local Postgres up:  make test-db
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -69,7 +70,8 @@ def group_with_outings(seeded):
         plan_store.record_participants(thread, BESTE, group["id"], [BESTE, ANU])
         with session_scope() as s:
             plan = s.scalar(select(Plan).where(Plan.thread_id == thread))
-            start = (datetime.now(timezone.utc) - timedelta(days=days)).replace(hour=23, minute=30, second=0, microsecond=0)
+            # 6:30 PM Chicago time on that day, so the test does not depend on daylight saving at the time it runs
+            start = (datetime.now(ZoneInfo("America/Chicago")) - timedelta(days=days)).replace(hour=18, minute=30, second=0, microsecond=0).astimezone(timezone.utc)
             plan.start_at, plan.group_id, plan.status, plan.party_size = start, gid, "booked" if how == "booked" else "completed", 2
             if place:
                 oid = plan_store.save_options(s, plan, [{"place_id": f"lo-{place}", "name": place, "group_match_score": 80,

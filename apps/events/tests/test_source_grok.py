@@ -291,5 +291,5 @@ def test_replay_ingests_a_saved_response_without_calling_xai_and_costs_nothing(d
     saved = tmp_path / "saved.json"
     saved.write_text(json.dumps(response(X_ONLY_ITEMS[:1], cited=(X_POST,))))
     monkeypatch.setenv("GROK_COOLDOWN_SECONDS", "0")
-    result = ingest.run(db, replay(saved, handles=["AragonBallroom"], tools=("x",)), WINDOW)
+    result = ingest.run(db, replay(saved, handles=["AragonBallroom"], tools=("x",)), WINDOW, today=date(2026, 11, 4))   # a fixed "today": the saved event is dated 5 Nov
     assert result["inserted"] == 1 and result["cost_usd"] == 0.0
