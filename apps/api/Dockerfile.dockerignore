@@ -1,0 +1,21 @@
+# Used when building from the repo root (see the Dockerfile): send only the API and the web app, and none of the local files.
+*
+!apps/api
+!apps/mobile
+**/.venv
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/*.db
+**/.pytest_cache
+**/node_modules
+**/.expo
+**/*.log
+apps/api/tests
+apps/api/web
+apps/api/seed/accounts.local.json
+apps/mobile/dist
+apps/mobile/e2e
+apps/mobile/test-results
+apps/mobile/playwright-report
