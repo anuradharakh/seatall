@@ -1,4 +1,4 @@
-# CI: runs the tests on every pull request and on master. It needs nothing from GCP: no keys, no secrets, no network calls to Google
+# CI: runs the tests on every pull request and on master (and checks the workflow files and the deploy script). It needs nothing from GCP: no keys, no secrets, no network calls to Google
 # (the tests use fakes; the database is a throwaway pgvector Postgres started by the job). See docs/DEPLOYMENT_PLAN.md section 5.
 name: CI
 
@@ -127,3 +127,14 @@ jobs:
         working-directory: apps/mobile
       - run: npx tsc --noEmit
         working-directory: apps/mobile
+
+  deploy-scripts:
+    name: Workflows and deploy gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # every workflow file is checked for mistakes, so the deploy workflow cannot rot while it is switched off
+      - run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest -color
+      # the promise of the deploy script: traffic moves only after the new version answered (fake gcloud and curl, no Google)
+      - run: bash .github/scripts/test_deploy_gated.sh

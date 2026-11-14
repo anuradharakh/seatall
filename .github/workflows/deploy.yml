@@ -1,0 +1,150 @@
+# Deploy: build the images, run the database migrations, then put the new version on Cloud Run.
+#
+# Started by hand (Actions > Deploy > Run workflow) and only from master: there is no approval click for private repositories on a free
+# plan (docs/DEPLOYMENT_PLAN.md section 5). It does nothing until the repository variable DEPLOY_ENABLED is "true", which is set last
+# (docs/DEPLOYMENT_RUNBOOK_PHASE_4.md), after one manual deploy has worked end to end.
+#
+# GitHub proves who it is to Google with Workload Identity Federation: no key file or secret is stored in GitHub. Every setting below is a
+# repository *variable* (names and addresses, nothing secret). The services keep the settings and secrets they were first deployed with
+# (docs/DEPLOYMENT_RUNBOOK_PHASES_2_3.md); this workflow only changes their image.
+#
+# A new version never takes traffic until it has answered: it is deployed with no traffic and a test address, /health/ready is checked there, and
+# only then does traffic move. A version that fails to start (including the API's own settings check) or fails the check never serves anyone;
+# the old one keeps going.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: "Deploy the API (it serves the web app too)"
+        type: boolean
+        default: true
+      booking:
+        description: "Deploy the booking service"
+        type: boolean
+        default: true
+      jobs:
+        description: "Update the events and nudges jobs (and the Muse webhook if it exists) to the new image"
+        type: boolean
+        default: true
+      migrate:
+        description: "Run the database migrations before deploying"
+        type: boolean
+        default: true
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read          # to read whether CI passed for this commit
+  id-token: write        # for Workload Identity Federation
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: ${{ vars.GCP_REGION }}
+  DEPLOYER: ${{ vars.GCP_DEPLOYER_SA }}
+  REPO: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/seatall
+  DO_API: ${{ inputs.api }}
+  DO_BOOKING: ${{ inputs.booking }}
+  DO_JOBS: ${{ inputs.jobs }}
+  DO_MIGRATE: ${{ inputs.migrate }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  deploy:
+    name: Build, migrate, deploy
+    if: github.ref == 'refs/heads/master' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CI must have passed for this exact commit
+        run: |
+          ok=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq length)
+          [ "$ok" = "1" ] || { echo "::error::CI has not passed for $GITHUB_SHA. Wait for it, or fix it, then run this again."; exit 1; }
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Tag and registry login
+        run: |
+          echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push the images
+        run: |
+          build() {  # name, dockerfile, context
+            docker build --platform linux/amd64 -f "$2" -t "$REPO/$1:$TAG" "$3"
+            docker push "$REPO/$1:$TAG"
+          }
+          # the API image also builds the web app, so its context is the repository root
+          if [ "$DO_API" = true ] || [ "$DO_JOBS" = true ] || [ "$DO_MIGRATE" = true ]; then build api apps/api/Dockerfile .; fi
+          if [ "$DO_BOOKING" = true ] || [ "$DO_MIGRATE" = true ]; then build booking apps/fake_booking/Dockerfile apps/fake_booking; fi
+          if [ "$DO_JOBS" = true ] || [ "$DO_MIGRATE" = true ]; then build events apps/events/Dockerfile apps/events; fi
+
+      # The migration jobs are created once by hand (runbook Phase 4). They run as the services' own database roles, never an admin.
+      # A migration has to keep the version that is still serving working: add first, remove in a later deploy.
+      - name: Migrate the databases
+        if: inputs.migrate
+        run: |
+          run_job() {  # job, image
+            gcloud run jobs update "$1" --region "$REGION" --image "$2" --quiet
+            gcloud run jobs execute "$1" --region "$REGION" --wait
+          }
+          run_job seatall-migrate "$REPO/api:$TAG"
+          run_job booking-migrate "$REPO/booking:$TAG"
+          run_job events-migrate "$REPO/events:$TAG"
+
+      - name: Deploy the booking service
+        if: inputs.booking
+        run: |
+          source .github/scripts/deploy_gated.sh
+          deploy_gated seatall-booking "$REPO/booking:$TAG"
+
+      - name: Deploy the API and web app
+        if: inputs.api
+        run: |
+          source .github/scripts/deploy_gated.sh
+          deploy_gated seatall-api "$REPO/api:$TAG"
+
+      - name: Update the jobs
+        if: inputs.jobs
+        run: |
+          update_job() {  # job, image: skip a job that has not been created yet
+            if gcloud run jobs describe "$1" --region "$REGION" >/dev/null 2>&1; then
+              gcloud run jobs update "$1" --region "$REGION" --image "$2" --quiet
+            else
+              echo "::notice::job $1 does not exist yet, skipped"
+            fi
+          }
+          update_job seatall-triggers "$REPO/api:$TAG"
+          for job in events-compile events-ingest-seatgeek; do update_job "$job" "$REPO/events:$TAG"; done
+          if gcloud run services describe muse-webhook --region "$REGION" >/dev/null 2>&1; then
+            gcloud run services update muse-webhook --region "$REGION" --image "$REPO/events:$TAG" --quiet
+          fi
+
+      - name: Remove the test address of a version that failed (it never had traffic)
+        if: failure()
+        run: |
+          for svc in seatall-api seatall-booking; do
+            gcloud run services update-traffic "$svc" --region "$REGION" --remove-tags candidate --quiet 2>/dev/null || true
+          done
+          echo "::warning::The previous version is still serving. Read the new revision's log: gcloud run services logs read <service> --region $REGION"
+
+      - name: Summary
+        if: success()
+        run: |
+          {
+            echo "### Deployed \`$TAG\`"
+            echo "API: $DO_API, booking: $DO_BOOKING, jobs: $DO_JOBS, migrations: $DO_MIGRATE"
+            echo
+            echo "Roll back a service: \`gcloud run revisions list --service <service> --region $REGION\`, then"
+            echo "\`gcloud run services update-traffic <service> --region $REGION --to-revisions <PREVIOUS>=100\`"
+          } >> "$GITHUB_STEP_SUMMARY"
