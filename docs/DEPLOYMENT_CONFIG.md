@@ -27,6 +27,7 @@ Secret **names** (Secret Manager) and **environment variable names** (what the c
 | `GEMINI_MODEL` | Plain | `gemini-2.5-flash` | |
 | `SEATALL_WEB_ORIGINS` | Plain | **unset** | The web app is served by the API itself, so the browser calls the same address and CORS is not needed. Only set it (comma separated) if the web app is ever hosted at another address |
 | `SEATALL_ALLOW_USER_ID_PARAM` | Plain | **unset, never `true`** | The old `user_id` URL parameter: with it on, anyone could act as anyone. The tests set it; production must not |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE` | Plain | `3`, `2`, `3`, `3` | Connection caps (gap 8). Defaults are 5, 5, 5, 5, sized for a laptop |
 | `SEATALL_WEB_DIR` | Plain | **unset** | Where the built web app is; the image puts it in `/app/web`, which is the default |
 | `SEATALL_DEMO_TOOLS` | Plain | **unset or `false`** | The demo venue-cancel endpoint; the local `.env.example` sets it `true` |
 | `LANGSMITH_TRACING` | Plain | `false` until Gap 9 is settled | |
@@ -69,6 +70,22 @@ No separate service and no settings. The web files are inside the API image: the
 5. ~~A missing events reader URL was silent~~ **Fixed:** `EVENTS_READER_DATABASE_URL` is one of the settings checked at start-up in production.
 6. ~~CORS allowed every origin~~ **Fixed (S12b).** CORS now lists named origins only (`SEATALL_WEB_ORIGINS`), and with the web app served by the API itself the list stays empty in production.
 7. ~~The demo switch must be off~~ **Enforced:** with `SEATALL_ENV=prod` the API refuses to start if `SEATALL_DEMO_TOOLS` or `SEATALL_ALLOW_USER_ID_PARAM` is on (the local example still has the demo switch `true`).
-8. **Database connections.** The API holds several pools (`DB_POOL_SIZE`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE`), the booking service and events job hold their own, and every extra Cloud Run instance multiplies them. Keep the API at one to two instances at first, and compare the total with the instance's `max_connections`.
+8. ~~Database connections~~ **Budgeted and capped.** Every pool and its default, and what production sets (the runbook's deploy commands carry these):
+
+   | Pool | Default | Production | Worst case per process |
+   |---|---|---|---|
+   | API: main (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) | 5 + 5 | 3 + 2 | 5 |
+   | API: agent memory (`SEATALL_CHECKPOINT_POOL_SIZE`) | up to 5 | 3 | 3 |
+   | API: notes store (`SEATALL_STORE_POOL_SIZE`) | up to 5 | 3 | 3 |
+   | API: events reader (`events_search.py`) | 2 + 10 (SQLAlchemy's default overflow) | 2 + 2 (fixed in code) | 4 |
+   | API: live-chat listener (LISTEN) | 1 | 1 | 1 |
+   | **API instance** | | | **16** |
+   | Booking (`BOOKING_DB_POOL_SIZE` + `BOOKING_DB_MAX_OVERFLOW`) | 3 + 2 | 2 + 1 | 3 |
+   | Nudges job (the API's pools, one run at a time) | | as the API | 11 |
+   | Events job / webhook (`EVENTS_DB_POOL_SIZE` + `EVENTS_DB_MAX_OVERFLOW`) | 3 + 2 | unchanged | 5 each |
+
+   With the API at two instances, booking at two, the nudges job, two events jobs at once and the webhook: 32 + 6 + 11 + 10 + 5 = **64**, plus a few for your own `psql` and Cloud SQL's reserved superuser connections (3). Idle use is far lower (about 3 to 7 per API instance).
+   **Measured locally (2026-11-14):** a burst of 60 parallel requests took the API from 3 to 12 connections with the old defaults; with the capped settings all 60 still succeeded (in 2.2 s against 2.5 s) and the burst added 4. So the caps cost nothing visible.
+   **Still to check on the real instance:** `show max_connections` (runbook 3.3). Cloud SQL sets it from the instance's memory and the smallest shared-core sizes allow only tens, so either pick a tier whose limit is comfortably above 70 or lower the pools further (the table says by how much each setting counts). Keep the API at one to two instances.
 9. **Traces and privacy.** LangSmith receives the full prompts and tool results. Until private details are redacted before they leave, leave tracing off in production.
 10. ~~Login~~ **Done (S12a–d).** Create the five accounts with `scripts.create_accounts` (runbook 2.6). Making `seatall-api` public is still a separate, deliberate step.

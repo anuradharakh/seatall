@@ -167,7 +167,7 @@ export SA_API="seatall-api@${PROJECT_ID}.iam.gserviceaccount.com"
 
 gcloud run deploy seatall-booking --region "$REGION" --image "$REPO/booking:$TAG" \
   --service-account "$SA_BOOKING" --add-cloudsql-instances "$CONN" \
-  --set-env-vars BOOKING_ENV=prod \
+  --set-env-vars BOOKING_ENV=prod,BOOKING_DB_POOL_SIZE=2,BOOKING_DB_MAX_OVERFLOW=1 \
   --set-secrets BOOKING_DATABASE_URL=BOOKING_DATABASE_URL:latest,BOOKING_API_KEY=BOOKING_API_KEY:latest \
   --min-instances 0 --max-instances 2 --no-allow-unauthenticated
 ```
@@ -192,10 +192,11 @@ gcloud run deploy seatall-api --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --add-cloudsql-instances "$CONN" \
   --no-cpu-throttling --min-instances 1 --max-instances 2 --timeout 3600 \
   --no-allow-unauthenticated \
-  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false" \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,LANGSMITH_TRACING=false,DB_POOL_SIZE=3,DB_MAX_OVERFLOW=2,SEATALL_CHECKPOINT_POOL_SIZE=3,SEATALL_STORE_POOL_SIZE=3" \
   --set-secrets "DATABASE_URL=DATABASE_URL:latest,EVENTS_READER_DATABASE_URL=EVENTS_READER_DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,GOOGLE_PLACES_API_KEY=GOOGLE_PLACES_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest"
 ```
 
+The four `*_POOL_*` settings keep each instance to about 16 database connections at worst (measured below the cap on a 60-request burst; see `DEPLOYMENT_CONFIG.md` gap 8 for the whole budget).
 Why these flags: CPU always allocated and one instance minimum, because an agent run finishes after the HTTP response and the live-chat listener runs in the background; a one-hour timeout, because
 the live chat is a long-lived stream. `SEATALL_OAUTH_STATE_SECRET` is created in Phase 1 (section 5); add `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and `GOOGLE_OAUTH_REDIRECT_URI` when you turn Calendar on.
 Leave `SEATALL_DEMO_TOOLS`, `SEATALL_ALLOW_USER_ID_PARAM` and `SEATALL_WEB_ORIGINS` unset.
@@ -206,6 +207,8 @@ Leave `SEATALL_DEMO_TOOLS`, `SEATALL_ALLOW_USER_ID_PARAM` and `SEATALL_WEB_ORIGI
 Check (private tunnel, nothing public):
 
 ```bash
+# first, the real connection limit of the instance (through the proxy of 2.1); compare it with the budget in DEPLOYMENT_CONFIG.md gap 8
+psql "host=127.0.0.1 port=5433 user=postgres dbname=seatall" -c 'show max_connections'
 gcloud run services proxy seatall-api --region "$REGION" --port 8080          # leave running
 curl -s localhost:8080/health            # {"status":"ok"}
 curl -s localhost:8080/health/ready      # {"status":"ready","database":"ok"}  proves the socket URL and the database
@@ -249,7 +252,7 @@ gcloud run jobs create events-ingest-seatgeek --region "$REGION" --image "$REPO/
 gcloud run jobs create seatall-triggers --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --set-cloudsql-instances "$CONN" \
   --task-timeout 10m --max-retries 0 --parallelism 1 \
-  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens" \
+  --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,DB_POOL_SIZE=3,DB_MAX_OVERFLOW=2,SEATALL_CHECKPOINT_POOL_SIZE=3,SEATALL_STORE_POOL_SIZE=3" \
   --set-secrets "DATABASE_URL=DATABASE_URL:latest,BOOKING_PROVIDER_KEY=BOOKING_API_KEY:latest,JEV_API=JEV_API_KEY:latest,SEATALL_OAUTH_STATE_SECRET=SEATALL_OAUTH_STATE_SECRET:latest" \
   --command=python --args="-m,scripts.run_agent_triggers,once"
 ```

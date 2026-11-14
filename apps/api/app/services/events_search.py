@@ -49,7 +49,7 @@ def reader_url() -> str:
 
 @lru_cache(maxsize=1)
 def _engine():
-    return create_engine(reader_url(), pool_size=2, pool_pre_ping=True)
+    return create_engine(reader_url(), pool_size=2, max_overflow=2, pool_pre_ping=True)      # at most 4 connections (the default overflow is 10)
 
 
 def embed_mood(words: str) -> list[float] | None:
