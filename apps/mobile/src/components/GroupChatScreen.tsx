@@ -472,7 +472,7 @@ function OptionsCard({ card, me, voteTick, onAsk, onSendNow }: {
         const leading = !!v.option_id && !!plan?.votes.leading_option_ids.includes(v.option_id);
         const mineVote = !!v.option_id && plan?.my_vote === v.option_id;
         const canBook = !!v.option_id && !!plan?.book_option_ids.includes(v.option_id);
-        const meta = [v.rating != null ? `★ ${v.rating}` : null, priceLabel(v.price_level, "—")].filter(Boolean).join(" · ");
+        const meta = [v.rating != null ? `★ ${v.rating}` : null, priceLabel(v.price_level)].filter(Boolean).join(" · ");
         if (v.kind === "event") {
           return (
             <EventCard key={v.option_id || v.name + i} v={v} votes={v.option_id ? votes(v.option_id) : 0} mine={mineVote} leading={leading}
