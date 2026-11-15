@@ -24,7 +24,8 @@ Secret **names** (Secret Manager) and **environment variable names** (what the c
 | `SEATALL_KMS_KEY` | Plain | `projects/<id>/locations/<region>/keyRings/seatall/cryptoKeys/calendar-tokens` | Required when `SEATALL_ENV=prod` |
 | `SEATALL_ENV` | Plain | `prod` | Refuses the local encryption key and a generated state secret |
 | `GCP_PROJECT_ID`, `GCP_LOCATION` | Plain | project id, `us-central1` | Vertex AI (Gemini, embeddings) through the service account, no key |
-| `GEMINI_MODEL` | Plain | `gemini-2.5-flash` | |
+| `GEMINI_MODEL` | Plain | `gemini-4-hydrogen` | |
+| `GEMINI_LOCATION` | Plain | `global` | the chat model's Vertex AI endpoint; gemini-4-hydrogen is not served in `us-central1` |
 | `SEATALL_WEB_ORIGINS` | Plain | **unset** | The web app is served by the API itself, so the browser calls the same address and CORS is not needed. Only set it (comma separated) if the web app is ever hosted at another address |
 | `SEATALL_ALLOW_USER_ID_PARAM` | Plain | **unset, never `true`** | The old `user_id` URL parameter: with it on, anyone could act as anyone. The tests set it; production must not |
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `SEATALL_CHECKPOINT_POOL_SIZE`, `SEATALL_STORE_POOL_SIZE` | Plain | `3`, `2`, `3`, `3` | Connection caps (gap 8). Defaults are 5, 5, 5, 5, sized for a laptop |

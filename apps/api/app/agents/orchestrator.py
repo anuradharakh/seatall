@@ -7,13 +7,13 @@
 
 import os
 
-from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, SystemMessage, trim_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_config
 from langgraph.prebuilt import create_react_agent
 
 from app.agents import plan_context
+from app.agents.model import build_llm
 from app.agents.context import current_ids, current_plan_ref, current_timezones, run_state, save_routing_occasion
 from app.agents.tools import ALL_TOOLS, tools_for
 from app.agents.prompt import build_system_prompt
@@ -21,17 +21,7 @@ from app.persistence.checkpoint import get_checkpointer
 
 
 def _build_llm():
-    return init_chat_model(
-        model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-        model_provider="google_vertexai",
-        project=os.getenv("GCP_PROJECT_ID"),
-        location=os.getenv("GCP_LOCATION", "us-central1"),
-        temperature=0.3,  # a little warmth in the conversation; tools are deterministic
-        # a Gemini call that never answers used to hang the run (and the person's message) for hours: give up after
-        # this long and retry twice; a run that still fails ends with "Sorry, I couldn't finish that"
-        timeout=float(os.getenv("SEATALL_LLM_TIMEOUT_SECONDS", "60")),
-        max_retries=int(os.getenv("SEATALL_LLM_RETRIES", "2")),
-    )
+    return build_llm(temperature=0.3)  # a little warmth in the conversation; tools are deterministic
 
 
 def _has_text(msg) -> bool:
