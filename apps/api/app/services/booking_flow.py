@@ -275,7 +275,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             local = next(t for t, sl in slots if sl is slot)
             fee = (f"A ${policy['fee_cents'] / 100:.0f} fee applies if cancelled within {policy['free_cancellation_hours']} hours."
                    if policy else "Free to cancel.")
-            summary = (f"Book {venue['name']} on {_date.fromisoformat(date):%a %b %-d} at {datetime.strptime(local, '%H:%M'):%-I:%M %p} "
+            summary = (f"Book {venue['name']} on {clock.day_text(_date.fromisoformat(date))} at {clock.clock_text(datetime.strptime(local, '%H:%M'))} "
                        f"{clock.abbrev(venue['timezone'], datetime.fromisoformat(f'{date}T{local}').replace(tzinfo=ZoneInfo(venue['timezone'])))}"
                        f" for {party_size}. {fee}")   # the booking's own zone name: CST after the clocks go back, not today's
             warnings = _group_warnings(plan_pk, str(opt_id))
@@ -342,7 +342,7 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
             plan.party_size, plan.timezone = party_size, venue["timezone"]
             who = user.display_name
-            line = (f"{who} booked {venue['name']} for {party_size} on {starts.astimezone(ZoneInfo(venue['timezone'])):%a %b %-d at %-I:%M %p}"
+            line = (f"{who} booked {venue['name']} for {party_size} on {clock.day_text(starts.astimezone(ZoneInfo(venue['timezone'])))} at {clock.clock_text(starts.astimezone(ZoneInfo(venue['timezone'])))}"
                     f" (demo booking, code {res['confirmation_code']}).")
             plan_chat.notify(s, plan, "booking_confirmed", line, actor=caller)
             thread_id = plan.thread_id
