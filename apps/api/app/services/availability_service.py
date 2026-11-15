@@ -29,7 +29,7 @@ def _parse_rfc3339(s: str) -> datetime:
 
 
 def _fmt(dt: datetime, tz: ZoneInfo) -> str:
-    return dt.astimezone(tz).strftime("%-I:%M %p")
+    return clock.clock_text(dt.astimezone(tz))
 
 
 def _label(start: datetime, end: datetime, tz: ZoneInfo) -> str:
@@ -40,7 +40,7 @@ def _label(start: datetime, end: datetime, tz: ZoneInfo) -> str:
     """
     s = start.astimezone(tz)
     zone_label = s.strftime("%Z")
-    return f"{s.strftime('%a %b %-d')} · {_fmt(start, tz)}–{_fmt(end, tz)} {zone_label}".rstrip()
+    return f"{clock.day_text(s)} · {_fmt(start, tz)}–{_fmt(end, tz)} {zone_label}".rstrip()
 
 
 def _common_free_windows(now: datetime, days_ahead: int, busy: list, tz: ZoneInfo) -> list:

@@ -19,6 +19,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from app.db.models.people import WEEKDAYS
+from app.services import clock
 
 DAY_START, DAY_END = 9, 22
 MIN_WINDOW = timedelta(minutes=60)
@@ -116,7 +117,7 @@ def _intersect(a, b):
 
 def _label(start: datetime, end: datetime, tz: ZoneInfo) -> str:
     s, e = start.astimezone(tz), end.astimezone(tz)
-    return f"{s:%a %b %-d} · {s:%-I:%M %p}–{e:%-I:%M %p} {s:%Z}".rstrip()
+    return f"{clock.day_text(s)} · {clock.clock_text(s)}–{clock.clock_text(e)} {s:%Z}".rstrip()
 
 
 def _window(start, end, tz) -> dict:

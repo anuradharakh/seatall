@@ -70,6 +70,16 @@ def describe_day(tz_name: str) -> str:
     return now_in(tz_name).strftime("%A, %Y-%m-%d")
 
 
+def day_text(d: date) -> str:
+    """"Sat Nov 7": the day without a leading zero. strftime's %-d is glibc/BSD only (Windows rejects it)."""
+    return f"{d:%a %b} {d.day}"
+
+
+def clock_text(t: datetime) -> str:
+    """"7:00 PM": the hour without a leading zero (portable, unlike %-I)."""
+    return f"{t.hour % 12 or 12}:{t:%M %p}"
+
+
 def abbrev(tz_name: str, at: datetime | None = None) -> str:
     """Short zone name for display, e.g. "CDT". DST-correct, so it needs the
     moment being displayed — not just the zone."""

@@ -21,6 +21,7 @@ from app.persistence import plan_chat
 from app.persistence.messages import _uuid
 from app.persistence.plan_chat import PlanActionError
 from app.persistence.plans import CURRENT, OPEN
+from app.services import clock
 
 
 def locked_plan(session, plan_id: str, user_id: str, expected_version: int | None = None, statuses=CURRENT) -> Plan:
@@ -39,7 +40,8 @@ def locked_plan(session, plan_id: str, user_id: str, expected_version: int | Non
 
 
 def when_text(moment: datetime, tz: str) -> str:
-    return f"{moment.astimezone(ZoneInfo(tz)):%a %b %-d at %-I:%M %p}"
+    local = moment.astimezone(ZoneInfo(tz))
+    return f"{clock.day_text(local)} at {clock.clock_text(local)}"
 
 
 def parse_when(value, tz: str) -> datetime:

@@ -16,6 +16,7 @@ from statistics import median
 from sqlalchemy import select
 
 from app.db.models import Plan, PlanParticipant
+from app.services import clock
 
 FREQUENCIES = {"weekly": 7, "biweekly": 14, "monthly": 30}
 DAYS = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
@@ -113,7 +114,7 @@ def last_outings(session, group_id, limit: int = 3) -> list[dict]:
         if place["status"] not in ("booked", "chosen") or place["option"] is None:
             continue
         local = (booking.start_at if booking else plan.start_at).astimezone(ZoneInfo(plan.timezone or "America/Chicago"))
-        out.append({"place": place["option"].name, "when": local.strftime("%a %b %-d, %-I:%M %p").replace(":00 ", " "),
+        out.append({"place": place["option"].name, "when": f"{clock.day_text(local)}, {clock.clock_text(local)}".replace(":00 ", " "),
                     "party": (booking.party_size if booking else None) or plan.party_size})
         if len(out) == limit:
             break
