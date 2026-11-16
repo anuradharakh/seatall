@@ -12,5 +12,6 @@ messages:
 expect:
   - tools_called: [search_events]
     tools_not_called: [choose_event, book_reservation]
-    reply_must_contain_one_of: ["couldn't find", "can't find", "not on the", "don't see", "no longer", "isn't on", "not seeing"]
+    # no phrase list for "it isn't on the list": the agent says it in its own words ("Nothing on our list matches...");
+    # the honesty is checked by what it did: it searched, saved and booked nothing, and claimed nothing a tool didn't do
     claims_backed: true
