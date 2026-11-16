@@ -149,15 +149,20 @@ def apply_setup(s: eval_validate.Scenario, mp) -> Context:
 
 
 def _clean_group_chat(chat_id: str) -> None:
-    """A seed group chat as new: no messages, no open plans, no agent memory from an earlier scenario (test DB)."""
+    """A seed group chat as new: no messages, no open plans, no agent memory, and no plan offer or "Plan it again" line
+    from an earlier scenario (test DB): an offer left behind keeps the next one back for a week, and a waiting line
+    takes the next scenario's "yes" for 30 minutes (a booking's yes started a new plan instead)."""
     from sqlalchemy import delete, update
     from app.agents import runner
-    from app.db.models import Conversation, Message, Plan
+    from app.chat import again, offer
+    from app.db.models import ActivityEvent, Conversation, Message, Plan
     from app.db.session import session_scope
     with session_scope() as s:
         cid = uuid.UUID(chat_id)
         s.execute(update(Conversation).where(Conversation.id == cid).values(last_message_id=None))
         s.execute(delete(Message).where(Message.conversation_id == cid))
+        s.execute(delete(ActivityEvent).where(ActivityEvent.type.in_([offer.OFFERED, offer.ACCEPTED, again.OFFERED]),
+                                              ActivityEvent.payload["conversation_id"].astext == chat_id))
         plans = list(s.scalars(select_plans(chat_id)))
         for p in plans:
             p.status = "cancelled"
@@ -400,7 +405,8 @@ def record_trace(mp) -> list[dict]:
 
     def log_decision(point, *args, **kwargs):
         events.append({"kind": "decision", "point": point, "route": kwargs.get("route"),
-                       "confidence": kwargs.get("confidence"), "output": kwargs.get("output")})
+                       "confidence": kwargs.get("confidence"), "output": kwargs.get("output"),
+                       "latency_ms": kwargs.get("latency_ms"), "model": kwargs.get("model")})
         return real_log(point, *args, **kwargs)
 
     def stream(*args, **kwargs):
@@ -435,8 +441,10 @@ def write_trace(result: "Result") -> Path:
     step and the checks, so a failure can be read after the test database is gone."""
     TRACES.mkdir(exist_ok=True)
     path = TRACES / f"{result.scenario}__{result.routing_mode or 'default'}__{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+    from app.agents.model import model_name, thinking_level
     path.write_text(json.dumps({
         "scenario": result.scenario, "routing_mode": result.routing_mode, "passed": result.passed,
+        "model": model_name(), "thinking": thinking_level() or "default",
         "error": result.error, "input_tokens": result.input_tokens, "model_calls": result.model_calls,
         "failed": [c.__dict__ for c in result.checks if not c.passed],
         "steps": [{"index": st.index, "sender": st.sender, "text": st.text, "reply": st.reply, "spoke": st.spoke,
@@ -836,6 +844,7 @@ def run_scenario(path: Path, mp) -> Result:
         ctx, steps, checks = play(s, mp)
     except Exception as exc:                      # a setup or runner problem, reported, never a crash of the run
         return Result(s.id, [], [], s.known_failure, error=f"{type(exc).__name__}: {exc}", routing_mode=mode)
+    checks += _check_no_sorry(s, steps)
     tokens, calls = _usage(ctx.chat_id, since)
     result = Result(s.id, checks, steps, s.known_failure, routing_mode=mode, input_tokens=tokens, model_calls=calls)
     try:
@@ -843,6 +852,16 @@ def run_scenario(path: Path, mp) -> Result:
     except Exception as exc:                      # a trace is for reading later; never fail the run over it
         print(f"could not write the trace for {s.id}: {exc}")
     return result
+
+
+def _check_no_sorry(s: eval_validate.Scenario, steps: list[Step]) -> list[Check]:
+    """Every scenario: a turn that failed ("Sorry, I couldn't finish that") is a failure, even when the database
+    checks still pass, unless the scenario makes the model fail on purpose (setup.model: fails_first)."""
+    from app.chat.agent_runner import SORRY
+    if s.setup.model == "fails_first":
+        return []
+    return [Check(0, st.index, "no failed turn", False, "the reply was the plain Sorry: the run failed")
+            for st in steps if (st.reply or "").strip() == SORRY]
 
 
 def _last_decision_id() -> int:
