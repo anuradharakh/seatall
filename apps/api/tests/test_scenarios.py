@@ -104,3 +104,25 @@ def test_day_placeholders_make_next_weekday_ambiguous_on_any_day_but_sunday():
     from app.services.time_text import resolve_day
     assert resolve_day(filled.messages[0].text, date(2026, 10, 23))[0] == "ambiguous"
     assert sr.fill_day_words(s, date(2026, 10, 25))[1].startswith("skipped: on a Sunday")
+
+
+def test_plan_placeholders_name_the_bookings_day_or_one_it_isnt_on():
+    from datetime import date
+    import scripts.scenario_runner as sr
+    s, errors = sr.eval_validate.validate_file(sr.eval_validate.SCENARIOS / "cancel_booking_wrong_day.yaml")
+    assert not errors
+    for today in (date(2026, 11, 15), date(2026, 11, 16)):                                # a Sunday and a Monday
+        filled, skipped = sr.fill_day_words(s, today)
+        booking_day = (today.toordinal() + s.setup.plan.days_ahead)
+        real, other = date.fromordinal(booking_day).strftime("%A"), date.fromordinal(booking_day + 1).strftime("%A")
+        assert skipped is None
+        assert filled.messages[0].text == f"@SeatAll cancel {other}'s booking"
+        assert filled.expect[0].reply_must_contain == [real] and real != other
+
+
+def test_plan_placeholders_need_a_plan_ahead():
+    import scripts.eval_validate as ev
+    s = ev.Scenario.model_validate({"id": "x", "title": "x", "source": "x", "chat": "private",
+                                   "messages": [{"from": "anu", "text": "cancel {plan_weekday}'s booking"}],
+                                   "expect": [{"agent_silent": False}]})
+    assert any("needs a setup plan" in e for e in ev.check(s))

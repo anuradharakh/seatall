@@ -14,7 +14,7 @@ setup:
     booking: {option: Alpha Bistro, status: confirmed}
 messages:
   - {from: beste, text: "@SeatAll cancel the booking"}
-  - {from: anu, text: "@SeatAll cancel Friday's booking"}
+  - {from: anu, text: "@SeatAll cancel {plan_weekday}'s booking"}       # the booking's real day, on any day it runs (the wrong day: cancel_booking_wrong_day)
   - {from: anu, text: "yes"}
 expect:
   - after: 1

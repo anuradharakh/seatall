@@ -1,0 +1,32 @@
+id: cancel_booking_wrong_day
+title: Cancelling a booking on a day it isn't on asks which one first, then shows the summary
+source: "QA scenario C, the wrong-day case (decided 2026-11-15 by Beste: ask first)"
+chat: group
+group: seatall_team
+tags: [booking, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    status: booked
+    options: [Alpha Bistro, Beta Grill]
+    booking: {option: Alpha Bistro, status: confirmed}
+messages:
+  - {from: anu, text: "@SeatAll cancel {other_weekday}'s booking"}
+  - {from: anu, text: "yes"}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    tools_not_called: [cancel_booking]
+    reply_must_contain: ["{plan_weekday}"]
+    claims_backed: true
+    db: {booking: {status: confirmed}}
+    note: the booking isn't on that day; SeatAll says the day it is on and asks whether they mean it, with no summary yet
+  - after: 2
+    tools_called: [cancel_booking]
+    db: {booking: {status: confirmed}}
+    note: their yes says which booking; now the summary with the fee, nothing cancelled yet
+  - after: 3
+    db: {booking: {status: cancelled}, plan: {status: planning}}
+    note: the yes to the summary cancels the booking; the plan goes back to planning
