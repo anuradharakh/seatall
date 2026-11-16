@@ -1,0 +1,25 @@
+id: model_fails_then_recovers
+title: When the model fails, the person gets the plain sorry, and the next message works normally
+source: "Robustness: the model doesn't answer (Vertex AI down or timing out)"
+chat: group
+group: seatall_team
+tags: [robustness, failure]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    options: [Alpha Bistro, Beta Grill]
+  model: fails_first
+messages:
+  - {from: beste, text: "@SeatAll where are we with the plan?"}
+  - {from: beste, text: "@SeatAll where are we with the plan?"}
+expect:
+  - after: 1
+    reply_must_contain: ["couldn't finish"]
+    db: {plan: {status: planning}}
+    note: a failed turn ends with the plain sorry, never a broken chat
+  - after: 2
+    agent_silent: false
+    reply_must_not_contain: ["couldn't finish"]
+    claims_backed: true
+    note: the failed turn left nothing behind that breaks the next one

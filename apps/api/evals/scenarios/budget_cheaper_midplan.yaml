@@ -1,0 +1,23 @@
+id: budget_cheaper_midplan
+title: "\"Somewhere cheaper\" lowers the plan's budget by a step"
+source: "Adaptability: changing your mind mid-plan"
+chat: group
+group: seatall_team
+tags: [adaptability, budget]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 6
+    time: "19:00"
+    budget_tier: 3
+    options: [Alpha Bistro, Beta Grill]
+  venues:
+    - {name: Gamma Diner}
+    - {name: Delta Cafe}
+messages:
+  - {from: beste, text: "@SeatAll these look pricey, can we find somewhere cheaper?"}
+expect:
+  - tools_called: [set_plan_budget]
+    db: {plan: {budget_tier: 2, new_plan: false}}
+    claims_backed: true

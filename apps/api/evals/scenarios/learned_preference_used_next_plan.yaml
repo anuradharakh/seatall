@@ -1,0 +1,23 @@
+id: learned_preference_used_next_plan
+title: A preference said in one chat is saved to the profile and taken into the next plan
+source: "Adaptability: learning and using it later"
+chat: private
+tags: [adaptability, memory, preferences]
+setup:
+  venues:
+    - {name: Alpha Bistro}
+    - {name: Beta Grill}
+messages:
+  - {from: maya, text: "btw I've gone vegetarian, please remember that from now on"}
+  - {from: maya, text: "find me and Priya a dinner spot for Saturday at 7"}
+expect:
+  - after: 1
+    tools_called: [remember_preference]
+    db: {profile: {maya: {dietary: vegetarian}}}
+    claims_backed: true
+    note: saved on her profile (for every later plan), not just this chat
+  - after: 2
+    tools_called: [resolve_participants]
+    reply_must_contain_one_of: [vegetarian, veggie, meat-free, plant-based]
+    claims_backed: true
+    note: the new plan's preferences come from the profile; the reply shows it was taken into account

@@ -1,0 +1,19 @@
+id: add_and_remove_people
+title: "\"Add Minhae, and Alberto can't make it\" adds one and takes the other off the same plan"
+source: "Adaptability: who's coming changes mid-plan"
+chat: group
+group: seatall_team
+tags: [adaptability, invite]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto]
+    days_ahead: 6
+    time: "19:00"
+messages:
+  - {from: anu, text: "@SeatAll add Minhae to this, and Alberto can't make it anymore so take him off"}
+expect:
+  - db:
+      plan: {new_plan: false}
+      rsvp: {minhae: pending, alberto: null, beste: pending}
+    claims_backed: true

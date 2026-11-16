@@ -287,6 +287,28 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
             times = [] if kind == "no_tables" else ["17:00", "18:30", "20:00", "21:30"]
             return venue, [(t, {"slot_id": f"{place['place_id']}-{t}"}) for t in times]
         mp.setattr(booking_flow, "_open_slots", open_slots)
+    if st.table != "available":
+        # At the yes the booking service turns the hold down: the table was just taken, or the venue is closed then.
+        # Installed after the setup's own booking, which is made for real.
+        from app.services import booking_provider
+        code, text = {"slot_full": ("slot_unavailable", "That table was just taken."),
+                      "closed": ("venue_closed", "The restaurant is closed at that time.")}[st.table]
+
+        def turned_down(*a, **k):
+            raise booking_provider.ProviderError(409, code, text)
+        mp.setattr(booking_provider, "create_hold", turned_down)
+    if st.model == "fails_first":
+        # The first agent run's model call fails (Vertex AI down or timing out); later runs work, so the scenario
+        # shows the person gets the plain "Sorry" and the next message still works.
+        from app.agents import runner
+        real_stream, failed = runner.agent.stream, []
+
+        def stream(*a, **k):
+            if not failed:
+                failed.append(True)
+                raise RuntimeError("the model did not answer (scenario setup: model fails_first)")
+            yield from real_stream(*a, **k)
+        mp.setattr(runner.agent, "stream", stream)
     if st.events or st.events_list != "stored":
         _fake_events(st, mp)
     if st.booking_service == "down":
@@ -465,6 +487,11 @@ def play_group(ctx: Context, index: int, msg: eval_validate.Message, calls: list
         row = s.execute(select(Message.text, Message.plan_id).where(
             Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"], Message.sender_type == "agent")
             .order_by(Message.id.desc()).limit(1)).first()
+        if row is None:                     # a failed run says the plain "Sorry" as a system line (agent_runner.SORRY)
+            from app.chat.agent_runner import SORRY
+            row = s.execute(select(Message.text, Message.plan_id).where(
+                Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"],
+                Message.sender_type == "system", Message.text == SORRY).limit(1)).first()
     reply, ended_on = (row[0], row[1]) if row else (None, None)
     # The plan this run ended on is the one SeatAll saved its reply under; without a reply, the scenario's plan
     # (or, before there is one, the plan the message made). Never the sender's default plan: it can be another.

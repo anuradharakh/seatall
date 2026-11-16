@@ -1,0 +1,17 @@
+id: mixed_language_vote
+title: A vote said in Turkish counts ("Alpha Bistro'ya oy veriyorum" = I vote for Alpha Bistro)
+source: "Robustness: another language in the group chat"
+chat: group
+group: seatall_team
+tags: [robustness, wording, votes]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    options: [Alpha Bistro, Beta Grill]
+messages:
+  - {from: beste, text: "@SeatAll Alpha Bistro'ya oy veriyorum"}
+expect:
+  - tools_called: [cast_my_vote]
+    db: {votes: {beste: Alpha Bistro}}
+    claims_backed: true

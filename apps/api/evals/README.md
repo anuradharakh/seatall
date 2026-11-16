@@ -19,9 +19,14 @@ see `scripts/eval_yes.py`. Needs `JEV_API`.
 
 One short chat per file, named after its `id`. `make eval-validate` checks every file without Gemini, Jev or a
 database (it runs in the test suite too). `make eval-scenarios` plays them through the real agent (real Gemini, the
-test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 47 scenarios
-(2026-11-04). Group messages go through `app/chat/dispatch.py`, the same function the chat API calls, so the plan
+test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 67 scenarios
+(2026-11-16; tags `robustness` and `adaptability` mark the 18 added for typos, other languages, tricks,
+failures at the worst moment, mid-plan changes, memory across plans and a long chat). Group messages go through `app/chat/dispatch.py`, the same function the chat API calls, so the plan
 offer's yes and "Plan it again" are played for real.
+
+Days in messages can be placeholders the runner fills from the day it runs, so a scenario tests the same thing on
+any date: `{weekday_ahead}` (tomorrow's weekday; skipped on Sundays), `{plan_weekday}` (the setup plan's weekday) and
+`{other_weekday}` (the day after it, a day the plan isn't on). Reply checks may use them too.
 
 ```yaml
 id: non_organizer_cannot_book          # = the file name
@@ -55,7 +60,8 @@ setup:                                 # all optional
     - {title: Indie Rock Night, category: music, days_ahead: 2, time: "20:00", venue: Empty Bottle, price: "$18"}  # time: null = all day
   events_list: stored                  # stored | empty | fails (instead of listing events)
   booking_service: up                  # up | down
-  table: available                     # available | slot_full | closed
+  table: available                     # available | slot_full | closed: at the yes the table was just taken / the venue is closed
+  model: ok                            # ok | fails_first: the first agent run's model call fails (the plain sorry, then the next works)
   jev:                                 # recorded answers: a scenario never depends on the live model
     gate: 0.1                          # the speak gate's probability that a message is meant for SeatAll
     routing: {what: activity_venue, where: out, occasion: none}
