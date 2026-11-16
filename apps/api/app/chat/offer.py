@@ -64,7 +64,8 @@ def short_idea(text: str, recent: list[str], llm=None) -> str:
                   "if they said? Reply with only those words, lowercase, no punctuation (e.g. \"bowling on saturday\", "
                   "\"dinner friday night\").\n\nRecent chat:\n" + "\n".join(recent[-4:]) + f"\nLatest: {text}")
         out = model.invoke(prompt)
-        words = re.sub(r"[^\w\s'&-]", "", str(getattr(out, "content", out))).split()
+        from app.agents.model import text_of
+        words = re.sub(r"[^\w\s'&-]", "", text_of(out)).split()
         return " ".join(words[:MAX_IDEA_WORDS]) or "that"
     except Exception:
         log.warning("could not shorten the idea; offering for 'that'", exc_info=True)

@@ -212,7 +212,8 @@ def compose_with_agent(plan: dict, fire: Fire) -> tuple[str, str]:
         p.get("text", "") for p in last.content if isinstance(p, dict))
     if not text.strip() or getattr(last, "tool_calls", None):
         raise ValueError("the trigger agent wrote no message")
-    return text.strip(), os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    from app.agents.model import model_name
+    return text.strip(), model_name()
 
 
 def compose(plan: dict, fire: Fire, writer: Callable | None = None) -> tuple[str, str]:

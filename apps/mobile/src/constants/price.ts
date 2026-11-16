@@ -13,6 +13,7 @@ const SIGNS: Record<string, string> = {
   "4": "$$$$",
 };
 
-/** "$$" for PRICE_LEVEL_MODERATE (or 2); `fallback` when the venue has no known price. */
-export const priceLabel = (level: string | number | null | undefined, fallback = "Price n/a"): string =>
+/** "$$" for PRICE_LEVEL_MODERATE (or 2); `fallback` ("" = show nothing) when the venue has no known price. Google rarely
+ *  prices activities (escape rooms, bowling), so a card leaves the price out rather than saying "Price n/a". */
+export const priceLabel = (level: string | number | null | undefined, fallback = ""): string =>
   (level != null && SIGNS[String(level)]) || fallback;

@@ -6,7 +6,7 @@ How the ReAct agent plans, why every risky action is guarded in code rather than
 
 ## The agent and its tools
 
-There is one agent: a LangGraph ReAct agent (`create_react_agent`, [`app/agents/orchestrator.py`](../../apps/api/app/agents/orchestrator.py)) on Gemini 2.5 Flash (temperature 0.3, 60 s timeout, 2 retries). The model decides which tool to call and when; the tools are ordinary, deterministic Python that read and write Postgres. That split is the whole design: **the model is the agentic part, the tools are the reliable part, and the risky tools are guarded in code.**
+There is one agent: a LangGraph ReAct agent (`create_react_agent`, [`app/agents/orchestrator.py`](../../apps/api/app/agents/orchestrator.py)) on Gemini 4 Hydrogen (`gemini-4-hydrogen` on Vertex AI's global endpoint, set in [`app/agents/model.py`](../../apps/api/app/agents/model.py); temperature 0.3, 60 s timeout, 2 retries). The model decides which tool to call and when; the tools are ordinary, deterministic Python that read and write Postgres. That split is the whole design: **the model is the agentic part, the tools are the reliable part, and the risky tools are guarded in code.**
 
 ### One run, step by step
 
@@ -135,15 +135,15 @@ More detail, including every rule and the design audit: [`docs/AGENT_DESIGN.md`]
 
 | Path | Model | Type | Purpose |
 |---|---|---|---|
-| ReAct agent (`orchestrator.py`) | Gemini 2.5 Flash | Generation | Chooses tools and writes replies |
-| Claims correction, empty-reply rescue (`runner.py`) | Gemini 2.5 Flash | Generation | One extra turn when a reply is unbacked or empty |
+| ReAct agent (`orchestrator.py`) | Gemini 4 Hydrogen | Generation | Chooses tools and writes replies |
+| Claims correction, empty-reply rescue (`runner.py`) | Gemini 4 Hydrogen | Generation | One extra turn when a reply is unbacked or empty |
 | Speak gate, routing, yes check, plan offer | Jev | Classifier | See [section 9](AGENT.md#jev-the-small-fast-decisions) |
 | `recall_memory` | text-embedding-005 | Embedding | pgvector search over saved notes |
 | `note_why_not` | Vertex embeddings | Embedding | Merge turn-down reasons that mean the same |
 | `search_events` | Gemini embedding | Embedding | Match a mood to event vectors |
-| Nudges (`triggers.py`) | Gemini 2.5 Flash | Generation (restricted agent) | Write a group nudge from `get_plan_status` only |
-| Plan offer idea (`offer.py`) | Gemini 2.5 Flash | Generation | Shorten the friends' idea to 6 words |
-| Memory consolidation | Gemini 2.5 Flash | Structured output (temp 0) | Propose long-term memories after a plan ends |
+| Nudges (`triggers.py`) | Gemini 4 Hydrogen | Generation (restricted agent) | Write a group nudge from `get_plan_status` only |
+| Plan offer idea (`offer.py`) | Gemini 4 Hydrogen | Generation | Shorten the friends' idea to 6 words |
+| Memory consolidation | Gemini 4 Hydrogen | Structured output (temp 0) | Propose long-term memories after a plan ends |
 | Events ingest (`apps/events`) | Grok (xAI) + Gemini embedding | Generation + embedding | Find events on X and the web; embed every event |
 | All other tools | None | Plain Python + APIs | Google Places, NWS weather, booking service, Postgres |
 

@@ -78,12 +78,10 @@ def touches_declined(text: str, declined_fields: set[str]) -> bool:
 
 def llm_extractor(context: dict) -> Extraction:
     """Ask Gemini for candidate memories (structured output)."""
-    from langchain.chat_models import init_chat_model
     from langchain_core.messages import HumanMessage, SystemMessage
 
-    llm = init_chat_model(model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"), model_provider="google_vertexai",
-                          project=os.getenv("GCP_PROJECT_ID"), location=os.getenv("GCP_LOCATION", "us-central1"),
-                          temperature=0).with_structured_output(Extraction)
+    from app.agents.model import build_llm
+    llm = build_llm(temperature=0).with_structured_output(Extraction)
     return llm.invoke([SystemMessage(content=RULES), HumanMessage(content=json.dumps(context, default=str))])
 
 
