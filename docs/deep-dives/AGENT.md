@@ -6,7 +6,7 @@ How the ReAct agent plans, why every risky action is guarded in code rather than
 
 ## The agent and its tools
 
-There is one agent: a LangGraph ReAct agent (`create_react_agent`, [`app/agents/orchestrator.py`](../../apps/api/app/agents/orchestrator.py)) on Gemini 4 Hydrogen (`gemini-4-hydrogen` on Vertex AI's global endpoint, set in [`app/agents/model.py`](../../apps/api/app/agents/model.py); temperature 0.3, 60 s timeout, 2 retries). The model decides which tool to call and when; the tools are ordinary, deterministic Python that read and write Postgres. That split is the whole design: **the model is the agentic part, the tools are the reliable part, and the risky tools are guarded in code.**
+There is one agent: a LangGraph ReAct agent (`create_react_agent`, [`app/agents/orchestrator.py`](../../apps/api/app/agents/orchestrator.py)) on Gemini 4 Hydrogen (`gemini-4-hydrogen` on Vertex AI's global endpoint, set in [`app/agents/model.py`](../../apps/api/app/agents/model.py); low reasoning, temperature 0.3, 60 s timeout, 2 retries). The model decides which tool to call and when; the tools are ordinary, deterministic Python that read and write Postgres. That split is the whole design: **the model is the agentic part, the tools are the reliable part, and the risky tools are guarded in code.**
 
 ### One run, step by step
 
