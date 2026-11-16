@@ -767,17 +767,23 @@ def _check_rest(n, d: eval_validate.DbExpect, step: Step, ctx: Context, facts) -
 
 def fill_day_words(s: eval_validate.Scenario, today=None) -> tuple[eval_validate.Scenario, str | None]:
     """Fill {weekday_ahead}, {day_this} and {day_next} from the day it runs (eval_validate.DAY_WORDS), so "next
-    {weekday_ahead}" is ambiguous whatever the date. Returns the scenario, and why it is skipped (on a Sunday)."""
+    {weekday_ahead}" is ambiguous whatever the date, and {plan_weekday} / {other_weekday} from the setup plan's day
+    (eval_validate.PLAN_WORDS). Returns the scenario, and why it is skipped (on a Sunday, for {weekday_ahead})."""
     from datetime import timedelta
     from app.services import clock
-    uses = any("{weekday_ahead}" in (getattr(m, "text", "") or "") for m in s.messages)
-    if not uses:
+    texts = [getattr(m, "text", "") or "" for m in s.messages]
+    words = {}
+    if any("{weekday_ahead}" in t for t in texts):
+        local = today or clock.today_in(s.setup.user_timezone)
+        if local.weekday() == 6:
+            return s, "skipped: on a Sunday no weekday is still ahead this week, so nothing is ambiguous"
+        ahead = local + timedelta(days=1)
+        words |= {"weekday_ahead": ahead.strftime("%A"), "day_this": str(ahead.day), "day_next": str((ahead + timedelta(days=7)).day)}
+    if any("{" + w + "}" in t for t in texts for w in eval_validate.PLAN_WORDS):
+        day = (today or date.today()) + timedelta(days=s.setup.plan.days_ahead)     # the day _make_plan puts it on
+        words |= {"plan_weekday": day.strftime("%A"), "other_weekday": (day + timedelta(days=1)).strftime("%A")}
+    if not words:
         return s, None
-    today = today or clock.today_in(s.setup.user_timezone)
-    if today.weekday() == 6:
-        return s, "skipped: on a Sunday no weekday is still ahead this week, so nothing is ambiguous"
-    ahead = today + timedelta(days=1)
-    words = {"weekday_ahead": ahead.strftime("%A"), "day_this": str(ahead.day), "day_next": str((ahead + timedelta(days=7)).day)}
 
     def fill(text: str) -> str:
         for k, v in words.items():
@@ -785,7 +791,9 @@ def fill_day_words(s: eval_validate.Scenario, today=None) -> tuple[eval_validate
         return text
     messages = [m.model_copy(update={"text": fill(m.text)}) if isinstance(m, eval_validate.Message) else m
                 for m in s.messages]
-    expect = [e.model_copy(update={"reply_must_contain": [fill(x) for x in e.reply_must_contain]}) for e in s.expect]
+    expect = [e.model_copy(update={k: [fill(x) for x in getattr(e, k)]
+                                   for k in ("reply_must_contain", "reply_must_contain_one_of", "reply_must_not_contain")})
+              for e in s.expect]
     return s.model_copy(update={"messages": messages, "expect": expect}), None
 
 
