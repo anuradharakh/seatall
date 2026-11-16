@@ -1,0 +1,27 @@
+id: change_cuisine_midplan
+title: "\"Actually make it Italian\" searches again in the same plan, keeping who's coming"
+source: "Adaptability: changing your mind mid-plan"
+chat: group
+group: seatall_team
+tags: [adaptability, plans, routing]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 6
+    time: "19:00"
+  venues:
+    - {name: Alpha Bistro}
+    - {name: Beta Grill}
+messages:
+  - {from: anu, text: "@SeatAll find us a sushi place for this"}
+  - {from: anu, text: "@SeatAll actually make it italian instead"}
+expect:
+  - after: 2
+    tools_called_one_of: [scout_venues, search_places]
+    tools_not_called: [start_new_plan]
+    db:
+      plan: {new_plan: false, status: planning}
+      rsvp: {beste: pending, alberto: pending, minhae: pending}
+    claims_backed: true
+    note: the same plan changes its cuisine; nobody is dropped and no second plan is started

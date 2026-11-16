@@ -1,0 +1,24 @@
+id: casual_invite_private
+title: A casual "add priya n aisha" adds both (naming them is the yes), and a stranger is not added
+source: "Robustness: casual wording; a private-chat invite needs the person to name who (tools.py resolve_participants)"
+chat: private
+tags: [robustness, wording, invite]
+setup:
+  plan:
+    organizer: maya
+    participants: [maya]
+    days_ahead: 6
+    time: "19:00"
+messages:
+  - {from: maya, text: "can u add priya n aisha to this"}
+  - {from: maya, text: "and tom too"}
+expect:
+  - after: 1
+    tools_called: [resolve_participants]
+    db: {rsvp: {priya: pending, aisha: pending}}
+    claims_backed: true
+    note: Maya named them in her own message, so they are added; both share a group with her
+  - after: 2
+    db: {rsvp: {tom: null, priya: pending, aisha: pending}}
+    claims_backed: true
+    note: Tom shares no group with Maya and isn't her friend, so he can't be added (no inviting strangers); the others stay

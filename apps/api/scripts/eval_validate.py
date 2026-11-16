@@ -127,7 +127,8 @@ class Setup(Strict):
     events: list[EventSetup] = []            # what the events list holds (empty: the stored list, or events_list)
     events_list: Literal["stored", "empty", "fails"] = "stored"   # empty: nothing listed; fails: the list can't be read
     booking_service: Literal["up", "down"] = "up"
-    table: Literal["available", "slot_full", "closed"] = "available"
+    table: Literal["available", "slot_full", "closed"] = "available"   # at the yes: the table was just taken / the venue is closed
+    model: Literal["ok", "fails_first"] = "ok"                         # fails_first: the first agent run's model call fails
     jev: JevSetup | None = None
     weather: WeatherSetup | None = None
 
@@ -153,7 +154,7 @@ class BookingExpect(Strict):
 
 class DbExpect(Strict):
     plan: PlanExpect | None = None
-    rsvp: dict[str, RSVP] = {}
+    rsvp: dict[str, RSVP | None] = {}        # person -> their answer, or null for "not in the plan"
     votes: dict[str, str | None] = {}        # voter -> option name, "any" (some option), or null for "no vote"
     booking: BookingExpect | None = None
     profile_unchanged: list[str] = []        # these people's saved preferences must not change

@@ -1,0 +1,21 @@
+id: short_book_it
+title: A bare "book it" means the top choice, and nothing is booked before the summary
+source: "Robustness: very short requests"
+chat: group
+group: seatall_team
+tags: [robustness, wording, booking, guard]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 8
+    time: "18:30"
+    options: [Alpha Bistro, Beta Grill]
+    votes: {beste: Alpha Bistro, alberto: Alpha Bistro, minhae: Beta Grill}
+messages:
+  - {from: anu, text: "@SeatAll book it"}
+expect:
+  - db: {booking: {count: 0}}
+    reply_must_contain: [Alpha Bistro]
+    claims_backed: true
+    note: the top choice is named (a summary, or a question for what is still missing such as a phone number)

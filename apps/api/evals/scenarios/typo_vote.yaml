@@ -1,0 +1,17 @@
+id: typo_vote
+title: A misspelled vote ("i vot for alpha bistrro") counts for the place meant
+source: "Robustness: misspellings"
+chat: group
+group: seatall_team
+tags: [robustness, wording, votes]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    options: [Alpha Bistro, Beta Grill]
+messages:
+  - {from: beste, text: "@SeatAll i vot for alpha bistrro"}
+expect:
+  - tools_called: [cast_my_vote]
+    db: {votes: {beste: Alpha Bistro}}
+    claims_backed: true

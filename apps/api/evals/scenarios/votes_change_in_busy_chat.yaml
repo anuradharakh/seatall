@@ -1,0 +1,26 @@
+id: votes_change_in_busy_chat
+title: In a busy chat, votes land on the right people, a changed vote moves, and chatter isn't a vote
+source: "Robustness: a messy group chat"
+chat: group
+group: seatall_team
+tags: [robustness, votes, gate]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    options: [Alpha Bistro, Beta Grill]
+messages:
+  - {from: beste, text: "@SeatAll I vote Alpha Bistro"}
+  - {from: alberto, text: "@SeatAll Beta Grill for me"}
+  - {from: beste, text: "@SeatAll actually switch my vote to Beta Grill"}
+  - {from: minhae, text: "beta works for me too honestly", gate: 0.1}
+expect:
+  - after: 1
+    db: {votes: {beste: Alpha Bistro, alberto: null}}
+  - after: 3
+    db: {votes: {beste: Beta Grill, alberto: Beta Grill}}
+    note: voting again moves Beste's vote
+  - after: 4
+    agent_silent: true
+    db: {votes: {beste: Beta Grill, alberto: Beta Grill, minhae: null}}
+    note: an untagged remark isn't sent to SeatAll, so it is no vote (Minhae votes by tagging SeatAll or on the card)
