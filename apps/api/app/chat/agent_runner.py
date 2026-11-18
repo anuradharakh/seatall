@@ -142,10 +142,30 @@ def answers_agent_question(conversation_id: str, user_id: str, message_id: int |
     asked = question_to(conversation_id, user_id, message_id)
     # or a proposal is waiting for their yes: "I'll move it to Sunday, everyone confirms again" asks for a yes without a
     # question mark, and the organizer's plain "yes" was skipped as chatter (test_001, batch 4b run)
-    return asked is not None and (asks_something(asked) or _waiting_for_yes(conversation_id, user_id))
+    return asked is not None and (asks_something(asked) or waiting_for_yes(conversation_id, user_id))
 
 
-def _waiting_for_yes(conversation_id: str, user_id: str) -> bool:
+def yes_to_waiting(conversation_id: str, user_id: str, text: str) -> bool:
+    """Whether this plain message is the person's yes to a summary of theirs still waiting in one of this chat's plans
+    (the same check the tool makes, confirmations.said_yes). It answers SeatAll even when SeatAll's latest message
+    went to someone else: "yes book it" after two friends said they were in was left unanswered."""
+    from datetime import datetime, timezone
+    from app.persistence import confirmations
+    if not text.strip() or len(text) > MAX_ANSWER_CHARS:
+        return False
+    now = datetime.now(timezone.utc)
+    with session_scope() as s:
+        plan_ids = [str(p.id) for p in plan_store.chat_plans(s, conversation_id)]
+    for pid in plan_ids:
+        w = confirmations.waiting(pid, user_id, now)
+        if w and confirmations.said_yes({"user_message": text}, w["summary"], pid, user_id):
+            return True
+    return False
+
+
+def waiting_for_yes(conversation_id: str, user_id: str) -> bool:
+    """Whether this person has a proposal (book, cancel, move, hand off) in one of this chat's plans waiting for their
+    yes."""
     from app.persistence import confirmations
     with session_scope() as s:
         plan_ids = [str(p.id) for p in plan_store.chat_plans(s, conversation_id)]

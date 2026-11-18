@@ -282,7 +282,8 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
             if warnings:
                 summary += " Heads up: " + " ".join(w["text"] for w in warnings)
             # The warnings are part of what is confirmed: if they change before the yes, the gate starts over
-            # with the new summary instead of booking on a stale one.
+            # with the new summary instead of booking on a stale one, unless they only went away (people answered
+            # in between: the yes was to something worse, confirmations._only_better).
             blocked = gate(plan_pk, summary, {"option": str(opt_id), "date": date, "time": local, "party_size": party_size,
                                               "phone": phone_e164, "warnings": [w["key"] for w in warnings]})
             decisions.log_decision("booking_guard", plan_id=str(plan_pk), conversation_id=thread_id, user_id=user_id,
