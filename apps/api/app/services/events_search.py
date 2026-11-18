@@ -34,6 +34,11 @@ MAX_PER_VENUE = 2
 LONG_RUN = timedelta(days=7)
 LONG_RUN_PENALTY = 0.15
 CANDIDATES = 200
+# relevance, soon, confidence, free. With a mood, meaning decides: soon and confidence only break near-ties (soon cut from 0.10,
+# free from 0.08 to 0 on 2026-11-17: they pushed free, soon work events above real matches; evals/events). Without a mood
+# there is nothing to match, so soon and free carry more.
+MOOD_WEIGHTS = (0.90, 0.03, 0.05, 0.00)
+PLAIN_WEIGHTS = (0.40, 0.25, 0.20, 0.15)
 
 
 class EventsUnavailable(Exception):
@@ -125,7 +130,7 @@ def _score(row: dict, lo: datetime, mood: bool, keywords: bool, similar: tuple[f
         relevance = max(relevance, rank) if keywords else rank
     days = max(0.0, (max(row["start_at"], lo) - lo).total_seconds() / 86400)
     soon = 1.0 / (1.0 + days / 7.0)
-    weights = (0.70, 0.10, 0.12, 0.08) if mood else (0.40, 0.25, 0.20, 0.15)      # relevance, soon, confidence, free
+    weights = MOOD_WEIGHTS if mood else PLAIN_WEIGHTS
     total = (weights[0] * relevance + weights[1] * soon + weights[2] * CONFIDENCE_SCORE[row["confidence"]]
              + weights[3] * (1.0 if row["is_free"] else 0.0))
     # An exhibit that has run for weeks is "on" every day, so it always looks soonest: it must not push out the one-night
