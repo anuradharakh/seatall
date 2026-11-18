@@ -98,3 +98,7 @@ expect:                                # one or more checks
 
 Unknown keys are errors, so a typo can't silently weaken a check. The validator also checks that the group, the
 people (and that they are active members), the tools, the route labels, the states and the time zones exist.
+
+## Events ranking: `events/` → `make eval-events`
+
+Hard-negative pairs over a frozen snapshot of the events table: pairwise accuracy (is the right event above its look-alike?) and the top-3 leak rate (does an agreed-wrong event reach the top 3?), for five ranking variants. Offline after `ARGS=snapshot`; the pairs are reviewed by people. See `events/README.md`.

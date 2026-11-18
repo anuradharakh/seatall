@@ -114,3 +114,7 @@ docs/_archive_local/
 
 # the web build the API image serves (copied in by the Dockerfile)
 apps/api/web/
+
+# Events eval: the frozen events (Luma listings seen through a team member's account) and the unreviewed pairs stay local
+apps/api/evals/events/snapshot.json
+apps/api/evals/events/pairs_candidates*.csv
