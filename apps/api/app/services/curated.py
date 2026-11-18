@@ -18,7 +18,6 @@ from app.db.models import Conversation, Group, GroupMember, Message, UserPrefere
 from app.db.session import session_scope
 from app.persistence import availability as availability_store
 from app.persistence.messages import _uuid
-from app.registry import outings
 from app.services import events_search
 from app.services.clock import VENUE_TZ
 from app.services.resolution import rank_activities
@@ -28,13 +27,11 @@ MAX_GROUPS, MAX_EVENTS, POOL = 3, 3, 8
 
 
 def _mood(lists: list) -> str:
-    """What the people love doing, in words the event embeddings can match ("concert, gig, see a band; bowling …")."""
-    words = []
-    for a in rank_activities(lists)[:4]:
-        o = outings.lookup(a["key"])
-        examples = str((o.facts if o else {}).get("examples") or "")
-        words.append(examples or a["name"])
-    return "; ".join(words)
+    """What the people love doing, as the outing names ("Concert / Festival; Activity Venue; …"). Names, not each
+    outing's long example list: that text sat about as close to a networking meetup as to a concert, so free work
+    events won (evals/events, 2026-11-17: right event above the wrong one 40% -> 66%, wrong events in the top 3 for 6 -> 4
+    of 10 groups)."""
+    return "; ".join(a["name"] for a in rank_activities(lists)[:4])
 
 
 def _fits(event: dict, fit: dict) -> dict:

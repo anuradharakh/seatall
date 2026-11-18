@@ -56,7 +56,7 @@ def test_each_group_gets_at_most_three_events_from_the_list(events):
         assert all(e["title"] in titles for e in sec["events"])           # nothing invented
     team = next(s for s in out["sections"] if s["name"] == "SeatAll Team")
     assert team["events"]
-    assert any("bowling" in m and "concert" in m for m in MOODS)          # the team's interests, as the mood
+    assert any("Concert" in m and "Activity Venue" in m for m in MOODS)   # the team's interests, as the mood
 
 
 def test_the_noticed_group_comes_first_even_when_quiet(events):
@@ -80,7 +80,7 @@ def test_someone_in_no_group_gets_events_for_their_own_interests(events):
         loner_id = str(loner.id)
     out = curated.for_me(loner_id, embed=fake_embed)
     assert [s["kind"] for s in out["sections"]] == ["you"] and out["sections"][0]["conversation_id"] is None
-    assert any("karaoke" in m for m in MOODS)                              # their own interests
+    assert any("Karaoke" in m for m in MOODS)                              # their own interests, by name
 
 
 def test_the_events_list_down_says_so(seeded, monkeypatch):
