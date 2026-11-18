@@ -51,10 +51,10 @@ Pair losers count as "wrong" for the leak rate automatically. Hand-written pairs
 
 | Variant | What changes |
 |---|---|
-| `current` | Home's mood (`curated._mood`): the interests' names, since 2026-11-17 |
+| `current` | Home's search since 2026-11-18: each interest the people picked (`picked`, else `outings`) matched on its own, events nearest an outing nobody picked pushed down (`events_search._by_interest`; the outing vectors are the snapshot's `outings`) |
+| `names` | The interests' names as one mood (`curated._mood`): Home's from 2026-11-17, now its fallback |
 | `examples` | The mood before 2026-11-17: each interest's example words joined |
 | `no_mood` | No meaning: soon, confidence, free |
-| `no_free_bonus` | The current mood, with no event counted as free |
 | `random` | 200 shuffles, averaged |
 
 `--pairs <file>` scores another pairs file (for example the unreviewed candidates, as a smoke run).
@@ -70,5 +70,7 @@ Pair losers count as "wrong" for the leak rate automatically. Hand-written pairs
   matches `current`). The example-words text sat about as close to a
   networking meetup as to a concert. The pairs were reviewed by one person and tuned on, so expect the hold-out number
   to be lower.
+- **2026-11-18, the same 65 pairs and snapshot:** matching each interest on its own, with events nearest an outing
+  nobody picked pushed down, went 71% -> 79% and 3 -> 1 of 10 queries leaking (the meetups control still passes).
 - **Out of the snapshot:** with the snapshot frozen, a later ingest changes nothing. Take a new snapshot (and review
   new pairs) only on purpose.

@@ -24,7 +24,7 @@ def _event(i, title, vector, *, days=2, free=False, category="music"):
 
 def _snapshot():
     mood = eval_events.moods(QUERY)
-    return {"taken_on": TODAY, "moods": {mood["current"]: [1.0, 0.0], mood["examples"]: [1.0, 0.0]},
+    return {"taken_on": TODAY, "moods": {mood["names"]: [1.0, 0.0], mood["examples"]: [1.0, 0.0]},
             "events": [_event(1, "A real concert", [1.0, 0.1]), _event(2, "Founders meetup", [0.2, 1.0], free=True, category="social"),
                        _event(3, "Over already", [1.0, 0.0], days=-3)]}
 
@@ -42,11 +42,22 @@ def test_pairs_leaks_and_the_report():
     results = eval_events.evaluate(snap, [QUERY], pairs, [])
     cur = results["current"]
     assert (cur["pairs"]["right"], cur["pairs"]["counted"]) == (1, 1)
-    assert cur["meaning"] == {"right": 1, "counted": 1}
+    assert results["names"]["meaning"] == {"right": 1, "counted": 1}
     assert cur["leak"]["queries_leaked"] == 1                    # two events: the meetup is in the top 3 anyway
     assert results["no_mood"]["pairs"]["right"] == 0
     assert 0.3 < results["random"]["pairs"]["right"] < 0.7
     assert "pairwise" in eval_events.report(results, {"e1": "A real concert"})
+
+
+def test_the_interests_ranking_pushes_down_an_event_nearest_an_outing_nobody_picked():
+    """`current` is Home's search with the query's interests, each outing its own vector (snapshot["outings"])."""
+    from app.registry import outings
+    snap = _snapshot()
+    keys = list(outings.load())
+    snap["outings"] = {k: eval_events._unit([0.0, 1.0] if k == "meetup_community_event" else [1.0, 0.05 * i]) for i, k in enumerate(keys)}
+    assert eval_events.ranking(snap, QUERY, "current") == ["e1", "e2"]
+    meetups = {"id": "meetups", "label": "Loves meetups", "outings": ["meetup_community_event"]}
+    assert eval_events.ranking(snap, meetups, "current")[0] == "e2"          # the same meetup wins for people who picked it
 
 
 def test_pair_result_and_leaks():

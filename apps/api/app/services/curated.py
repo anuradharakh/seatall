@@ -1,8 +1,8 @@
 """Curated events: nights out picked for your groups (docs/READINESS_PLAN.md C6).
 
 For each of your groups (up to MAX_GROUPS, the ones you're talking in most recently first), the best MAX_EVENTS events of the next two weeks from the stored events
-list: closest in meaning to what the group loves doing (onboarding's activity_interests, as the search's `mood`; no
-list of categories), then the ones most of the group is free for (counts only, never who). Someone in no group gets
+list: closest in meaning to what the group loves doing (onboarding's activity_interests, each matched on its own and events
+nearest an outing nobody picked pushed down; the interests' names as one mood if that can't be done), then the ones most of the group is free for (counts only, never who). Someone in no group gets
 events for their own interests, opened in their private SeatAll chat (decided 2026-11-02). Nothing is invented: no
 events means an empty list; the events list down means "unavailable". The web types "@SeatAll let's go to …" into
 the chat; the agent's choose_event does the rest.
@@ -43,9 +43,10 @@ def _fits(event: dict, fit: dict) -> dict:
     return {**event, "fits": text or None, "fit_score": fit["score"]}
 
 
-def picks(member_ids: list[str], mood: str, embed=None) -> list[dict]:
-    """The best events for these people: the search's best POOL by meaning, then most of them free first."""
-    found = events_search.search(mood=mood, limit=POOL, embed=embed)["events"]
+def picks(member_ids: list[str], mood: str, embed=None, interests: list[str] | None = None) -> list[dict]:
+    """The best events for these people: the search's best POOL by meaning (each of their `interests` matched on its
+    own; `mood` if those can't be), then most of them free first."""
+    found = events_search.search(mood=mood, interests=interests, limit=POOL, embed=embed)["events"]
     if not found or not member_ids:
         return found[:MAX_EVENTS]
     try:
@@ -84,11 +85,12 @@ def for_me(user_id: str, embed=None, first: str | None = None) -> dict:
         if not wanted:
             wanted = [{"kind": "you", "group_id": None, "name": None, "conversation_id": None, "members": [str(uid)]}]
         for w in wanted:
-            w["mood"] = _mood(list(s.scalars(select(UserPreferences.activity_interests).where(
-                UserPreferences.user_id.in_([_uuid(m) for m in w["members"]])))))
+            lists = list(s.scalars(select(UserPreferences.activity_interests).where(
+                UserPreferences.user_id.in_([_uuid(m) for m in w["members"]]))))
+            w["mood"], w["interests"] = _mood(lists), [a["key"] for a in rank_activities(lists)]   # everything anyone picked
     try:
         with ThreadPoolExecutor(max_workers=len(wanted)) as pool:         # one embedding + search per group, at once
-            found = list(pool.map(lambda w: picks(w["members"], w["mood"], embed), wanted))
+            found = list(pool.map(lambda w: picks(w["members"], w["mood"], embed, w["interests"]), wanted))
         sections = [{**{k: w[k] for k in ("kind", "group_id", "name", "conversation_id")}, "events": events}
                     for w, events in zip(wanted, found)]
     except events_search.EventsUnavailable:
