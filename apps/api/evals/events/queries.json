@@ -1,0 +1,84 @@
+{
+  "_about": "Who the events are for. `outings` are outing keys (app/registry/outings.yaml), most-loved first, as curated._mood reads them. Group rows copy the demo group's top interests from the seed on 2026-11-16 (rank_activities over the members' activity_interests). Veg Friends is left out: its top four are the same as SeatAll Team's, so its pairs would be copies.",
+  "queries": [
+    {
+      "id": "wine_thursday",
+      "label": "Wine Thursday (group)",
+      "outings": [
+        "concert_festival",
+        "activity_venue",
+        "show_theater_comedy_drag_opera",
+        "karaoke"
+      ]
+    },
+    {
+      "id": "seatall_team",
+      "label": "SeatAll Team (group)",
+      "outings": [
+        "concert_festival",
+        "activity_venue",
+        "show_theater_comedy_drag_opera",
+        "museum_gallery_exhibit"
+      ]
+    },
+    {
+      "id": "booking_ui_test",
+      "label": "Booking UI Test (group)",
+      "outings": [
+        "concert_festival",
+        "show_theater_comedy_drag_opera",
+        "park_beach_lakefront",
+        "activity_venue"
+      ]
+    },
+    {
+      "id": "concerts",
+      "label": "Loves concerts",
+      "outings": [
+        "concert_festival"
+      ]
+    },
+    {
+      "id": "shows",
+      "label": "Loves shows (theater, comedy)",
+      "outings": [
+        "show_theater_comedy_drag_opera"
+      ]
+    },
+    {
+      "id": "museums",
+      "label": "Loves museums and exhibits",
+      "outings": [
+        "museum_gallery_exhibit"
+      ]
+    },
+    {
+      "id": "bars",
+      "label": "Loves bars",
+      "outings": [
+        "bar"
+      ]
+    },
+    {
+      "id": "sports",
+      "label": "Loves sports games",
+      "outings": [
+        "sports_event"
+      ]
+    },
+    {
+      "id": "seasonal",
+      "label": "Loves seasonal events",
+      "outings": [
+        "seasonal_event"
+      ]
+    },
+    {
+      "id": "meetups",
+      "label": "Loves meetups (control: here work events are right)",
+      "outings": [
+        "meetup_community_event"
+      ]
+    }
+  ]
+}

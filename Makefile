@@ -16,7 +16,7 @@ EPY        := $(abspath $(EVENTS_DIR))/.venv/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help setup env db-up db-down db-reset db-check migrate migrate-down migrate-redo seed fresh reset-demo \
-        test-db test test-booking test-events events-venv ingest compile embed mood webhook psql-events api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios
+        test-db test test-booking test-events events-venv ingest compile embed mood webhook psql-events api triggers booking booking-venv web psql status eval-routing eval-yes eval-validate eval-scenarios eval-events
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-13s\033[0m %s\n", $$1, $$2}'
@@ -181,6 +181,9 @@ eval-routing: ## Measure outing routing on evals/routing_cases.jsonl with real J
 
 eval-yes: ## Measure the booking yes check on evals/yes_cases.jsonl with real Jev (ARGS="--repeats 1")
 	@cd $(API_DIR) && $(VPY) scripts/eval_yes.py $(ARGS)
+
+eval-events: ## Events ranking: pairwise accuracy + top-3 leak rate on a frozen snapshot (ARGS=snapshot|suggest|accept; offline after snapshot)
+	@cd $(API_DIR) && $(VPY) scripts/eval_events.py $(ARGS)
 
 api: ## Start the API on http://localhost:8080
 	@cd $(API_DIR) && $(VPY) -m uvicorn main:app --reload --host 0.0.0.0 --port 8080 --timeout-graceful-shutdown 2
