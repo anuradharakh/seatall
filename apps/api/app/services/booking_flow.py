@@ -342,6 +342,9 @@ def book(thread_id: str, user_id: str, option_id: str, date: str | None, time_of
                 option.snapshot = {k: v for k, v in option.snapshot.items() if k != "venue_cancelled_at"}
             plan.start_at, plan.end_at = starts, datetime.fromisoformat(res["ends_at"].replace("Z", "+00:00"))
             plan.party_size, plan.timezone = party_size, venue["timezone"]
+            booker = s.get(User, caller)
+            if booker.phone_e164 is None:      # remembered for the next booking (Beste had to give it every time);
+                booker.phone_e164 = phone_e164  # a saved number is never overwritten by one given for a single booking
             who = user.display_name
             line = (f"{who} booked {venue['name']} for {party_size} on {clock.day_text(starts.astimezone(ZoneInfo(venue['timezone'])))} at {clock.clock_text(starts.astimezone(ZoneInfo(venue['timezone'])))}"
                     f" (demo booking, code {res['confirmation_code']}).")

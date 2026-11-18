@@ -288,3 +288,24 @@ def test_a_move_says_which_places_have_a_table_before_the_go_ahead(seeded, provi
     assert all(r["alternatives"][0] == "21:30" for r in tables.values())                           # the closest first
     with session_scope() as s:
         assert s.get(Plan, plan.id).start_at == before                                              # nothing moved yet
+
+
+def test_the_phone_given_at_a_booking_is_remembered_for_the_next(options, seeded):
+    """(Last: it adds bookings the tests above count.) Beste had to give her number for every booking: the first booking saves it when the profile has none, the next
+    one uses it without asking, and a number given for one booking never replaces a saved one."""
+    from app.db.models import User
+    import uuid as _uuid_mod
+    with session_scope() as s:
+        assert s.get(User, _uuid_mod.UUID(ALBERTO)).phone_e164 == "+13125550101"    # saved by an earlier booking
+    chat = "booking-chat-phone"
+    opt = {v["name"]: v["option_id"] for v in rank_venues.func(venues=[CHEAP], config=cfg(chat=chat))["ranked_venues"]}["Cheap Eats"]
+    out = confirm_flow(book_reservation, cfg(chat=chat), option_id=opt, date=DAY, time_of_day="17:00", party_size=2)
+    assert out["booked"] is True                                                    # no phone passed, none asked for
+    chat = "booking-chat-phone-2"
+    opt = {v["name"]: v["option_id"] for v in rank_venues.func(venues=[CHEAP], config=cfg(chat=chat))["ranked_venues"]}["Cheap Eats"]
+    assert confirm_flow(book_reservation, cfg(chat=chat), option_id=opt, date=DAY, time_of_day="21:30", party_size=2,
+                        phone="312-555-0177")["booked"] is True
+    with session_scope() as s:
+        assert s.get(User, _uuid_mod.UUID(ALBERTO)).phone_e164 == "+13125550101"
+        assert s.scalar(select(Booking.booking_phone_e164).where(Booking.party_size == 2, Booking.plan_id.in_(
+            select(Plan.id).where(Plan.thread_id == chat)))) == "+13125550177"       # that booking used the number given
