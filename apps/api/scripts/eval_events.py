@@ -38,7 +38,7 @@ SNAPSHOT = HERE / "snapshot.json"
 CANDIDATES = HERE / "pairs_candidates.csv"
 PAIRS = HERE / "pairs.csv"
 BAD = HERE / "bad.csv"
-VARIANTS = ("current", "examples", "no_mood", "no_free_bonus", "random")
+VARIANTS = ("current", "names", "examples", "no_mood", "random")
 RANDOM_SEEDS = 200
 TOP = 3
 PAIR_FIELDS = ["pair_id", "query_id", "type", "winner_id", "winner_title", "loser_id", "loser_title", "note"]
@@ -61,12 +61,12 @@ def load_queries(path: Path = QUERIES) -> list[dict]:
 
 
 def moods(query: dict) -> dict[str, str]:
-    """The query's mood texts per variant: `current` is Home's (curated._mood: the outing names since 2026-11-17),
-    `examples` the text it used before (each outing's example words joined), kept to compare against."""
+    """The query's mood texts: `names` is curated._mood (the outing names, 2026-11-17; since 2026-11-18 Home's fallback),
+    `examples` the text before that (each outing's example words joined), kept to compare against."""
     from app.registry import outings
     from app.services import curated
     examples = [str((o.facts or {}).get("examples") or "") or o.name for k in query["outings"][:4] if (o := outings.lookup(k))]
-    return {"current": curated._mood([query["outings"]]), "examples": "; ".join(examples)}
+    return {"names": curated._mood([query["outings"]]), "examples": "; ".join(examples)}
 
 
 # ── snapshot ─────────────────────────────────────────────────────────────────
@@ -98,7 +98,11 @@ def take_snapshot() -> None:
         if v is None:
             sys.exit("Could not embed the moods (Vertex): run `gcloud auth application-default login` and try again.")
         vectors[t] = [round(x, 6) for x in v]
-    SNAPSHOT.write_text(json.dumps({"taken_on": today_in(VENUE_TZ).isoformat(), "events": events, "moods": vectors}), encoding="utf-8")
+    table = events_search.outing_vectors()
+    if table is None:
+        sys.exit("Could not embed the outings (Vertex): run `gcloud auth application-default login` and try again.")
+    SNAPSHOT.write_text(json.dumps({"taken_on": today_in(VENUE_TZ).isoformat(), "events": events, "moods": vectors,
+                                    "outings": {k: [round(x, 6) for x in v] for k, v in table.items()}}), encoding="utf-8")
     print(f"snapshot: {len(events)} events, {len(vectors)} moods, today = {today_in(VENUE_TZ)} -> {SNAPSHOT}")
 
 
@@ -112,6 +116,7 @@ def load_snapshot(path: Path = SNAPSHOT) -> dict:
         e["embedding"] = _unit(e["embedding"]) if e["embedding"] else None
     snap["taken_on"] = date.fromisoformat(snap["taken_on"])
     snap["moods"] = {t: _unit(v) for t, v in snap["moods"].items()}
+    snap["outings"] = {k: _unit(v) for k, v in snap.get("outings", {}).items()}     # one per outing, by its name
     return snap
 
 
@@ -132,7 +137,7 @@ def _reading(events: list[dict]):
     from app.services import events_search as es
     real = es._candidates
 
-    def fake(_engine, lo, hi, free_only, categories, _keywords, _area, vector):
+    def fake(_engine, lo, hi, free_only, categories, _keywords, _area, vector, with_embedding=False):
         rows = [dict(e, text_rank=0, similarity=_cos(vector, e["embedding"]) if vector is not None and e["embedding"] else None)
                 for e in events if (e["end_at"] or e["start_at"]) >= lo and e["start_at"] < hi
                 and (not categories or e["category"] in categories) and (not free_only or e["is_free"] is True)]
@@ -152,12 +157,14 @@ def _reading(events: list[dict]):
 def ranking(snap: dict, query: dict, variant: str, seed: int = 0) -> list[str]:
     """Event ids in the order the search lists them for this query (after its one-per-series and two-per-venue rules)."""
     from app.services import events_search as es
+    from app.registry import outings
     events = snap["events"]
-    mood = "" if variant == "no_mood" else moods(query)["examples" if variant == "examples" else "current"]
-    if variant == "no_free_bonus":
-        events = [dict(e, is_free=False) for e in events]
+    mood = "" if variant == "no_mood" else moods(query)["examples" if variant == "examples" else "names"]
+    interests = query.get("picked", query["outings"]) if variant == "current" else None
+    names = {o.name: v for k, v in snap.get("outings", {}).items() if (o := outings.lookup(k))}
     with _reading(events):
-        found = es.search(mood=mood, limit=len(events), today=snap["taken_on"], embed=lambda t: snap["moods"].get(t))["events"]
+        found = es.search(mood=mood, interests=interests, limit=len(events), today=snap["taken_on"],
+                          embed=lambda t: names.get(t) or snap["moods"].get(t))["events"]
     ids = [e["id"] for e in found]
     if variant == "random":
         random.Random(seed).shuffle(ids)
@@ -166,7 +173,7 @@ def ranking(snap: dict, query: dict, variant: str, seed: int = 0) -> list[str]:
 
 def similarity(snap: dict, query: dict, variant: str) -> dict[str, float]:
     """Each event's closeness in meaning to the query's mood (level 1: no weights, no window)."""
-    vector = snap["moods"].get(moods(query)["examples" if variant == "examples" else "current"])
+    vector = snap["moods"].get(moods(query)["examples" if variant == "examples" else "names"])
     return {e["id"]: _cos(vector, e["embedding"]) for e in snap["events"] if e["embedding"] and vector}
 
 
@@ -226,7 +233,7 @@ def evaluate(snap: dict, queries: list[dict], pairs: list[dict], bad_rows: list[
             if share < 0.5:
                 fails.append(p)
         meaning = None
-        if variant in ("current", "examples", "no_free_bonus"):
+        if variant in ("names", "examples"):
             ok = n = 0
             for p in pairs:
                 sims = similarity(snap, by_id[p["query_id"]], variant)

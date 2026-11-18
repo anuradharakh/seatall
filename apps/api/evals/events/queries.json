@@ -1,5 +1,5 @@
 {
-  "_about": "Who the events are for. `outings` are outing keys (app/registry/outings.yaml), most-loved first, as curated._mood reads them. Group rows copy the demo group's top interests from the seed on 2026-11-16 (rank_activities over the members' activity_interests). Veg Friends is left out: its top four are the same as SeatAll Team's, so its pairs would be copies.",
+  "_about": "Who the events are for. `outings` are outing keys (app/registry/outings.yaml), most-loved first, as curated._mood reads them. Group rows copy the demo group's top interests from the seed on 2026-11-16 (rank_activities over the members' activity_interests). Veg Friends is left out: its top four are the same as SeatAll Team's, so its pairs would be copies. `picked` (groups): every interest anyone in the group picked (seed, 2026-11-17), what Home's search gets since 2026-11-18; a single-interest query's is its `outings`.",
   "queries": [
     {
       "id": "wine_thursday",
@@ -9,6 +9,13 @@
         "activity_venue",
         "show_theater_comedy_drag_opera",
         "karaoke"
+      ],
+      "picked": [
+        "concert_festival",
+        "activity_venue",
+        "show_theater_comedy_drag_opera",
+        "karaoke",
+        "park_beach_lakefront"
       ]
     },
     {
@@ -19,12 +26,26 @@
         "activity_venue",
         "show_theater_comedy_drag_opera",
         "museum_gallery_exhibit"
+      ],
+      "picked": [
+        "activity_venue",
+        "concert_festival",
+        "karaoke",
+        "museum_gallery_exhibit",
+        "park_beach_lakefront",
+        "show_theater_comedy_drag_opera"
       ]
     },
     {
       "id": "booking_ui_test",
       "label": "Booking UI Test (group)",
       "outings": [
+        "concert_festival",
+        "show_theater_comedy_drag_opera",
+        "park_beach_lakefront",
+        "activity_venue"
+      ],
+      "picked": [
         "concert_festival",
         "show_theater_comedy_drag_opera",
         "park_beach_lakefront",

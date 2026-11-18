@@ -10,8 +10,11 @@ Nothing personal goes into a query: dates, filters, keywords and the mood words 
 
 import logging
 import math
+import operator
 import re
+import threading
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
@@ -39,6 +42,13 @@ CANDIDATES = 200
 # there is nothing to match, so soon and free carry more.
 MOOD_WEIGHTS = (0.90, 0.03, 0.05, 0.00)
 PLAIN_WEIGHTS = (0.40, 0.25, 0.20, 0.15)
+# Interests (2026-11-18, evals/events): with the people's interests given, each outing on the sheet is its own vector (its
+# name), an event counts as close as its best match among the interests, and it drops by this much when the outing it is
+# closest to is one nobody picked (a networking meetup for a group into concerts). About one spread of event-to-outing
+# closeness on the 2026-11-16 snapshot. Right above wrong 71% -> 79%, wrong events in the top 3 for 3 -> 1 of 10 queries.
+UNPICKED_PENALTY = 0.065
+_OUTING_VECTORS: dict[str, list[float]] = {}
+_OUTINGS_LOCK = threading.Lock()
 
 
 class EventsUnavailable(Exception):
@@ -57,14 +67,27 @@ def _engine():
     return create_engine(reader_url(), pool_size=2, max_overflow=2, pool_pre_ping=True)      # at most 4 connections (the default overflow is 10)
 
 
+_EMBEDDER: list = []
+_EMBEDDER_LOCK = threading.Lock()
+
+
+def _embedder():
+    """One client for every embedding: making one per call took about 2 s each (32 outings: 18 s; shared: under 1 s).
+    Made under a lock: threads that each made one at the same time closed each other's while in use."""
+    with _EMBEDDER_LOCK:
+        if not _EMBEDDER:
+            from google import genai
+            _EMBEDDER.append(genai.Client(vertexai=True, project=os.getenv("GCP_PROJECT_ID"),
+                                          location=os.getenv("GCP_LOCATION", "us-central1")))
+        return _EMBEDDER[0]
+
+
 def embed_mood(words: str) -> list[float] | None:
     """The mood as a vector in the same space as the stored events (None if the embedding service is not reachable: then the
     mood is used as plain keywords)."""
     try:
-        from google import genai
         from google.genai import types
-        client = genai.Client(vertexai=True, project=os.getenv("GCP_PROJECT_ID"), location=os.getenv("GCP_LOCATION", "us-central1"))
-        values = client.models.embed_content(model=EMBEDDING_MODEL, contents=words,
+        values = _embedder().models.embed_content(model=EMBEDDING_MODEL, contents=words,
                                              config=types.EmbedContentConfig(output_dimensionality=DIMENSIONS)).embeddings[0].values
         norm = math.sqrt(sum(v * v for v in values))
         return [v / norm for v in values] if norm else None
@@ -120,6 +143,52 @@ def mentions(event: dict, keywords: str) -> bool:
     return all(w in text for w in words)       # no word that carries meaning: nothing to tell apart
 
 
+def outing_vectors(embed=None) -> dict[str, list[float]] | None:
+    """One vector per outing on the sheet (app/registry/outings.yaml), from its name; None if any could not be made.
+    Embedded once (32 calls, 16 at a time: a few seconds the first time) and kept for the process; Home's groups asking at
+    once wait for the first. An `embed` given (tests, the eval) is used as given and not kept."""
+    if embed is not None:
+        return _make_outing_vectors(embed)
+    with _OUTINGS_LOCK:
+        if not _OUTING_VECTORS:
+            _OUTING_VECTORS.update(_make_outing_vectors(embed_mood) or {})
+        return _OUTING_VECTORS or None
+
+
+def _make_outing_vectors(embed) -> dict[str, list[float]] | None:
+    from app.registry import outings
+    sheet = outings.load()
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        vectors = list(pool.map(lambda o: embed(o.name), sheet.values()))
+    return None if any(v is None for v in vectors) else dict(zip(sheet, vectors))
+
+
+def _unit(v: list[float]) -> list[float]:
+    n = math.sqrt(sum(x * x for x in v))
+    return [x / n for x in v] if n else v
+
+
+def _by_interest(rows: list[dict], table: dict[str, list[float]], picked: list[str]) -> None:
+    """Each row's `similarity` becomes its closeness to the best of the picked interests, less UNPICKED_PENALTY when the
+    outing it is closest to is one nobody picked. "Closest" is centred per outing over these rows, so an outing that is a
+    little close to everything (a broad name) does not claim every event."""
+    vectors = {i: [float(x) for x in r["embedding"].strip("[]").split(",")] if isinstance(r["embedding"], str) else r["embedding"]
+               for i, r in enumerate(rows) if r.get("embedding")}
+    for r in rows:
+        r["similarity"] = None
+    if not vectors:
+        return
+    keys, liked = list(table), set(picked)
+    near = {k: {i: sum(map(operator.mul, table[k], v)) for i, v in vectors.items()} for k in keys}
+    spread = {}
+    for k, col in near.items():
+        mean = sum(col.values()) / len(col)
+        spread[k] = (mean, math.sqrt(sum((x - mean) ** 2 for x in col.values()) / len(col)) or 1.0)
+    for i in vectors:
+        nearest = max(keys, key=lambda k: (near[k][i] - spread[k][0]) / spread[k][1])
+        rows[i]["similarity"] = max(near[k][i] for k in picked) - (0.0 if nearest in liked else UNPICKED_PENALTY)
+
+
 def _score(row: dict, lo: datetime, mood: bool, keywords: bool, similar: tuple[float, float] | None) -> float:
     relevance = 0.5
     if keywords:
@@ -142,22 +211,31 @@ def _score(row: dict, lo: datetime, mood: bool, keywords: bool, similar: tuple[f
 
 def search(*, start: date | None = None, end: date | None = None, free_only: bool = False, categories: list[str] | None = None,
            keywords: str = "", area: str = "", mood: str = "", limit: int = 6, today: date | None = None,
-           engine=None, embed=None) -> dict:
-    """{count, window, events, notes}. `events` are plain dicts ready for the agent; `notes` say what was relaxed."""
+           engine=None, embed=None, interests: list[str] | None = None) -> dict:
+    """{count, window, events, notes}. `events` are plain dicts ready for the agent; `notes` say what was relaxed.
+    `interests`: outing keys the people picked (Home's curated events); matched one by one, with `mood` as the fallback
+    when the outing vectors can't be made."""
     tz = ZoneInfo(VENUE_TZ)
     today = today or datetime.now(tz).date()
     first, last = window(start, end, today)
     lo = datetime.combine(first, time.min, tzinfo=tz)
     hi = datetime.combine(last + timedelta(days=1), time.min, tzinfo=tz)
     categories = [c for c in (categories or []) if c in CATEGORIES]
-    vector = (embed or embed_mood)(mood) if mood.strip() else None
+    table = outing_vectors(embed) if interests else None
+    picked = [k for k in dict.fromkeys(interests or []) if table and k in table]
+    if picked:                                                  # the candidate pool: closest to the interests on average
+        vector = _unit([sum(xs) for xs in zip(*(table[k] for k in picked))])
+    else:
+        table, vector = None, (embed or embed_mood)(mood) if mood.strip() else None
     notes = []
     if mood.strip() and vector is None:
         keywords, notes = f"{keywords} {mood}".strip(), ["The mood could not be matched by meaning right now, so its words were used as keywords."]
-    rows = _candidates(engine or _engine(), lo, hi, free_only, categories, keywords, area.strip(), vector)
+    rows = _candidates(engine or _engine(), lo, hi, free_only, categories, keywords, area.strip(), vector, bool(table))
     if area.strip() and not rows:
-        rows = _candidates(engine or _engine(), lo, hi, free_only, categories, keywords, "", vector)
+        rows = _candidates(engine or _engine(), lo, hi, free_only, categories, keywords, "", vector, bool(table))
         notes.append(f"Nothing was listed in or near {area.strip()} for those days, so these are from all of Chicago.")
+    if table:
+        _by_interest(rows, table, picked)
     sims = [float(r["similarity"]) for r in rows if r["similarity"] is not None]
     similar = (min(sims), max(sims)) if sims else None
     scored = sorted(((_score(r, lo, vector is not None, bool(keywords.strip()), similar), r["start_at"], r) for r in rows),
@@ -178,7 +256,8 @@ def search(*, start: date | None = None, end: date | None = None, free_only: boo
     return {"count": len(events), "window": {"from": first.isoformat(), "to": last.isoformat()}, "events": events, "notes": notes}
 
 
-def _candidates(engine, lo: datetime, hi: datetime, free_only: bool, categories: list[str], keywords: str, area: str, vector) -> list[dict]:
+def _candidates(engine, lo: datetime, hi: datetime, free_only: bool, categories: list[str], keywords: str, area: str, vector,
+                with_embedding: bool = False) -> list[dict]:
     where = ["e.status = 'active'", "COALESCE(e.end_at, e.start_at) >= :lo", "e.start_at < :hi"]
     params = {"lo": lo, "hi": hi, "n": CANDIDATES, "kw": keywords.strip()}
     if categories:
@@ -196,7 +275,8 @@ def _candidates(engine, lo: datetime, hi: datetime, free_only: bool, categories:
         similarity = "1 - (e.embedding OPERATOR(public.<=>) CAST(:mood AS public.vector))"
         order = "e.embedding OPERATOR(public.<=>) CAST(:mood AS public.vector) NULLS LAST, e.start_at"
     sql = (f"SELECT e.id, e.title, e.category, e.start_at, e.end_at, e.all_day, e.timezone, e.venue_name, e.neighborhood, e.address, "
-           f"e.price_text, e.is_free, e.url, e.summary, e.confidence, e.sources, e.series_key, {rank} AS text_rank, {similarity} AS similarity "
+           f"e.price_text, e.is_free, e.url, e.summary, e.confidence, e.sources, e.series_key, {rank} AS text_rank, {similarity} AS similarity"
+           f"{', e.embedding::text AS embedding' if with_embedding else ''} "
            f"FROM events.seatall_events e WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :n")
     try:
         with engine.connect() as conn:
