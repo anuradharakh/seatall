@@ -371,6 +371,8 @@ Every case is a **who × plan state × action**, tested in the cheapest layer th
 | E11 | The last member leaves → group archived, gone from lists | L1 | `test_group_membership` | ✓ |
 | E12 | A tie at the top → either may be booked (today's rule) | L1 | vote rule tests (`plan_status.vote_refusal`) | ✓ |
 | E13 | The organizer books while a guest changes their vote → re-checked at the yes | L1 | `test_booking_warnings` | ✓ |
+| E13b | People answer between the booking summary and the yes → the yes books, no second ask; someone new who hasn't answered → asked again | L1 + L2 | `test_yes_to_the_waiting_summary`, scenario `yes_after_people_answered` | ✓ |
+| E13c | A "Plan it again" line or plan offer is waiting when the organizer says yes to their booking summary → the yes books, it doesn't start a new plan | L1 | `test_yes_to_the_waiting_summary` | ✓ |
 | E14 | The booking service is down → a clear message, nothing saved as booked | L2, L1 | scenario `scout_booking_service_down` | ✓ L2; the Book button: to do |
 | E15 | The venue cancels a booked plan → back to planning, the group told | L1 | `test_booking_sync` | ✓ |
 | E16 | People drop out of a booked plan → the organizer's alert says the table size no longer fits | L1 | RSVP rule tests (§5b) | ✓ |

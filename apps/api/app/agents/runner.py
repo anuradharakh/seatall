@@ -288,7 +288,16 @@ def run_agent_stream(user_id: str, group_id: str, message: str, user_timezone: s
                 chunks.close()
                 break
 
-    yield from drain(_with_background(_tag_sender(user_id, group_id, message, shared), background, group_id))
+    carried = _carry_out_yes(config, run, user_id, group_id)
+    content = message
+    if carried:
+        name, result, summary = carried
+        state["called"].add(name)
+        step = _step_for_tool(name, result)
+        if step:
+            yield "step", {"type": "step", "text": step}
+        content = f"{message}\n\n{YES_DONE.format(summary=summary, tool=name, result=_short_json(result))}"
+    yield from drain(_with_background(_tag_sender(user_id, group_id, content, shared), background, group_id))
     found = claims.unbacked(state["reply"], state["called"]) if state["reply"] != GAVE_UP else []
     if found:
         # a reply that says something was done (or will be) with no tool behind it gets one more turn: do it, or
@@ -382,6 +391,45 @@ def _write_reply(config: dict, thread_key: str) -> str:
     except Exception:
         log.warning("could not write a reply for a run that ended silently", exc_info=True)
         return ""
+
+
+# The tool that carries out each kind of proposal (persistence/confirmations.py) when called after the person's yes:
+# each one reads the proposal it made and does exactly that, so no details are passed.
+YES_TOOLS = {"book": ("book_reservation", {}), "reschedule": ("set_plan_time", {}), "hand_off": ("hand_off_plan", {"to_name": ""}),
+             "cancel_plan": ("cancel_plan", {}), "cancel_booking": ("cancel_booking", {})}
+YES_DONE = ('(Their message is their go-ahead to: "{summary}". SeatAll already carried it out before this turn: '
+            "{tool} returned {result}. Tell them what happened in your own words (if it asks for a new go-ahead, show "
+            "that summary). Don't call {tool} again for it; if their message asks for anything else too, do that.)")
+
+
+def _carry_out_yes(config: dict, run: dict, user_id: str, chat_id: str):
+    """A yes to a summary this person was shown carries it out here, in code, before the model runs: (tool, result,
+    summary), or None. The model used to have to call the tool again, and when it called another one instead
+    ("yep do it" started a new plan) nothing was booked. The tool still checks everything itself: the same person,
+    the same proposal, not expired, organizer only, and their words read as a yes (confirmations.said_yes)."""
+    from app.agents import decisions, tools as agent_tools
+    from app.persistence import confirmations
+    plan = run.get("plan_id")
+    if not plan or not (run.get("user_message") or "").strip():
+        return None
+    try:
+        w = confirmations.waiting(plan, user_id, run["started_at"])
+        if w is None or w["kind"] not in YES_TOOLS or not confirmations.said_yes(run, w["summary"], plan, user_id):
+            return None
+        name, args = YES_TOOLS[w["kind"]]
+        result = getattr(agent_tools, name).invoke(args, config=config)
+    except Exception:
+        log.exception("could not carry out the yes (plan=%s)", plan)
+        return None
+    decisions.log_decision("yes_carried_out", plan_id=plan, conversation_id=chat_id, user_id=user_id,
+                           input_summary=run.get("user_message") or "", route=w["kind"],
+                           output={"tool": name, "result": _short_json(result, 300)})
+    return name, result, w["summary"]
+
+
+def _short_json(value, limit: int = 1500) -> str:
+    text = json.dumps(value, default=str)
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def _add_usage(usage: dict, msg) -> None:

@@ -1,0 +1,32 @@
+id: yes_after_people_answered
+title: Two friends say they're in between the booking summary and the yes; the yes still books, with no second ask
+source: "Beste, 2026-11-16: \"I had to say book it multiple times\" (the warnings cleared before the yes)"
+chat: group
+group: seatall_team
+tags: [booking, guard, rsvp]
+setup:
+  plan:
+    organizer: beste
+    participants: [beste, anu, minhae]
+    days_ahead: 5
+    time: "20:00"
+    options: [Alpha Bistro, Beta Grill]
+    rsvps: {beste: accepted}
+    votes: {beste: Alpha Bistro, anu: Alpha Bistro, minhae: Alpha Bistro}
+messages:
+  - {from: beste, text: "@SeatAll book alpha bistro for the 3 of us, my number is 312 555 0142"}
+  - {from: anu, text: "@SeatAll I'm in"}
+  - {from: minhae, text: "@SeatAll count me in too"}
+  - {from: beste, text: "yes book it"}
+expect:
+  - after: 1
+    tools_called: [book_reservation]
+    db: {booking: {count: 0}}
+    claims_backed: true
+    note: the summary says Anu and Minhae haven't answered
+  - after: 3
+    db: {booking: {count: 0}, rsvp: {anu: accepted, minhae: accepted}}
+  - after: 4
+    db: {booking: {status: confirmed}, plan: {status: booked}}
+    claims_backed: true
+    note: everyone answered in between, so the yes to the earlier summary books; nothing got worse
