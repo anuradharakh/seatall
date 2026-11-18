@@ -64,14 +64,16 @@ def me(user_id: str) -> dict:
     with session_scope() as s:
         user = _me(s, user_id)
         assistant = s.scalar(select(Conversation.id).where(Conversation.kind == "assistant", Conversation.owner_user_id == user.id))
-        return {**_person(user), "full_name": user.full_name, "assistant_conversation_id": str(assistant) if assistant else None}
+        return {**_person(user), "full_name": user.full_name, "phone": user.phone_e164,     # your own only, never others'
+                "assistant_conversation_id": str(assistant) if assistant else None}
 
 
-def update_me(user_id: str, full_name: str | None = None, handle: str | None = None) -> dict:
-    """Change your full name and/or @username (UX v2 onboarding step 1 and the Profile). The first name everyone sees
-    follows the full name's first word, as the seed people's do. A @username is lower case, 3-30 letters, digits or _,
-    unique whatever the case, and never one of RESERVED_HANDLES."""
-    if full_name is None and handle is None:
+def update_me(user_id: str, full_name: str | None = None, handle: str | None = None, phone: str | None = None) -> dict:
+    """Change your full name, @username and/or booking phone (UX v2 onboarding step 1 and the Profile). The first name
+    everyone sees follows the full name's first word, as the seed people's do. A @username is lower case, 3-30 letters,
+    digits or _, unique whatever the case, and never one of RESERVED_HANDLES. The phone is the one a booking uses
+    (a US number or one with its +country code, stored as E.164); "" removes it, and the next booking asks again."""
+    if full_name is None and handle is None and phone is None:
         raise SocialError("invalid", "Nothing to change")
     with session_scope() as s:
         user = _me(s, user_id)
@@ -93,6 +95,12 @@ def update_me(user_id: str, full_name: str | None = None, handle: str | None = N
             if taken is not None:
                 raise SocialError("conflict", "That @username is taken")
             user.handle = h
+        if phone is not None:
+            from app.services.booking_flow import normalize_phone
+            number = normalize_phone(phone) if phone.strip() else None
+            if phone.strip() and number is None:
+                raise SocialError("invalid", "Enter a US number or one with its country code, like +44 20 7946 0958")
+            user.phone_e164 = number
         s.flush()
     directory.refresh()              # the agent finds people by name and @username through the directory
     return me(user_id)
