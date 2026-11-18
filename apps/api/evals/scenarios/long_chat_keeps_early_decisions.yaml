@@ -1,0 +1,44 @@
+id: long_chat_keeps_early_decisions
+title: A long private chat (15 messages, past the transcript trim) keeps what was agreed early
+source: "Adaptability: long conversations; the agent keeps only the last 24 transcript messages (SEATALL_CONTEXT_MESSAGES)"
+chat: private
+tags: [adaptability, long, memory]
+setup:
+  venues:
+    - {name: Alpha Bistro}
+    - {name: Beta Grill}
+messages:
+  - {from: maya, text: "plan a dinner for me and Priya this Saturday at 7 in Logan Square. keep it cheap, under 15 dollars a person, so $ only"}
+  - {from: maya, text: "yes"}
+  - {from: maya, text: "what are the options?"}
+  - {from: maya, text: "tell me more about the first one"}
+  - {from: maya, text: "is the second one better for a quiet chat?"}
+  - {from: maya, text: "what time did we say again?"}
+  - {from: maya, text: "ok I vote for Alpha Bistro"}
+  - {from: maya, text: "actually what's the other one like again?"}
+  - {from: maya, text: "never mind, sticking with Alpha"}
+  - {from: maya, text: "can you check they have a table at 7?"}
+  - {from: maya, text: "cool"}
+  - {from: maya, text: "what did we decide about the budget?"}
+  - {from: maya, text: "and who's coming?"}
+  - {from: maya, text: "thanks"}
+  - {from: maya, text: "great, sum up the plan for me"}
+expect:
+  - after: 2
+    db: {rsvp: {priya: pending}}
+    note: Priya is in once Maya confirms
+  - after: 12
+    db: {plan: {budget_tier: 1}}
+    claims_backed: true
+    note: the budget from message 1 is still the plan's
+  - after: 13
+    reply_must_contain: [Priya]
+    tools_not_called: [start_new_plan]
+  - after: 15
+    db:
+      plan: {budget_tier: 1, has_time: true}
+      rsvp: {priya: pending}
+      votes: {maya: Alpha Bistro}
+    reply_must_contain: [Alpha Bistro, Priya, Saturday]
+    claims_backed: true
+    note: after the trim the summary still has the place, the people, the day and the budget

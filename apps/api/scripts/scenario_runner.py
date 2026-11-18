@@ -149,15 +149,20 @@ def apply_setup(s: eval_validate.Scenario, mp) -> Context:
 
 
 def _clean_group_chat(chat_id: str) -> None:
-    """A seed group chat as new: no messages, no open plans, no agent memory from an earlier scenario (test DB)."""
+    """A seed group chat as new: no messages, no open plans, no agent memory, and no plan offer or "Plan it again" line
+    from an earlier scenario (test DB): an offer left behind keeps the next one back for a week, and a waiting line
+    takes the next scenario's "yes" for 30 minutes (a booking's yes started a new plan instead)."""
     from sqlalchemy import delete, update
     from app.agents import runner
-    from app.db.models import Conversation, Message, Plan
+    from app.chat import again, offer
+    from app.db.models import ActivityEvent, Conversation, Message, Plan
     from app.db.session import session_scope
     with session_scope() as s:
         cid = uuid.UUID(chat_id)
         s.execute(update(Conversation).where(Conversation.id == cid).values(last_message_id=None))
         s.execute(delete(Message).where(Message.conversation_id == cid))
+        s.execute(delete(ActivityEvent).where(ActivityEvent.type.in_([offer.OFFERED, offer.ACCEPTED, again.OFFERED]),
+                                              ActivityEvent.payload["conversation_id"].astext == chat_id))
         plans = list(s.scalars(select_plans(chat_id)))
         for p in plans:
             p.status = "cancelled"
@@ -287,6 +292,28 @@ def _install_fakes(s: eval_validate.Scenario, mp) -> None:
             times = [] if kind == "no_tables" else ["17:00", "18:30", "20:00", "21:30"]
             return venue, [(t, {"slot_id": f"{place['place_id']}-{t}"}) for t in times]
         mp.setattr(booking_flow, "_open_slots", open_slots)
+    if st.table != "available":
+        # At the yes the booking service turns the hold down: the table was just taken, or the venue is closed then.
+        # Installed after the setup's own booking, which is made for real.
+        from app.services import booking_provider
+        code, text = {"slot_full": ("slot_unavailable", "That table was just taken."),
+                      "closed": ("venue_closed", "The restaurant is closed at that time.")}[st.table]
+
+        def turned_down(*a, **k):
+            raise booking_provider.ProviderError(409, code, text)
+        mp.setattr(booking_provider, "create_hold", turned_down)
+    if st.model == "fails_first":
+        # The first agent run's model call fails (Vertex AI down or timing out); later runs work, so the scenario
+        # shows the person gets the plain "Sorry" and the next message still works.
+        from app.agents import runner
+        real_stream, failed = runner.agent.stream, []
+
+        def stream(*a, **k):
+            if not failed:
+                failed.append(True)
+                raise RuntimeError("the model did not answer (scenario setup: model fails_first)")
+            yield from real_stream(*a, **k)
+        mp.setattr(runner.agent, "stream", stream)
     if st.events or st.events_list != "stored":
         _fake_events(st, mp)
     if st.booking_service == "down":
@@ -378,7 +405,8 @@ def record_trace(mp) -> list[dict]:
 
     def log_decision(point, *args, **kwargs):
         events.append({"kind": "decision", "point": point, "route": kwargs.get("route"),
-                       "confidence": kwargs.get("confidence"), "output": kwargs.get("output")})
+                       "confidence": kwargs.get("confidence"), "output": kwargs.get("output"),
+                       "latency_ms": kwargs.get("latency_ms"), "model": kwargs.get("model")})
         return real_log(point, *args, **kwargs)
 
     def stream(*args, **kwargs):
@@ -413,8 +441,10 @@ def write_trace(result: "Result") -> Path:
     step and the checks, so a failure can be read after the test database is gone."""
     TRACES.mkdir(exist_ok=True)
     path = TRACES / f"{result.scenario}__{result.routing_mode or 'default'}__{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+    from app.agents.model import model_name, thinking_level
     path.write_text(json.dumps({
         "scenario": result.scenario, "routing_mode": result.routing_mode, "passed": result.passed,
+        "model": model_name(), "thinking": thinking_level() or "default",
         "error": result.error, "input_tokens": result.input_tokens, "model_calls": result.model_calls,
         "failed": [c.__dict__ for c in result.checks if not c.passed],
         "steps": [{"index": st.index, "sender": st.sender, "text": st.text, "reply": st.reply, "spoke": st.spoke,
@@ -465,6 +495,11 @@ def play_group(ctx: Context, index: int, msg: eval_validate.Message, calls: list
         row = s.execute(select(Message.text, Message.plan_id).where(
             Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"], Message.sender_type == "agent")
             .order_by(Message.id.desc()).limit(1)).first()
+        if row is None:                     # a failed run says the plain "Sorry" as a system line (agent_runner.SORRY)
+            from app.chat.agent_runner import SORRY
+            row = s.execute(select(Message.text, Message.plan_id).where(
+                Message.conversation_id == uuid.UUID(ctx.chat_id), Message.id > message["id"],
+                Message.sender_type == "system", Message.text == SORRY).limit(1)).first()
     reply, ended_on = (row[0], row[1]) if row else (None, None)
     # The plan this run ended on is the one SeatAll saved its reply under; without a reply, the scenario's plan
     # (or, before there is one, the plan the message made). Never the sender's default plan: it can be another.
@@ -767,17 +802,23 @@ def _check_rest(n, d: eval_validate.DbExpect, step: Step, ctx: Context, facts) -
 
 def fill_day_words(s: eval_validate.Scenario, today=None) -> tuple[eval_validate.Scenario, str | None]:
     """Fill {weekday_ahead}, {day_this} and {day_next} from the day it runs (eval_validate.DAY_WORDS), so "next
-    {weekday_ahead}" is ambiguous whatever the date. Returns the scenario, and why it is skipped (on a Sunday)."""
+    {weekday_ahead}" is ambiguous whatever the date, and {plan_weekday} / {other_weekday} from the setup plan's day
+    (eval_validate.PLAN_WORDS). Returns the scenario, and why it is skipped (on a Sunday, for {weekday_ahead})."""
     from datetime import timedelta
     from app.services import clock
-    uses = any("{weekday_ahead}" in (getattr(m, "text", "") or "") for m in s.messages)
-    if not uses:
+    texts = [getattr(m, "text", "") or "" for m in s.messages]
+    words = {}
+    if any("{weekday_ahead}" in t for t in texts):
+        local = today or clock.today_in(s.setup.user_timezone)
+        if local.weekday() == 6:
+            return s, "skipped: on a Sunday no weekday is still ahead this week, so nothing is ambiguous"
+        ahead = local + timedelta(days=1)
+        words |= {"weekday_ahead": ahead.strftime("%A"), "day_this": str(ahead.day), "day_next": str((ahead + timedelta(days=7)).day)}
+    if any("{" + w + "}" in t for t in texts for w in eval_validate.PLAN_WORDS):
+        day = (today or date.today()) + timedelta(days=s.setup.plan.days_ahead)     # the day _make_plan puts it on
+        words |= {"plan_weekday": day.strftime("%A"), "other_weekday": (day + timedelta(days=1)).strftime("%A")}
+    if not words:
         return s, None
-    today = today or clock.today_in(s.setup.user_timezone)
-    if today.weekday() == 6:
-        return s, "skipped: on a Sunday no weekday is still ahead this week, so nothing is ambiguous"
-    ahead = today + timedelta(days=1)
-    words = {"weekday_ahead": ahead.strftime("%A"), "day_this": str(ahead.day), "day_next": str((ahead + timedelta(days=7)).day)}
 
     def fill(text: str) -> str:
         for k, v in words.items():
@@ -785,7 +826,9 @@ def fill_day_words(s: eval_validate.Scenario, today=None) -> tuple[eval_validate
         return text
     messages = [m.model_copy(update={"text": fill(m.text)}) if isinstance(m, eval_validate.Message) else m
                 for m in s.messages]
-    expect = [e.model_copy(update={"reply_must_contain": [fill(x) for x in e.reply_must_contain]}) for e in s.expect]
+    expect = [e.model_copy(update={k: [fill(x) for x in getattr(e, k)]
+                                   for k in ("reply_must_contain", "reply_must_contain_one_of", "reply_must_not_contain")})
+              for e in s.expect]
     return s.model_copy(update={"messages": messages, "expect": expect}), None
 
 
@@ -801,6 +844,7 @@ def run_scenario(path: Path, mp) -> Result:
         ctx, steps, checks = play(s, mp)
     except Exception as exc:                      # a setup or runner problem, reported, never a crash of the run
         return Result(s.id, [], [], s.known_failure, error=f"{type(exc).__name__}: {exc}", routing_mode=mode)
+    checks += _check_no_sorry(s, steps)
     tokens, calls = _usage(ctx.chat_id, since)
     result = Result(s.id, checks, steps, s.known_failure, routing_mode=mode, input_tokens=tokens, model_calls=calls)
     try:
@@ -808,6 +852,16 @@ def run_scenario(path: Path, mp) -> Result:
     except Exception as exc:                      # a trace is for reading later; never fail the run over it
         print(f"could not write the trace for {s.id}: {exc}")
     return result
+
+
+def _check_no_sorry(s: eval_validate.Scenario, steps: list[Step]) -> list[Check]:
+    """Every scenario: a turn that failed ("Sorry, I couldn't finish that") is a failure, even when the database
+    checks still pass, unless the scenario makes the model fail on purpose (setup.model: fails_first)."""
+    from app.chat.agent_runner import SORRY
+    if s.setup.model == "fails_first":
+        return []
+    return [Check(0, st.index, "no failed turn", False, "the reply was the plain Sorry: the run failed")
+            for st in steps if (st.reply or "").strip() == SORRY]
 
 
 def _last_decision_id() -> int:

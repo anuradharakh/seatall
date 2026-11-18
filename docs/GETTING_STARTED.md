@@ -97,7 +97,7 @@ Names only. The values come from the team lead, and `.env.example` has defaults 
 | Setting | Purpose |
 |---|---|
 | `DATABASE_URL`, `TEST_DATABASE_URL` | The local development and test databases |
-| `GCP_PROJECT_ID`, `GCP_LOCATION`, `GEMINI_MODEL`, `GEMINI_LOCATION` | Gemini on Vertex AI; default model `gemini-4-hydrogen` on the `global` endpoint (`GEMINI_LOCATION`); `GCP_LOCATION` is the region for embeddings |
+| `GCP_PROJECT_ID`, `GCP_LOCATION`, `GEMINI_MODEL`, `GEMINI_LOCATION`, `GEMINI_THINKING` | Gemini on Vertex AI; default model `gemini-4-hydrogen` on the `global` endpoint (`GEMINI_LOCATION`) at `low` reasoning (`GEMINI_THINKING`); `GCP_LOCATION` is the region for embeddings |
 | `SEATALL_LLM_TIMEOUT_SECONDS`, `SEATALL_LLM_RETRIES` | Give up on a Gemini call after 60 s, retry twice |
 | `GOOGLE_PLACES_API_KEY` | Restaurant search |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI` | Connecting Google Calendar |

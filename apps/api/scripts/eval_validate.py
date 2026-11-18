@@ -127,7 +127,8 @@ class Setup(Strict):
     events: list[EventSetup] = []            # what the events list holds (empty: the stored list, or events_list)
     events_list: Literal["stored", "empty", "fails"] = "stored"   # empty: nothing listed; fails: the list can't be read
     booking_service: Literal["up", "down"] = "up"
-    table: Literal["available", "slot_full", "closed"] = "available"
+    table: Literal["available", "slot_full", "closed"] = "available"   # at the yes: the table was just taken / the venue is closed
+    model: Literal["ok", "fails_first"] = "ok"                         # fails_first: the first agent run's model call fails
     jev: JevSetup | None = None
     weather: WeatherSetup | None = None
 
@@ -153,7 +154,7 @@ class BookingExpect(Strict):
 
 class DbExpect(Strict):
     plan: PlanExpect | None = None
-    rsvp: dict[str, RSVP] = {}
+    rsvp: dict[str, RSVP | None] = {}        # person -> their answer, or null for "not in the plan"
     votes: dict[str, str | None] = {}        # voter -> option name, "any" (some option), or null for "no vote"
     booking: BookingExpect | None = None
     profile_unchanged: list[str] = []        # these people's saved preferences must not change
@@ -213,20 +214,29 @@ def _options(v) -> list:
 # the date: {weekday_ahead} is tomorrow's weekday (still ahead this week, Mon–Sat), {day_this} its day of the month and
 # {day_next} the one a week later. On a Sunday nothing is ambiguous and such a scenario is skipped.
 DAY_WORDS = {"weekday_ahead", "day_this", "day_next"}
+# Filled from the setup plan's day (today + days_ahead): {plan_weekday} is the weekday it is on, {other_weekday} the next
+# day's, so a message can name the plan's real day, or a day it isn't on ("cancel Friday's booking" on a Thursday
+# booking), whatever day the scenario runs.
+PLAN_WORDS = {"plan_weekday", "other_weekday"}
 
 
 def check(s: Scenario) -> list[str]:
     """Everything the scenario names that doesn't exist. Empty when it is fine."""
     import re
     errors_days = []
+    plan_day = bool(s.setup.plan and s.setup.plan.days_ahead >= 0)
     for i, m in enumerate(s.messages, 1):
         for word in re.findall(r"{(\w+)}", getattr(m, "text", "") or ""):
-            if word != "weekday_ahead":
-                errors_days.append(f"messages[{i}]: unknown placeholder {{{word}}} (only {{weekday_ahead}})")
+            if word not in {"weekday_ahead"} | PLAN_WORDS:
+                errors_days.append(f"messages[{i}]: unknown placeholder {{{word}}} (only {{weekday_ahead}}, {{plan_weekday}}, {{other_weekday}})")
+            elif word in PLAN_WORDS and not plan_day:
+                errors_days.append(f"messages[{i}]: {{{word}}} needs a setup plan on a day ahead (setup.plan.days_ahead 0 or more)")
     for i, e in enumerate(s.expect, 1):
-        for word in re.findall(r"{(\w+)}", " ".join(e.reply_must_contain)):
-            if word not in DAY_WORDS:
-                errors_days.append(f"expect[{i}].reply_must_contain: unknown placeholder {{{word}}}")
+        for word in re.findall(r"{(\w+)}", " ".join(e.reply_must_contain + e.reply_must_contain_one_of + e.reply_must_not_contain)):
+            if word not in DAY_WORDS | PLAN_WORDS:
+                errors_days.append(f"expect[{i}]: unknown placeholder {{{word}}} in a reply check")
+            elif word in PLAN_WORDS and not plan_day:
+                errors_days.append(f"expect[{i}]: {{{word}}} needs a setup plan on a day ahead")
     from app.agents.tools import ALL_TOOLS
     from app.registry import outings
     people, groups = _seed()

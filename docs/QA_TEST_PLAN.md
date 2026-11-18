@@ -104,6 +104,9 @@ Uses the booking from scenario A.
 | C2 | Anu: "@SeatAll cancel Friday's booking" (or Cancel button) | Cancellation policy / fee shown before confirming | — |
 | C3 | Anu confirms | Both windows see a "booking cancelled" message | `bookings.status = cancelled`, `cancelled_reason = by_user`; `plans.status = cancelled`; provider shows the reservation cancelled |
 | C4 | Anu tries to cancel again | "Already cancelled", no error | No duplicate change |
+| C5 | Anu names a day the booking isn't on ("cancel Saturday's booking" for a Friday booking) | SeatAll says the day the booking is on and asks whether she means it, with no summary yet; her yes brings the policy / fee summary; a second yes cancels (decided 2026-11-15, Beste: ask first) | Booking unchanged until the second yes |
+
+The agent scenarios play C1–C3 on the booking's real weekday (`scenario_c_cancel_booking`) and C5 on the day after it (`cancel_booking_wrong_day`), through `{plan_weekday}` / `{other_weekday}`, so both test the same thing whatever day they run.
 
 ### Scenario D — Book and cancel with the buttons, and the restaurant cancels
 

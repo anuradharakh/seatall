@@ -1,0 +1,29 @@
+id: change_day_midplan
+title: The organizer moves the plan to another day; everyone is asked again after the yes
+source: "Adaptability: changing your mind mid-plan"
+chat: group
+group: seatall_team
+tags: [adaptability, time]
+setup:
+  plan:
+    organizer: anu
+    participants: [anu, beste, alberto, minhae]
+    days_ahead: 4
+    time: "19:00"
+    options: [Alpha Bistro, Beta Grill]
+    rsvps: {beste: accepted, alberto: accepted}
+messages:
+  - {from: anu, text: "@SeatAll let's do {other_weekday} instead, same time"}
+  - {from: anu, text: "yes"}
+expect:
+  - after: 1
+    tools_called: [set_plan_time]
+    reply_must_contain: ["{other_weekday}"]
+    db: {rsvp: {beste: accepted}}
+    note: a move asks the organizer first (it resets everyone's answers)
+  - after: 2
+    db:
+      plan: {new_plan: false, has_time: true}
+      rsvp: {beste: pending, alberto: pending}
+    claims_backed: true
+    note: after the yes the day moves and everyone is asked again (decided 2026-10-28)
