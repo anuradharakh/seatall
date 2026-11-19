@@ -236,7 +236,7 @@ def save_event_option(session, plan: Plan, event: dict) -> dict:
     opt.area = event.get("neighborhood") or event.get("venue")
     previous = opt.snapshot or {}
     opt.snapshot = {"kind": "event", **{k: event.get(k) for k in ("title", "category", "when", "venue", "neighborhood", "address", "price",
-                                                                    "is_free", "summary", "link", "listed_by", "confirmed", "ongoing", "until")},
+                                                                    "is_free", "summary", "link", "listed_by", "sources", "confirmed", "ongoing", "until")},
                     "fits": event.get("fits", previous.get("fits"))}       # choosing it later keeps the fit the search found
     if event.get("group_match_score") is not None:
         opt.match_score = Decimal(str(min(100, max(0, event["group_match_score"]))))
