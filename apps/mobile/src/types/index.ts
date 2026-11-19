@@ -58,7 +58,7 @@ export type Place = {
   option_id?: string;
   // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
   kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
-  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
+  listed_by?: string[]; sources?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
 
   name: string;
   rating?: number;
@@ -82,7 +82,7 @@ export type OptionVenue = {
   match_reasons?: string[];
   // an event card (kind "event"): when, where, price, the ticket link, who listed it, and how well the group's time fits
   kind?: "place" | "event"; when?: string; venue?: string; price?: string | null; is_free?: boolean | null; link?: string | null;
-  listed_by?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
+  listed_by?: string[]; sources?: string[]; confirmed?: boolean; category?: string; fits?: string; ongoing?: boolean; until?: string | null;
 };
 
 export type VoteSummary = {
@@ -131,7 +131,8 @@ export type Rhythm = {
 };
 // Curated events (C6): the best events of the next two weeks for one of your groups (or just you), counts only.
 export type CuratedEvent = { id: string; title: string; category?: string; when: string; venue?: string | null; price?: string | null;
-  is_free?: boolean | null; link?: string | null; fits?: string | null; confirmed?: boolean };
+  is_free?: boolean | null; link?: string | null; fits?: string | null; confirmed?: boolean;
+  listed_by?: string[]; sources?: string[] };    // where it came from: the little source icon (src/eventSources.ts)
 export type CuratedSection = { kind: "group" | "you"; group_id: string | null; name: string | null; conversation_id: string | null; events: CuratedEvent[] };
 export type Noticed = { group_id: string; group_name: string; conversation_id: string | null; rhythm: Rhythm; faces: string[] };
 export type Together = { nights_out: number; rhythm: Rhythm; outings: { plan_id: string; title: string; venue: string | null; start_at: string }[] };

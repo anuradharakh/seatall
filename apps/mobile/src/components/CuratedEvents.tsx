@@ -8,6 +8,7 @@ import { fonts, makeStyles, radius, spacing } from "../constants/theme";
 import { getCurated } from "../services/chatApi";
 import { CuratedEvent, CuratedSection } from "../types";
 import { outingPicture } from "./PlanCover";
+import { SourceIcons } from "./SourceIcon";
 
 // Curated events (readiness plan C6): the best events of the next two weeks for each of your groups, from the stored
 // events list (server: app/services/curated.py; nothing invented). "Let's go" opens the group's chat (or your private
@@ -43,6 +44,7 @@ export function CuratedEventCard({ event, onGo, wide }: { event: CuratedEvent; o
       accessibilityLabel={`${event.title}, ${event.when}: let's go, opens the chat with it typed in`}>
       <Image source={eventPicture(event)} style={StyleSheet.absoluteFill} contentFit="cover" />
       <LinearGradient colors={["rgba(28,21,18,0)", "rgba(28,21,18,0.88)"]} locations={[0.25, 1]} style={StyleSheet.absoluteFill} />
+      <View style={s.source}><SourceIcons event={event} size={20} ring /></View>
       <View style={s.foot}>
         <Text style={s.when} numberOfLines={1}>{event.when}{event.price ? ` · ${event.price}` : ""}</Text>
         <Text style={s.title} numberOfLines={2}>{event.title}</Text>
@@ -59,6 +61,7 @@ export function CuratedEventCard({ event, onGo, wide }: { event: CuratedEvent; o
 const useStyles = makeStyles((colors) => ({
   card: { width: 230, height: 190, borderRadius: radius.lg, overflow: "hidden", backgroundColor: "#2A211D" },
   wide: { width: "100%", height: 170 },
+  source: { position: "absolute", top: spacing.sm, right: spacing.sm },
   foot: { position: "absolute", left: spacing.md, right: spacing.md, bottom: spacing.md, gap: 2 },
   when: { fontFamily: fonts.semibold, fontSize: 12, color: "#F4D9C6" },
   title: { fontFamily: fonts.display, fontSize: 19, lineHeight: 22, color: "#FFFFFF" },

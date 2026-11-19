@@ -315,6 +315,7 @@ def _present(row: dict) -> dict:
         "venue": row["venue_name"], "neighborhood": row["neighborhood"], "address": row["address"],
         "price": "Free" if row["is_free"] else row["price_text"], "is_free": row["is_free"],
         "summary": row["summary"], "link": row["url"], "listed_by": sources,
+        "sources": list(row["sources"] or []),                  # the source keys, for the cards' little source icons
         "start_at": row["start_at"].isoformat(), "end_at": row["end_at"].isoformat() if row["end_at"] else None, "all_day": row["all_day"],
         "confirmed": confirmed,
         **({} if confirmed else {"caution": "Seen only in a post, not on an official listing: say it is unconfirmed and to check the link."}),

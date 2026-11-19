@@ -7,7 +7,9 @@ import React from "react";
 import { Linking, Text, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
+import { sourcesOf } from "../eventSources";
 import { OptionVenue } from "../types";
+import { SourceIcons } from "./SourceIcon";
 import { Button, Caption } from "./ui";
 
 type Look = { from: string; to: string; icon: React.ComponentProps<typeof Feather>["name"]; label: string };
@@ -81,7 +83,7 @@ export function EventCard({ v, votes, mine, leading, voting, busy, onVote }: {
           <Text style={s.rowText} numberOfLines={1}>{v.fits || "Availability unknown"}</Text>
         </View>
         <View style={s.row}>
-          <Feather name="tag" size={11} color={colors.faint} />
+          {sourcesOf(v).length ? <SourceIcons event={v} size={14} /> : <Feather name="tag" size={11} color={colors.faint} />}
           <Text style={s.rowText} numberOfLines={1}>
             {v.listed_by?.length ? `via ${v.listed_by.join(", ")}` : "Event"}{v.confirmed === false ? " · unconfirmed, check the link" : ""}
           </Text>
