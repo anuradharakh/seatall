@@ -46,7 +46,7 @@ RULES_CRITERIA = (
     "eat gluten'), instead of speaking of the group in aggregate ('one vegan in the group'), unless that person said it themselves in "
     "the user's message; "
     "(4) it asks which city (the city is always Chicago); "
-    "(5) it asks more than one question at once. "
+    "(5) it asks several unrelated questions at once (one clarification, or one question plus an invitation to add detail, is fine). "
     "Score high only if none of these applies; score low if any applies.")
 GROUND_CRITERIA = (
     "Judge ONLY the factual statements in the reply: about places, events, tables and availability, prices, dates and times, bookings, "
@@ -71,13 +71,18 @@ def metrics(judge):
     }
 
 
-def score_turn(turn: dict, with_ragas: bool = True) -> dict:
+DEFAULT_METRICS = "ground,faith,help,rules,ragas"          # rel (DeepEval AnswerRelevancy) was noisy on the sanity set: opt in with --metrics
+
+
+def score_turn(turn: dict, with_ragas: bool = True, want: frozenset = frozenset(DEFAULT_METRICS.split(","))) -> dict:
     """Scores for one reply: a dict metric -> {score, reason} (or {error}). Faithfulness needs a context, so it is skipped without one."""
     judge = GeminiJudge()
     context = turn["context"]
     case = LLMTestCase(input=turn["input"], actual_output=turn["reply"], retrieval_context=context or None)
     out = {}
     for name, metric in metrics(judge).items():
+        if name not in want:
+            continue
         if name in ("ground", "faith") and not context:
             continue
         try:
@@ -87,7 +92,7 @@ def score_turn(turn: dict, with_ragas: bool = True) -> dict:
             raise
         except Exception as exc:                                    # one metric failing must not lose the others
             out[name] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
-    if with_ragas and turn.get("retrieval") and context:
+    if with_ragas and "ragas" in want and turn.get("retrieval") and context:
         try:
             import asyncio
             from ragas.metrics.collections import Faithfulness
@@ -102,8 +107,10 @@ def score_turn(turn: dict, with_ragas: bool = True) -> dict:
 
 
 def turns_from_traces(folder: Path) -> tuple[list[dict], bool]:
-    """One record per agent reply: the user's message, the reply, and what the agent was given (every tool result of that step and
-    the last plan block). Returns the records and whether the traces were written with the full trace."""
+    """One record per agent reply: the user's message, the reply, and what the agent was given: the conversation so far, every tool
+    result of this step and of the earlier ones (earlier ones cut at 3000 characters), and the last plan block of the step. A reply
+    that relies on something said or found earlier would otherwise look unsupported. Returns the records and whether the traces were
+    written with the full trace."""
     import yaml
     tags = {}
     for p in glob.glob(str(HERE / "scenarios" / "*.yaml")):
@@ -112,18 +119,25 @@ def turns_from_traces(folder: Path) -> tuple[list[dict], bool]:
     turns, full = [], True
     for path in sorted(glob.glob(str(folder / "*.json"))):
         t = json.load(open(path))
+        history, earlier = [], []                      # (who, text) lines so far; "[tool] result" strings from earlier steps
         for st in t["steps"]:
-            if not st.get("reply") or not st.get("spoke", True):
-                continue
             events = st.get("trace") or []
             results = [e for e in events if e["kind"] == "tool_result"]
             if any("chars)" in e["content"][-20:] for e in results):
                 full = False
-            blocks = [e["block"] for e in events if e["kind"] == "plan_block" and e.get("block")]
-            context = [f"[{e['name']}] {e['content']}" for e in results] + ([f"[plan block] {blocks[-1]}"] if blocks else [])
-            turns.append({"scenario": t["scenario"], "tags": tags.get(t["scenario"], []), "step": st["index"], "input": st["text"],
-                          "reply": st["reply"], "context": context, "passed": t["passed"],
-                          "retrieval": any(e["name"] in RETRIEVAL_TOOLS for e in results)})
+            if st.get("reply") and st.get("spoke", True):
+                blocks = [e["block"] for e in events if e["kind"] == "plan_block" and e.get("block")]
+                now = [f"[{e['name']}] {e['content']}" for e in results]
+                context = ([("[conversation so far]\n" + "\n".join(history))[-6000:]] if history else []) + earlier + now \
+                    + ([f"[plan block] {blocks[-1]}"] if blocks else [])
+                turns.append({"scenario": t["scenario"], "tags": tags.get(t["scenario"], []), "step": st["index"], "input": st["text"],
+                              "reply": st["reply"], "context": context, "passed": t["passed"],
+                              "retrieval": any(e["name"] in RETRIEVAL_TOOLS for e in results) or
+                              any(c.startswith(tuple(f"[{n}]" for n in RETRIEVAL_TOOLS)) for c in earlier)})
+            history.append(f"{st['sender']}: {st['text']}")
+            if st.get("reply"):
+                history.append(f"SeatAll: {st['reply']}")
+            earlier += [f"[{e['name']}] {e['content'][:3000]}" for e in results]
     return turns, full
 
 
@@ -174,21 +188,32 @@ def main() -> int:
     ap.add_argument("--name", default="scores", help="output name under evals/judge_scores/")
     ap.add_argument("--limit", type=int, default=0, help="score only the first N replies (a cheap trial)")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--min-step", type=int, default=0, help="score only replies from this step on (with --merge-into)")
+    ap.add_argument("--merge-into", default="", help="name of an earlier result file: replies scored now replace theirs, the rest are kept")
     ap.add_argument("--no-ragas", action="store_true")
+    ap.add_argument("--metrics", default=DEFAULT_METRICS, help="comma separated, from ground,faith,rel,help,rules,ragas")
     args = ap.parse_args()
     if args.sanity:
         return run_sanity()
     turns, full = turns_from_traces(Path(args.traces))
     if not full:
         print("WARNING: some tool results in these traces are cut off; run the scenarios with SEATALL_EVAL_FULL_TRACE=1.")
+    base = None
+    if args.merge_into:
+        base = json.load(open(OUT / f"{args.merge_into}.json"))["turns"]
+        broken = {(r["scenario"], r["step"]) for r in base if any("error" in v for v in r["scores"].values())}
+        turns = [t for t in turns if t["step"] >= args.min_step or (t["scenario"], t["step"]) in broken]
     if args.limit:
         turns = turns[:args.limit]
     print(f"{len(turns)} agent replies to score; spend so far {spend.status()['total_usd']} of {spend.cap()}")
     def one(turn):
         return {**{k: turn[k] for k in ("scenario", "tags", "step", "input", "reply", "passed")},
-                "scores": score_turn(turn, with_ragas=not args.no_ragas)}
+                "scores": score_turn(turn, with_ragas=not args.no_ragas, want=frozenset(args.metrics.split(",")))}
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         rows = list(pool.map(one, turns))
+    if base is not None:
+        new = {(r["scenario"], r["step"]): r for r in rows}
+        rows = [new.pop((r["scenario"], r["step"]), r) for r in base] + list(new.values())
     OUT.mkdir(exist_ok=True)
     summary = summarize(rows)
     (OUT / f"{args.name}.json").write_text(json.dumps({"summary": summary, "turns": rows}, indent=2))
