@@ -1,8 +1,8 @@
 {
-  "_note": "Copy to accounts.local.json (git-ignored). Map seed handles to test Gmail accounts for Google Calendar testing.",
-  "alberto": "seatall.test.alberto@gmail.com",
-  "anu": "seatall.test.anu@gmail.com",
-  "beste": "seatall.test.beste@gmail.com",
-  "minhae": "seatall.test.minhae@gmail.com",
-  "sam": "seatall.test.sam@gmail.com"
+  "_note": "Copy to accounts.local.json (git-ignored) and replace each value with that person's real sign-in address. Never commit real addresses: make prod-accounts refuses @example.com.",
+  "alberto": "alberto@example.com",
+  "anu": "anu@example.com",
+  "beste": "beste@example.com",
+  "minhae": "minhae@example.com",
+  "sam": "sam@example.com"
 }
