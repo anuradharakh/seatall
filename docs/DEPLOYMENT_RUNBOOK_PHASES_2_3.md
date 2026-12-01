@@ -139,12 +139,26 @@ Then close the terminal. Undo: `gcloud sql instances restore-backup` or, for an 
 
 Order: booking, API (it serves the web app too), jobs. Everything private. About 20 minutes plus build time.
 
+**Deploy as the deployer.** The project owners did not give the person deploying Owner or Cloud Run rights. They allowed acting as `seatall-deployer` (Token Creator), which holds Cloud Run Admin and
+Artifact Registry Writer. Every command below that creates or changes something carries `$IMP`:
+
+```bash
+export SA_DEPLOYER="seatall-deployer@${PROJECT_ID}.iam.gserviceaccount.com"
+export IMP="--impersonate-service-account=${SA_DEPLOYER}"
+gcloud auth print-access-token $IMP >/dev/null && echo "can act as the deployer"      # check
+```
+
+Cloud Run Admin includes setting who may call a service, so the invoker grants below, and making the API public, also go through `$IMP`. Reading things (`describe`, `logs`) works as yourself.
+The services also need the roles listed in `DEPLOYMENT_RUNBOOK.md` section 4 ("Still to be granted": Cloud SQL Client, Vertex AI User, the KMS key, Cloud Scheduler Admin): a 403 on the database or on Gemini means one is missing.
+
 ## 3.1 Build and push the images
 
 On an Apple-silicon Mac, build for `linux/amd64`, or Cloud Run will not start the image.
 
 ```bash
 gcloud auth configure-docker "${REGION}-docker.pkg.dev"
+# if a push is refused, log Docker in as the deployer instead:
+#   gcloud auth print-access-token $IMP | docker login -u oauth2accesstoken --password-stdin "${REGION}-docker.pkg.dev"
 export TAG=$(git rev-parse --short HEAD)
 export REPO="${REGION}-docker.pkg.dev/${PROJECT_ID}/seatall"
 
@@ -165,7 +179,7 @@ There is no separate web image: the web app is inside the API image.
 export SA_BOOKING="seatall-booking@${PROJECT_ID}.iam.gserviceaccount.com"
 export SA_API="seatall-api@${PROJECT_ID}.iam.gserviceaccount.com"
 
-gcloud run deploy seatall-booking --region "$REGION" --image "$REPO/booking:$TAG" \
+gcloud run deploy seatall-booking $IMP --region "$REGION" --image "$REPO/booking:$TAG" \
   --service-account "$SA_BOOKING" --add-cloudsql-instances "$CONN" \
   --set-env-vars BOOKING_ENV=prod,BOOKING_DB_POOL_SIZE=2,BOOKING_DB_MAX_OVERFLOW=1 \
   --set-secrets BOOKING_DATABASE_URL=BOOKING_DATABASE_URL:latest,BOOKING_API_KEY=BOOKING_API_KEY:latest \
@@ -176,7 +190,7 @@ gcloud run deploy seatall-booking --region "$REGION" --image "$REPO/booking:$TAG
 `booking_provider.py`, gap 1 in `DEPLOYMENT_CONFIG.md`), in addition to its service key. Let the API's account call the service:
 
 ```bash
-gcloud run services add-iam-policy-binding seatall-booking --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker
+gcloud run services add-iam-policy-binding seatall-booking $IMP --region "$REGION" --member="serviceAccount:$SA_API" --role=roles/run.invoker
 ```
 
 Fallback if the token cannot be made to work: redeploy booking with `--allow-unauthenticated` and leave `BOOKING_PROVIDER_AUTH` unset; the service key is then the only lock (a demo provider, but reachable by URL).
@@ -188,7 +202,7 @@ Check: `gcloud run services proxy seatall-booking --region "$REGION" --port 8090
 ```bash
 export BOOKING_URL=$(gcloud run services describe seatall-booking --region "$REGION" --format="value(status.url)")
 
-gcloud run deploy seatall-api --region "$REGION" --image "$REPO/api:$TAG" \
+gcloud run deploy seatall-api $IMP --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --add-cloudsql-instances "$CONN" \
   --no-cpu-throttling --min-instances 1 --max-instances 2 --timeout 3600 \
   --no-allow-unauthenticated \
@@ -229,7 +243,7 @@ open http://localhost:8080          # use Chrome: the production cookie is Secur
 Sign in as one of the five (2.6), reload a deep link such as `/plans`, and check you stay signed in.
 
 **Going public is a separate decision** (not a step here). When the smoke test (3.6) has passed and the team agrees, the change is one command: allow unauthenticated callers on `seatall-api`
-(`gcloud run services add-iam-policy-binding seatall-api --region "$REGION" --member=allUsers --role=roles/run.invoker`). Before that, check: the five accounts exist with a strong password,
+(`gcloud run services add-iam-policy-binding seatall-api $IMP --region "$REGION" --member=allUsers --role=roles/run.invoker`). Before that, check: the five accounts exist with a strong password,
 `SEATALL_DEMO_TOOLS`, `SEATALL_WEB_ORIGINS` and `SEATALL_ALLOW_USER_ID_PARAM` are unset, tracing is off, and the booking service is still private.
 
 ## 3.5 Jobs and schedules (events and nudges)
@@ -238,18 +252,18 @@ Sign in as one of the five (2.6), reload a deep link such as `/plans`, and check
 export SA_EVENTS="seatall-events@${PROJECT_ID}.iam.gserviceaccount.com"
 
 # events: one job per task, same image; arguments after the image start with the Python module (the image's entrypoint is `python -m`)
-gcloud run jobs create events-compile --region "$REGION" --image "$REPO/events:$TAG" \
+gcloud run jobs create events-compile $IMP --region "$REGION" --image "$REPO/events:$TAG" \
   --service-account "$SA_EVENTS" --set-cloudsql-instances "$CONN" \
   --set-env-vars "GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION}" \
   --set-secrets "EVENTS_DATABASE_URL=EVENTS_DATABASE_URL:latest" --args="app.compile"
-gcloud run jobs create events-ingest-seatgeek --region "$REGION" --image "$REPO/events:$TAG" \
+gcloud run jobs create events-ingest-seatgeek $IMP --region "$REGION" --image "$REPO/events:$TAG" \
   --service-account "$SA_EVENTS" --set-cloudsql-instances "$CONN" \
   --set-env-vars "GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION}" \
   --set-secrets "EVENTS_DATABASE_URL=EVENTS_DATABASE_URL:latest,SEATGEEK_CLIENT_ID=SEATGEEK_CLIENT_ID:latest" \
   --args="app.ingest,--source,seatgeek"
 
 # the nudges (gap 2): the API image, another command
-gcloud run jobs create seatall-triggers --region "$REGION" --image "$REPO/api:$TAG" \
+gcloud run jobs create seatall-triggers $IMP --region "$REGION" --image "$REPO/api:$TAG" \
   --service-account "$SA_API" --set-cloudsql-instances "$CONN" \
   --task-timeout 10m --max-retries 0 --parallelism 1 \
   --set-env-vars "SEATALL_ENV=prod,GCP_PROJECT_ID=${PROJECT_ID},GCP_LOCATION=${REGION},BOOKING_PROVIDER_URL=${BOOKING_URL},BOOKING_PROVIDER_AUTH=google,SEATALL_KMS_KEY=projects/${PROJECT_ID}/locations/${REGION}/keyRings/seatall/cryptoKeys/calendar-tokens,DB_POOL_SIZE=3,DB_MAX_OVERFLOW=2,SEATALL_CHECKPOINT_POOL_SIZE=3,SEATALL_STORE_POOL_SIZE=3" \
@@ -263,18 +277,18 @@ The nudges job is one pass (`once`) over every open group plan, then it exits. A
 Run each once by hand and read its log before scheduling anything:
 
 ```bash
-gcloud run jobs execute events-compile --region "$REGION" --wait
-gcloud run jobs execute events-ingest-seatgeek --region "$REGION" --wait     # SeatGeek: only after their terms are settled (plan section 2)
-gcloud run jobs execute seatall-triggers --region "$REGION" --wait
+gcloud run jobs execute events-compile $IMP --region "$REGION" --wait
+gcloud run jobs execute events-ingest-seatgeek $IMP --region "$REGION" --wait     # SeatGeek: only after their terms are settled (plan section 2)
+gcloud run jobs execute seatall-triggers $IMP --region "$REGION" --wait
 ```
 
 **Schedules come last, and only for what is allowed.** A scheduler needs its own account allowed to run the job:
 
 ```bash
 gcloud iam service-accounts create seatall-scheduler --display-name=seatall-scheduler
-gcloud run jobs add-iam-policy-binding seatall-triggers --region "$REGION" \
+gcloud run jobs add-iam-policy-binding seatall-triggers $IMP --region "$REGION" \
   --member="serviceAccount:seatall-scheduler@${PROJECT_ID}.iam.gserviceaccount.com" --role=roles/run.invoker
-gcloud scheduler jobs create http seatall-triggers-every-5-min --location "$REGION" --schedule="*/5 * * * *" \
+gcloud scheduler jobs create http seatall-triggers-every-5-min $IMP --location "$REGION" --schedule="*/5 * * * *" \
   --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/seatall-triggers:run" --http-method=POST \
   --oauth-service-account-email="seatall-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
 ```
@@ -291,7 +305,7 @@ Smoke test, through the tunnels: open `http://localhost:8080` in Chrome, sign in
 
 ```bash
 gcloud run revisions list --service seatall-api --region "$REGION"
-gcloud run services update-traffic seatall-api --region "$REGION" --to-revisions <PREVIOUS_REVISION>=100
+gcloud run services update-traffic seatall-api $IMP --region "$REGION" --to-revisions <PREVIOUS_REVISION>=100
 ```
 
 **Roll back the database:** `gcloud sql backups list --instance=seatall-db`, then `gcloud sql backups restore <ID> --restore-instance=seatall-db`. A restore replaces the data, so only do it if the

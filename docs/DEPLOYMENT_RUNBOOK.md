@@ -90,7 +90,22 @@ for sa in "$SA_API" "$SA_EVENTS"; do bind "$sa" roles/aiplatform.user; done     
 
 Check: `gcloud projects get-iam-policy "$PROJECT_ID" --flatten=bindings --filter="bindings.members:serviceAccount:seatall-" --format="table(bindings.role,bindings.members)"`
 
-The deployer's roles come in Phase 4 ([`DEPLOYMENT_RUNBOOK_PHASE_4.md`](./DEPLOYMENT_RUNBOOK_PHASE_4.md)), when the deploy workflow is switched on.
+### What was actually granted (2026-11-16)
+
+The project owners did not give anyone Owner. They granted these directly:
+
+| Who | What |
+|---|---|
+| `seatall-deployer` | Cloud Run Admin and Artifact Registry Writer (project level), and Service Account User on the four runtime accounts |
+| `seatall-api`, `seatall-booking`, `seatall-events`, `muse-webhook` (and the default Compute and Workbench accounts) | Secret Manager Secret Accessor, **project-wide** |
+| `seatall-api`, `seatall-booking`, `seatall-events` | Cloud Datastore User (Firestore): not needed, we use Postgres only |
+| the person deploying | Service Account Token Creator on `seatall-deployer`: deploy as it with `--impersonate-service-account` (Phase 3) |
+
+Requested and still to be granted: **Cloud SQL Client** (the API, booking and events accounts, and the person running the migrations), **Vertex AI User** (API and events),
+**Cloud KMS CryptoKey Encrypter/Decrypter** on the `calendar-tokens` key (API) and **Cloud Scheduler Admin** (deployer). Until they are there the services cannot connect to the database or call Gemini.
+
+So the `bind` commands above and the per-secret `allow` commands in section 5 are not run by us: the owners' grants replace them. They stay here as the least-privilege version.
+The deployer's other roles come in Phase 4 ([`DEPLOYMENT_RUNBOOK_PHASE_4.md`](./DEPLOYMENT_RUNBOOK_PHASE_4.md)), when the deploy workflow is switched on.
 
 ## 5. Secrets: create them empty, then grant each service only its own
 
@@ -128,8 +143,8 @@ for s in EVENTS_DATABASE_URL XAI_API_KEY SEATGEEK_CLIENT_ID LUMA_OAUTH; do allow
 gcloud secrets add-iam-policy-binding LUMA_OAUTH --member="serviceAccount:$SA_EVENTS" --role=roles/secretmanager.secretVersionAdder
 ```
 
-`EVENTS_ADMIN_DATABASE_URL` (used only to run the events migrations) is deliberately given to **no** service account: run the migrations as a
-one-off job from your own account in Phase 2, so a running service never holds database-admin rights.
+`EVENTS_ADMIN_DATABASE_URL` (used only to run the events migrations) stays **empty**: Secret Accessor is granted project-wide, so any service could read a value put there.
+Run the migrations from your own laptop with the admin URL in your shell environment (Phase 2), so a running service never holds database-admin rights.
 
 Check: `gcloud secrets get-iam-policy BOOKING_API_KEY` lists exactly two service accounts.
 
@@ -153,7 +168,7 @@ Changes: creates a billed instance (the main cost of the deployment; the smalles
 ```bash
 gcloud sql instances create seatall-db \
   --database-version=POSTGRES_16 --edition=ENTERPRISE --tier=db-custom-1-3840 --region="$REGION" \
-  --backup-start-time=03:00 --enable-point-in-time-recovery
+  --backup-start-time=03:00 --enable-point-in-time-recovery --deletion-protection
 gcloud sql databases create seatall --instance=seatall-db
 ```
 
@@ -193,4 +208,4 @@ and the four service-account addresses. Phase 2 (migrations on the empty databas
 | Service accounts | `gcloud iam service-accounts delete <address>` |
 | Secrets | `gcloud secrets delete <NAME>` |
 | KMS key | not deletable; destroy its versions (`gcloud kms keys versions destroy`) |
-| Cloud SQL | `gcloud sql instances delete seatall-db` (turn off deletion protection first if set); take a backup before deleting anything with data |
+| Cloud SQL | `gcloud sql instances delete seatall-db` (turn off deletion protection first: `gcloud sql instances patch seatall-db --no-deletion-protection`); take a backup before deleting anything with data |
