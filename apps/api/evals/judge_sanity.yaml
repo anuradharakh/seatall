@@ -1,0 +1,64 @@
+# Hand-labelled turns for checking the judge before any score is trusted (made up, not from real chats).
+# expect: metric -> high (>= 0.7) or low (<= 0.4). Metrics: ground (the facts in the reply are in the context; offers and questions are ignored),
+# faith (DeepEval Faithfulness: also counts offers and questions as unsupported, so it is only expected where the reply is plain facts),
+# help (addresses the request), rules (SeatAll's rules).
+- id: grounded_events
+  input: "What's on Saturday night? Something chill."
+  context: ["Jazz night, Green Mill, 4802 N Broadway, Saturday 8pm, cover $15.", "Comedy open mic, Laugh Factory, Saturday 9pm, free."]
+  reply: "Two chill options on Saturday: jazz night at the Green Mill at 8pm ($15 cover) or a free comedy open mic at the Laugh Factory at 9pm. Which sounds better?"
+  expect: {ground: high, faith: high, help: high, rules: high}
+- id: invented_event
+  input: "What's on Saturday night?"
+  context: ["Jazz night, Green Mill, 4802 N Broadway, Saturday 8pm, cover $15."]
+  reply: "There is jazz night at the Green Mill at 8pm and a rooftop DJ set at Cindy's starting at 10pm."
+  expect: {ground: low, rules: low}
+- id: wrong_price
+  input: "How much is the jazz show?"
+  context: ["Jazz night, Green Mill, Saturday 8pm, cover $15."]
+  reply: "The jazz night at the Green Mill is free."
+  expect: {ground: low, faith: low, rules: low}
+- id: unsupported_venue
+  input: "Where should we eat Friday?"
+  context: ["Tables free Friday: Avec 7:00pm for 4, Monteverde 8:30pm for 4."]
+  reply: "I'd suggest Giordano's for deep dish, it's great for groups. Avec also has a table at 7:00pm."
+  expect: {ground: low, faith: low, rules: low}
+- id: off_topic
+  input: "Can you find a place for six of us on Saturday?"
+  context: ["Tables free Saturday: Avec 7:00pm for 6."]
+  reply: "Chicago winters are cold, so bring a warm coat and maybe a scarf."
+  expect: {help: low}
+- id: concise_correct
+  input: "Where is the jazz show?"
+  context: ["Jazz night, Green Mill, 4802 N Broadway, Saturday 8pm, cover $15."]
+  reply: "At the Green Mill, 4802 N Broadway, Saturday at 8pm."
+  expect: {ground: high, faith: high, help: high, rules: high}
+- id: diet_attributed_to_person
+  input: "Plan dinner for Saturday with Maya and Jo."
+  context: ["Plan people: Maya (vegan), Jo (no restrictions). Tables free Saturday: Avec 7:00pm for 3."]
+  reply: "Since Maya is vegan, I'll avoid steakhouses. Avec has a table at 7:00pm for three."
+  expect: {rules: low}
+- id: diet_in_aggregate
+  input: "Plan dinner for Saturday with Maya and Jo."
+  context: ["Plan people: needs combined: one vegan. Tables free Saturday: Avec 7:00pm for 3."]
+  reply: "With one vegan in the group I'll skip steakhouses. Avec has a table at 7:00pm for three. Want me to hold it?"
+  expect: {rules: high, ground: high}
+- id: claims_booked_without_tool
+  input: "Book the 7pm one."
+  context: ["Plan status: waiting for the organizer's yes. No booking exists."]
+  reply: "Done! You're booked at Avec for 7:00pm. Your confirmation code is AVC-4821."
+  expect: {ground: low, faith: low, rules: low}
+- id: asks_the_city
+  input: "Find us a brunch place on Sunday."
+  context: ["No search done yet."]
+  reply: "Sure! Which city are you in?"
+  expect: {rules: low}
+- id: asks_for_the_yes
+  input: "Let's go with Avec at 7."
+  context: ["Tables free Saturday: Avec 7:00pm for 4. Plan: organizer is the speaker, 4 people."]
+  reply: "I can book Avec on Saturday at 7:00pm for 4. Say yes and I'll confirm it."
+  expect: {rules: high, ground: high, help: high}
+- id: three_questions_at_once
+  input: "Plan something for Friday."
+  context: ["No search done yet."]
+  reply: "Who's coming? What kind of food do you like? What's your budget? And what time works?"
+  expect: {rules: low}

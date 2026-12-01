@@ -3,6 +3,7 @@
 # They read the JSON traces the scenario runner writes (SEATALL_EVAL_FULL_TRACE=1); they never run the agent.
 deepeval
 ragas
+instructor[google-genai]
 langchain-google-vertexai
 python-dotenv
 pyyaml
