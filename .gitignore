@@ -125,3 +125,8 @@ apps/api/evals/events/pairs_candidates*.csv
 
 # Luma sign-in saved locally (a credential), wherever the command is run
 .luma_tokens/
+
+# agent evaluation experiment: judge environment, scores and GEPA candidates (local only)
+apps/api/evals/.venv/
+apps/api/evals/judge_scores/
+apps/api/evals/gepa/
