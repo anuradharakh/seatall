@@ -16,7 +16,7 @@ In order:
 4. Runs the migrations as three Cloud Run jobs, each as its own service's database role (never an admin).
 5. Deploys booking, then the API, each **with no traffic** and a test address (`candidate`), checks `/health/ready` there with a Google ID token, and only then moves traffic.
    A version that cannot start (including the API's own production settings check) or fails the check never serves anyone; the old one keeps going.
-6. Updates the images of the nudges job, the events jobs and, if it exists, the Muse webhook.
+6. Updates the images of the nudges job and the events jobs. It never touches the Muse webhook (see 4.7).
 
 It does **not** create services, secrets, databases or accounts, change a service's settings, or make anything public. Those stay manual.
 
@@ -153,7 +153,7 @@ ID-token step (the account needs the OpenID token creator role on itself), CI no
 
 - **No approval click.** For a private repository on a free plan GitHub has no required reviewers, so the guard is: manual start, `master` only, `DEPLOY_ENABLED`, CI green for the commit, and Google's own check that the request comes from this repository and branch.
 - **The web app is part of the API image**, so a web-only change redeploys the API.
-- **The Muse webhook** (a public service, Phase 5) gets its new image without a test address; everything else is gated.
+- **The Muse webhook is not part of this workflow.** A webhook service and its service account already exist in the project from the Muse work, so replacing it with this repository's image is a decision to make with whoever owns it (Phase 5), not something a deploy should do silently.
 - **Settings and secrets are never touched.** A new setting the code needs is added by hand first (the API refuses to start without the required ones and says which).
 - **Unverified until it has run:** the workflow was checked with `actionlint` only. Expect to fix a thing or two on the first run, as with CI.
 
