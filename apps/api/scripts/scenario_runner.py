@@ -441,13 +441,13 @@ def record_trace(mp) -> list[dict]:
     return events
 
 
-TRACES = Path(__file__).resolve().parents[1] / "evals" / "traces"
+TRACES = Path(os.getenv("SEATALL_EVAL_TRACES") or Path(__file__).resolve().parents[1] / "evals" / "traces")      # the GEPA spike writes elsewhere
 
 
 def write_trace(result: "Result") -> Path:
     """One JSON file per scenario run in evals/traces (git-ignored): the messages, replies, tools, the trace of each
     step and the checks, so a failure can be read after the test database is gone."""
-    TRACES.mkdir(exist_ok=True)
+    TRACES.mkdir(parents=True, exist_ok=True)
     path = TRACES / f"{result.scenario}__{result.routing_mode or 'default'}__{datetime.now():%Y%m%d-%H%M%S-%f}.json"
     from app.agents.model import model_name, thinking_level
     path.write_text(json.dumps({

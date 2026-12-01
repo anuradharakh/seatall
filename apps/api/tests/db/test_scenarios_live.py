@@ -56,6 +56,11 @@ def live_agent(env, provider):  # noqa: F811
     directory.refresh()
     from app.agents import orchestrator, runner
     env["mp"].setattr(runner, "agent", orchestrator.build_agent(orchestrator._build_llm(), env["saver"]))
+    candidate = os.getenv("SEATALL_EVAL_PROMPTS_DIR")
+    if candidate:                       # a full copy of app/agents/prompts with a candidate's strategy files (scripts/gepa_strategy.py)
+        from app.agents import prompt
+        env["mp"].setattr(prompt, "PROMPTS", Path(candidate))
+        prompt._part.cache_clear()
     yield
     if RESULTS:
         print("\n\nAgent scenarios (real Gemini, test database)\n" + sr.report(RESULTS))
