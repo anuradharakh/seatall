@@ -1,0 +1,8 @@
+# Judge metrics for the agent evaluation (DeepEval and Ragas). Installed in its own environment, never in the API's:
+#   /opt/homebrew/bin/python3.12 -m venv apps/api/evals/.venv && apps/api/evals/.venv/bin/python -m pip install -r apps/api/evals/requirements-eval.txt
+# They read the JSON traces the scenario runner writes (SEATALL_EVAL_FULL_TRACE=1); they never run the agent.
+deepeval
+ragas
+langchain-google-vertexai
+python-dotenv
+pyyaml
