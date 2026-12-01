@@ -340,7 +340,7 @@ def _fake_events(st, mp) -> None:
                      "url": f"https://example.com/events/{i}", "summary": None, "confidence": "official",
                      "sources": ["demo"], "series_key": None, "text_rank": 0, "similarity": None})
 
-    def candidates(engine, lo, hi, free_only, categories, keywords, area, vector):
+    def candidates(engine, lo, hi, free_only, categories, keywords, area, vector, with_embedding=False):
         if st.events_list == "fails":
             raise events_search.EventsUnavailable("The events list isn't reachable right now.")
         return [dict(r) for r in rows if lo <= r["start_at"] < hi and (not categories or r["category"] in categories)
