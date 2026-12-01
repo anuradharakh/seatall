@@ -71,6 +71,7 @@ Order: CI now. CD only after one manual deploy has worked end to end (Phase 3) a
 ## 6. Decisions still open
 
 - Region (secrets are already in `us-central1`; use the same).
+- The Muse webhook: a Cloud Run webhook, its service account (`muse-webhook`) and its token secret (`MUSE_WEBHOOK_TOKEN`) already exist in the project from the Muse work. Whether the events image replaces that service, or the existing one stays as it is, is decided with its owner before Phase 5. The deploy workflow never touches it.
 - The Cloud SQL size and whether the instance is shared by all schemas (the current design) or split. The connection budget (about 70 at worst, `DEPLOYMENT_CONFIG.md` gap 8) must fit the tier's `max_connections`: check it with `show max_connections` once the instance exists.
 - Who holds GCP admin rights, and who can start the deploy workflow.
 

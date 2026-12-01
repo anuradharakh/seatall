@@ -100,7 +100,7 @@ Names come from section 4 of the plan. Create the secret (empty), then add the v
 for s in DATABASE_URL EVENTS_READER_DATABASE_URL BOOKING_DATABASE_URL BOOKING_API_KEY EVENTS_DATABASE_URL \
          EVENTS_ADMIN_DATABASE_URL XAI_API_KEY SEATGEEK_CLIENT_ID JEV_API_KEY GOOGLE_PLACES_API_KEY LUMA_OAUTH \
          SEATALL_OAUTH_STATE_SECRET GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET; do
-  gcloud secrets describe "$s" >/dev/null 2>&1 || gcloud secrets create "$s" --replication-policy=automatic
+  gcloud secrets describe "$s" >/dev/null 2>&1 || gcloud secrets create "$s" --replication-policy=user-managed --locations="$REGION"
 done
 
 # add a value without it showing on screen or in history (repeat per secret)

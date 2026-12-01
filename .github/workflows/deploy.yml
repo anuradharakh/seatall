@@ -25,7 +25,7 @@ on:
         type: boolean
         default: true
       jobs:
-        description: "Update the events and nudges jobs (and the Muse webhook if it exists) to the new image"
+        description: "Update the events and nudges jobs to the new image"
         type: boolean
         default: true
       migrate:
@@ -126,9 +126,6 @@ jobs:
           }
           update_job seatall-triggers "$REPO/api:$TAG"
           for job in events-compile events-ingest-seatgeek; do update_job "$job" "$REPO/events:$TAG"; done
-          if gcloud run services describe muse-webhook --region "$REGION" >/dev/null 2>&1; then
-            gcloud run services update muse-webhook --region "$REGION" --image "$REPO/events:$TAG" --quiet
-          fi
 
       - name: Remove the test address of a version that failed (it never had traffic)
         if: failure()
