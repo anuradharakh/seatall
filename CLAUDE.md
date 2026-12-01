@@ -100,7 +100,7 @@ CI: `.github/workflows/ci.yml` runs the tests on every PR (events, API, booking,
 ## Status (update this section after every commit)
 
 Branch `feature/postgres-memory` (tracks origin; many local commits are **not pushed**: push only when Anu asks).
-Everything runs **locally**; nothing is deployed and GCP has not been touched. `apps/mobile/package-lock.json` is committed since the SDK 58 upgrade (branch `feature/ux-refresh`).
+Everything runs **locally** and nothing is deployed. In GCP only the Phase 1 foundations exist (2026-11-16): the APIs, the `seatall` image repository, the four `seatall-*` service accounts, empty secrets, a KMS key and the Cloud SQL instance `seatall-db` (Postgres 16, database `seatall`, no passwords or migrations yet). The project owners granted permissions instead of Owner: `docs/DEPLOYMENT_RUNBOOK.md` section 4 lists what is granted and what is still missing; deploy with `--impersonate-service-account` (Phase 3). `apps/mobile/package-lock.json` is committed since the SDK 58 upgrade (branch `feature/ux-refresh`).
 
 **Done and committed (local):**
 - S1–S2 Postgres + schema; S4 seed (12 people + **4 demo groups**: Wine Thursday, SeatAll Team, Veg Friends, Booking UI Test; `make reset-demo`); S5 directory adapter; S6 short-term memory.

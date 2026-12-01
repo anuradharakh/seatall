@@ -22,6 +22,10 @@ It does **not** create services, secrets, databases or accounts, change a servic
 
 ## 4.1 What the deployer may do
 
+> **Already granted by the project owners (2026-11-16):** Cloud Run Admin and Artifact Registry Writer to the deployer (project level), Service Account User on the four runtime accounts,
+> and Secret Accessor to the runtime accounts. That covers most of this section (Cloud Run Admin also includes setting who may call a service). Still to ask for: Cloud Scheduler Admin, and the
+> OpenID token creator role on itself (the workflow's test call). The commands below are the narrower, least-privilege version: skip what is already there.
+
 `seatall-deployer` exists from Phase 1 with no roles. Give it only what the workflow needs. It gets **no** access to secrets, to the database, or to Cloud SQL.
 
 ```bash
