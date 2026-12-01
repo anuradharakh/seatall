@@ -181,10 +181,10 @@ Database users. Only two are made here; the other three roles (`booking_app`, `e
 their connection URL, by the setup scripts in Phase 2, so do not create those with `gcloud`. Passwords are prompted, never typed into the command:
 
 ```bash
-read -rs -p "password for the built-in admin user postgres: " PW; echo
+printf 'password for the built-in admin user postgres: '; read -rs PW; echo
 gcloud sql users set-password postgres --instance=seatall-db --password="$PW"; unset PW      # used only for setup, from your own machine
 
-read -rs -p "password for seatall_app: " PW; echo
+printf 'password for seatall_app: '; read -rs PW; echo
 gcloud sql users create seatall_app --instance=seatall-db --password="$PW"; unset PW        # the API's role
 ```
 

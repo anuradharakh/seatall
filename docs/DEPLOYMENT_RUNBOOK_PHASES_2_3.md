@@ -49,11 +49,11 @@ The apps read real environment variables first and `.env` files only for what is
 you chose in Phase 1 (type them with `read -rs`, not on the command line).
 
 ```bash
-read -rs -p "seatall_app: "   P_APP;     echo
-read -rs -p "booking_app: "   P_BOOKING; echo
-read -rs -p "events_app: "    P_EVENTS;  echo
-read -rs -p "events_reader: " P_READER;  echo
-read -rs -p "postgres: "      P_ADMIN;   echo
+printf 'seatall_app: '; read -rs P_APP;     echo
+printf 'booking_app: '; read -rs P_BOOKING; echo
+printf 'events_app: '; read -rs P_EVENTS;  echo
+printf 'events_reader: '; read -rs P_READER;  echo
+printf 'postgres: '; read -rs P_ADMIN;   echo
 
 export DATABASE_URL="postgresql+psycopg://seatall_app:${P_APP}@localhost:5433/seatall"
 export BOOKING_DATABASE_URL="postgresql+psycopg://booking_app:${P_BOOKING}@localhost:5433/seatall"
@@ -282,16 +282,18 @@ gcloud run jobs execute events-ingest-seatgeek $IMP --region "$REGION" --wait   
 gcloud run jobs execute seatall-triggers $IMP --region "$REGION" --wait
 ```
 
-**Schedules come last, and only for what is allowed.** A scheduler needs its own account allowed to run the job:
+**Schedules come last, and only for what is allowed.** A schedule runs a job as a service account. We reuse a runtime account (`seatall-api`, which runs this job's image anyway) as the
+identity instead of making a new one: the project owner confirmed the deployer may act as it and may grant it Run Invoker on this one job.
 
 ```bash
-gcloud iam service-accounts create seatall-scheduler --display-name=seatall-scheduler
 gcloud run jobs add-iam-policy-binding seatall-triggers $IMP --region "$REGION" \
-  --member="serviceAccount:seatall-scheduler@${PROJECT_ID}.iam.gserviceaccount.com" --role=roles/run.invoker
+  --member="serviceAccount:${SA_API}" --role=roles/run.invoker
 gcloud scheduler jobs create http seatall-triggers-every-5-min $IMP --location "$REGION" --schedule="*/5 * * * *" \
   --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${REGION}/jobs/seatall-triggers:run" --http-method=POST \
-  --oauth-service-account-email="seatall-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
+  --oauth-service-account-email="${SA_API}"
 ```
+
+The API account can then run that one job and nothing else new. If you would rather keep the identities apart, ask the owner for a separate invoker account.
 
 Do not schedule the Choose Chicago, SeatGeek or Grok ingests until the event data terms are settled and, for Grok, a budget is agreed (it is paid per call). The Muse webhook
 (`uvicorn webhook.main:app` from the events image, public by URL token) is a Phase 5 step after S12.
@@ -313,3 +315,61 @@ current data does not matter.
 
 **Stop the spending:** `gcloud run services update seatall-api --region "$REGION" --min-instances 0` (the agent's background work then pauses when idle), or delete a service/job. The database keeps
 billing until stopped (`gcloud sql instances patch seatall-db --activation-policy=NEVER`) or deleted.
+
+---
+
+# What the first real run taught us (2026-11-30)
+
+Phases 2 and 3 were run for real on `seatall-db`. Everything above works; these are the places where the plain steps are not enough. Read them before you start.
+
+## Before Phase 2
+
+- **Work in a shell where `gcloud config get-value project` is `spring-2026-seatall`.** A default project of another team made `gcloud run deploy` try to enable Cloud Run there. Set it once with `gcloud config set project spring-2026-seatall`, or add `--project` to every command. Never answer `y` to "enable the API?" for another project.
+- **Start the proxy with `--gcloud-auth`** (`cloud-sql-proxy --gcloud-auth "$CONN" --port 5433`). Without it the proxy uses Application Default Credentials, which expire separately from `gcloud auth login` and fail with `invalid_rapt`.
+- **Install `psql` on its own** (`brew install libpq`; it is not on the PATH, so call `/opt/homebrew/opt/libpq/bin/psql` or add that folder to the PATH) and use `PAGER=cat` so a long result does not sit in a pager.
+- **Passwords are letters and digits only, 20 or more.** A `@`, `:`, `/`, `#`, `?` or `%` breaks the connection URL (`@` made Python try to resolve the host `2026@localhost`), and `%` also breaks Alembic's config.
+- **An unset password variable becomes an empty string silently.** Write `${P_BOOKING:?empty}` in any command that puts a password into a URL: it stops with an error instead. (Without it the Secret Manager URLs were stored with no password and the service failed with `fe_sendauth: no password supplied`.)
+
+## 2.4 on Cloud SQL
+
+`postgres` on Cloud SQL is not a true superuser, so `CREATE SCHEMA … AUTHORIZATION <role>` is refused until it belongs to that role. After the setup script has created the role (it creates the role first, then fails at the schema), run once:
+
+```bash
+psql "host=127.0.0.1 port=5433 user=postgres dbname=seatall" -c 'GRANT booking_app TO postgres;'     # then the booking setup again
+psql "host=127.0.0.1 port=5433 user=postgres dbname=seatall" -c 'GRANT events_app TO postgres;'      # then the events setup again
+```
+
+Both scripts can be re-run safely.
+
+## 2.6 the accounts
+
+If the sign-in says "Email or password is wrong" and the `users` table has no rows, `make prod-accounts` did not write to this database. Check with the masked query below (it prints two letters of each address) and re-run it with `DATABASE_URL` set.
+
+```sql
+select handle, left(email,2)||'***@'||split_part(email,'@',2) as email, (password_hash is not null) as has_password, status from users order by handle;
+```
+
+## Secrets
+
+- **Never create a generated secret with a trailing newline.** `openssl rand … | gcloud secrets versions add` stores the newline; a header value with a newline is invalid, and the HTTP error message printed the value into the log. Use `openssl rand -base64 36 | tr -d '\n' | gcloud secrets versions add BOOKING_API_KEY --data-file=-`. Rotate by adding a version, disabling the old one, then giving both services a new revision (`gcloud run services update … --update-env-vars SOMETHING_REV=2`; a running instance keeps the value it started with).
+- **A person's account cannot read secret values** (only the runtime service accounts can), so a wrong value cannot be checked from the laptop; check what the service logs instead. Booking's `/health/ready` now logs the error type and first line when it returns 503.
+- A key can be copied from a local `.env` into Secret Manager without printing it: `sed -n 's/^NAME=//p' apps/events/.env | tr -d '\r\n" ' | gcloud secrets versions add NAME --data-file=- --project=…`.
+
+## 3.5 events jobs and schedules, as built
+
+One Cloud Run job per source, all from the events image, as `seatall-events`, no retries (a retry of a paid call would pay twice):
+
+| Job | Arguments | Timeout | Schedule (Chicago) |
+|---|---|---|---|
+| `events-ingest-seatgeek` | `app.ingest --source seatgeek --limit 100` | 15 min | 05:00 daily |
+| `events-ingest-choose-chicago` | `app.ingest --source choose_chicago` | 30 min (20 s pause between requests) | 05:30 daily |
+| `events-ingest-luma` | `app.ingest --source luma`, `LUMA_TOKEN_STORE=gcp` | 30 min | 06:00 daily |
+| `events-ingest-grok` | `app.ingest --source grok` (paid, $2.00 daily cap in the code) | 30 min | 06:30, paused until the xAI account has credit |
+
+Each schedule is a Cloud Scheduler HTTP job that posts to `https://run.googleapis.com/v2/projects/<project>/locations/us-central1/jobs/<job>:run` as `seatall-events`, which holds Run Invoker on that one job. They are staggered because only one compile runs at a time. Do not build the job commands from shell variables in zsh (an unquoted variable is not split into words); write the flags out.
+
+**Luma.** The token comes from one browser sign-in as the SeatAll Luma account. `scripts/luma_authorize` also reads the secret, which a person's account may not do; where only adding versions is allowed, use the same sign-in with a store that only writes (it keeps the entries of that run in memory and adds them as a new version of `LUMA_OAUTH`). The job renews the token and saves it back as a new version, so `seatall-events` needs Secret Version Adder on `LUMA_OAUTH`; ask the project owners for it, otherwise the job can fail once the saved token expires and the sign-in has to be repeated.
+
+## Database encryption
+
+`gcloud sql instances patch seatall-db --ssl-mode=ENCRYPTED_ONLY` (done 2026-11-30). The Cloud Run socket and the Auth Proxy already use TLS, so nothing changed for the services.
