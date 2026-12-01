@@ -140,7 +140,9 @@ def ready():
     try:
         with store.engine.connect() as conn:
             conn.execute(text("SELECT 1 FROM booking.venues LIMIT 1"))
-    except Exception:
+    except Exception as exc:
+        # Say why in the log (the error type and its first line, which never carries the password); the caller only sees "unavailable".
+        log.warning("readiness check failed: %s: %s", type(exc).__name__, (str(exc).splitlines() or [""])[0][:200])
         return JSONResponse(status_code=503, content={"status": "unavailable"})
     return {"status": "ok"}
 
