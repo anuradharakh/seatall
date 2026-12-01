@@ -21,6 +21,7 @@ Metrics, one score from 0 to 1 per agent reply:
 import argparse
 import glob
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -32,7 +33,19 @@ from deepeval.metrics import AnswerRelevancyMetric, FaithfulnessMetric, GEval   
 from deepeval.test_case import LLMTestCase, LLMTestCaseParams                    # noqa: E402
 
 from evals.judges import spend                                                     # noqa: E402
-from evals.judges.gemini_judge import GeminiJudge, ragas_llm                       # noqa: E402
+_BACKEND = os.getenv("SEATALL_JUDGE_BACKEND", "gemini").lower()
+if _BACKEND == "claude":                                                              # Claude Haiku 5.5 on the paid API (evals/judges/claude_judge.py)
+    from evals.judges.claude_judge import MODEL as JUDGE_MODEL, ClaudeJudge as GeminiJudge, ragas_llm   # noqa: E402
+elif _BACKEND == "ollama":                # a free local model (evals/judges/ollama_judge.py)
+    from evals.judges.ollama_judge import MODEL as JUDGE_MODEL, OllamaJudge as GeminiJudge, ragas_llm   # noqa: E402
+else:
+    from evals.judges.gemini_judge import MODEL as JUDGE_MODEL, GeminiJudge, ragas_llm               # noqa: E402
+
+try:                                                          # the Claude judge has its own cap; the other backends never raise it
+    from evals.judges.claude_judge import ClaudeBudgetExceeded as _BudgetStops
+except Exception:
+    class _BudgetStops(Exception):
+        pass
 
 RETRIEVAL_TOOLS = {"search_events", "scout_venues", "search_places", "rank_venues", "recall_memory"}
 OUT = HERE / "judge_scores"
@@ -88,7 +101,7 @@ def score_turn(turn: dict, with_ragas: bool = True, want: frozenset = frozenset(
         try:
             metric.measure(case)
             out[name] = {"score": round(metric.score, 3), "reason": (metric.reason or "")[:400]}
-        except spend.BudgetExceeded:
+        except (spend.BudgetExceeded, _BudgetStops):
             raise
         except Exception as exc:                                    # one metric failing must not lose the others
             out[name] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
@@ -99,7 +112,7 @@ def score_turn(turn: dict, with_ragas: bool = True, want: frozenset = frozenset(
             result = asyncio.run(Faithfulness(llm=ragas_llm()).ascore(
                 user_input=turn["input"], response=turn["reply"], retrieved_contexts=context))
             out["ragas"] = {"score": round(float(getattr(result, "value", result)), 3)}
-        except spend.BudgetExceeded:
+        except (spend.BudgetExceeded, _BudgetStops):
             raise
         except Exception as exc:
             out["ragas"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
@@ -210,7 +223,7 @@ def main() -> int:
         row = {k: turn[k] for k in ("scenario", "tags", "step", "input", "reply", "passed")}
         try:
             row["scores"] = score_turn(turn, with_ragas=not args.no_ragas, want=frozenset(args.metrics.split(",")))
-        except spend.BudgetExceeded as stop:               # keep what is scored; the rest is marked, not lost
+        except (spend.BudgetExceeded, _BudgetStops) as stop:       # keep what is scored; the rest is marked, not lost
             row["scores"] = {"skipped": {"error": str(stop)}}
         return row
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
