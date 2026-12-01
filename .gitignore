@@ -118,3 +118,10 @@ apps/api/web/
 # Events eval: the frozen events (Luma listings seen through a team member's account) and the unreviewed pairs stay local
 apps/api/evals/events/snapshot.json
 apps/api/evals/events/pairs_candidates*.csv
+
+# Slide decks and their Office lock files stay out of the repo
+*.pptx
+~$*
+
+# Luma sign-in saved locally (a credential), wherever the command is run
+.luma_tokens/
