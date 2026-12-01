@@ -382,8 +382,16 @@ def record_tools(mp) -> list[tuple[str, dict]]:
     return calls
 
 
+def full_trace() -> bool:
+    """SEATALL_EVAL_FULL_TRACE=1 keeps every tool result and the whole plan block in the trace (for the judge metrics, which
+    compare a reply with what the agent was given). Off by default: traces stay small and nothing else changes."""
+    return os.getenv("SEATALL_EVAL_FULL_TRACE") == "1"
+
+
 def _short(value, limit: int = 1500):
     text = value if isinstance(value, str) else json.dumps(value, default=str)
+    if full_trace():
+        return text
     return text if len(text) <= limit else text[:limit] + f"... ({len(text)} chars)"
 
 
@@ -423,7 +431,7 @@ def record_trace(mp) -> list[dict]:
     def build(*args, **kwargs):
         block = real_build(*args, **kwargs)              # the plan block of one model call: keep its next step
         step = next((ln[len("- Next step: "):] for ln in block.splitlines() if ln.startswith("- Next step: ")), None)
-        events.append({"kind": "plan_block", "next_step": step})
+        events.append({"kind": "plan_block", "next_step": step, **({"block": block} if full_trace() else {})})
         return block
     real_build = plan_context.build
     mp.setattr(plan_context, "build", build)
