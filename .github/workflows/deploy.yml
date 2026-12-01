@@ -125,7 +125,10 @@ jobs:
             fi
           }
           update_job seatall-triggers "$REPO/api:$TAG"
-          for job in events-compile events-ingest-seatgeek; do update_job "$job" "$REPO/events:$TAG"; done
+          # every events job that exists (compile, and one ingest per source: SeatGeek, Choose Chicago, Luma, Grok)
+          for job in $(gcloud run jobs list --region "$REGION" --format='value(metadata.name)' | grep -E '^events-(ingest-|compile)' || true); do
+            update_job "$job" "$REPO/events:$TAG"
+          done
 
       - name: Remove the test address of a version that failed (it never had traffic)
         if: failure()
