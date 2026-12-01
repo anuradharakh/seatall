@@ -14,7 +14,7 @@ deploy_gated() {  # service, image
   cand="${url/https:\/\//https://candidate---}"
   # The services are private: the call needs a Google ID token for the service's address. The deployer may invoke them (runbook Phase 4).
   token=$(gcloud auth print-identity-token --impersonate-service-account="$DEPLOYER" --audiences="$url" --include-email)
-  echo "::add-mask::$token"
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$token"      # hides it in GitHub's log; run by hand, the token is never printed
 
   curl --fail --silent --show-error --max-time 20 --retry 6 --retry-delay 5 --retry-all-errors \
        -H "Authorization: Bearer $token" "$cand/health/ready" >/dev/null

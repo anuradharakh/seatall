@@ -33,7 +33,7 @@ check() {  # label, then a command that succeeds when the promise holds
 }
 run_case() {  # sets $code; the log is in $FAKE_LOG
   : > "$FAKE_LOG"
-  ( env "$@" PATH="$bin:$PATH" REGION=us-central1 DEPLOYER=dep@x.iam \
+  ( env GITHUB_ACTIONS=true "$@" PATH="$bin:$PATH" REGION=us-central1 DEPLOYER=dep@x.iam \
       bash -c "cd '$repo' && source .github/scripts/deploy_gated.sh && deploy_gated seatall-api img:abc" ) > "$bin/out.txt" 2>&1
   code=$?
 }
@@ -46,6 +46,7 @@ traffic_moved_to_latest_and_tag_removed() { [ "$(grep -c 'update-traffic' "$FAKE
 in_order() { awk '/run deploy/{d=NR} /curl /{c=NR} /--to-latest/{t=NR} END{exit !(d<c && c<t)}' "$FAKE_LOG"; }
 token_only_masked() { grep -q '^::add-mask::fake-id-token$' "$bin/out.txt" && ! grep -v '^::add-mask::' "$bin/out.txt" | grep -q 'fake-id-token'; }
 never_checked() { ! logged 'curl '; }
+never_printed() { ! grep -q 'fake-id-token' "$bin/out.txt"; }
 
 run_case X=1
 check "a healthy version succeeds" succeeded
@@ -63,5 +64,10 @@ run_case FAKE_DEPLOY_FAILS=1
 check "a version that cannot start makes the run fail" failed
 check "and gets no traffic" no_traffic_moved
 check "and is never even checked" never_checked
+
+# Run by hand (not inside GitHub Actions) the token must not be printed at all, not even for masking.
+run_case GITHUB_ACTIONS=
+check "run by hand, the token is never printed" never_printed
+check "run by hand, it still checks, then moves traffic" in_order
 
 if [ "$failures" = 0 ]; then echo "all deploy gate checks passed"; else echo "$failures check(s) failed"; exit 1; fi
