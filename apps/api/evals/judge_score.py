@@ -207,13 +207,20 @@ def main() -> int:
         turns = turns[:args.limit]
     print(f"{len(turns)} agent replies to score; spend so far {spend.status()['total_usd']} of {spend.cap()}")
     def one(turn):
-        return {**{k: turn[k] for k in ("scenario", "tags", "step", "input", "reply", "passed")},
-                "scores": score_turn(turn, with_ragas=not args.no_ragas, want=frozenset(args.metrics.split(",")))}
+        row = {k: turn[k] for k in ("scenario", "tags", "step", "input", "reply", "passed")}
+        try:
+            row["scores"] = score_turn(turn, with_ragas=not args.no_ragas, want=frozenset(args.metrics.split(",")))
+        except spend.BudgetExceeded as stop:               # keep what is scored; the rest is marked, not lost
+            row["scores"] = {"skipped": {"error": str(stop)}}
+        return row
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         rows = list(pool.map(one, turns))
     if base is not None:
         new = {(r["scenario"], r["step"]): r for r in rows}
         rows = [new.pop((r["scenario"], r["step"]), r) for r in base] + list(new.values())
+    skipped = sum(1 for r in rows if "skipped" in r["scores"])
+    if skipped:
+        print(f"WARNING: the spend cap stopped scoring: {skipped} of {len(rows)} replies were not scored")
     OUT.mkdir(exist_ok=True)
     summary = summarize(rows)
     (OUT / f"{args.name}.json").write_text(json.dumps({"summary": summary, "turns": rows}, indent=2))
