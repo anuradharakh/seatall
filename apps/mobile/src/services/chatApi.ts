@@ -4,7 +4,7 @@ import { API_BASE_URL } from "../constants/api";
 import { notifySignedOut } from "./authApi";
 import type { Mood } from "../moods";
 import type { PrefField, Prefs } from "../prefs";
-import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanAgain, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
+import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanAgain, PlanRecap, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams(params).toString();
@@ -160,6 +160,11 @@ export const remindToVote = (u: string, planId: string) =>
 
 // A past plan's "Plan it again": SeatAll's line in the group chat, or for your private chat (nothing booked or created)
 export const planAgain = (u: string, planId: string) => call<PlanAgain>(`/api/plans/${planId}/again`, u, post({}));
+
+// The recap card of a past plan: made once (a few seconds the first time), then the saved one. getRecap is null while there is none.
+export const makeRecap = (u: string, planId: string) => call<PlanRecap>(`/api/plans/${planId}/recap`, u, post({}));
+export const getRecap = (u: string, planId: string) =>
+  call<PlanRecap>(`/api/plans/${planId}/recap`, u).catch((e: any) => (e?.status === 404 ? null : Promise.reject(e)));
 
 function uuid(): string {
   const c: any = (globalThis as any).crypto;

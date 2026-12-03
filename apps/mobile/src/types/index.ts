@@ -104,7 +104,7 @@ export type ConvMessage = {
   sender_name: string | null;
   text: string | null;
   card: any;
-  card_type: "options" | "vote" | "rsvp" | "suggestion" | "booking" | "availability" | null;
+  card_type: "options" | "vote" | "rsvp" | "suggestion" | "booking" | "availability" | "recap" | null;
   mentions_agent: boolean;
   client_msg_id: string | null;
   created_at: string;
@@ -221,3 +221,6 @@ export type PrivateChat = { plan_id: string; thread_id: string; title: string; m
 // "Plan it again" on a past plan (POST /api/plans/{id}/again): where SeatAll's line went
 export type PlanAgain = { where: "group" | "private"; conversation_id: string | null; line: string };
 export type AgainPrompt = { planId: string; line: string };     // the private chat opening with that line
+
+// The funny card after an outing (POST /api/plans/{id}/recap): a caption and one cartoon picture, one per plan.
+export type PlanRecap = { id: string; plan_id: string; caption: string; image_url: string; created: boolean; created_at: string };
