@@ -15,6 +15,7 @@ import { canSuggest } from "./SuggestionsPanel";
 import { VenuePhoto } from "./VenuePhoto";
 import { EventCard } from "./EventCard";
 import { VotePanel } from "./VotePanel";
+import { RecapCard } from "./RecapCard";
 import { tableLine } from "../planDisplay";
 import { AgentAvatar, Avatar, AvatarStack, Badge, Button, Caption, IconButton, toneFor } from "./ui";
 
@@ -352,6 +353,9 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
     <OptionsCard card={message.card} me={me} voteTick={voteTick} onAsk={onAsk} onSendNow={onSendNow} />
   );
 
+  const recap = message.card_type === "recap" && !!message.card?.plan_id
+    ? <RecapCard planId={message.card.plan_id} caption={message.card.caption ?? message.text ?? ""} testID={`chat-recap-${message.id}`} /> : null;
+
   if (isAgent) {
     return (
       <View style={{ marginTop: sameSender ? 4 : spacing.md, gap: spacing.sm }}>
@@ -364,7 +368,8 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
                 {nudge && <Text style={s.nudgeTag}>spoke up · {NUDGE_WHY[message.trigger_kind!] ?? "on its own"}</Text>}
               </View>
             ) : null}
-            {!!message.text && <RichText text={message.text} style={s.bubbleText} />}
+            {recap ? <Text style={s.bubbleText}>Here’s a recap of your night.</Text>
+              : !!message.text && <RichText text={message.text} style={s.bubbleText} />}
             {!!onRetry && (
               <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 6, flexWrap: "wrap" }}>
                 <Pressable onPress={onRetry} style={s.retry} testID="chat-retry"><Text style={s.retryText}>Try again</Text></Pressable>
@@ -374,6 +379,7 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
           </View>
         </View>
         {options ? <View style={{ paddingLeft: 38 }}>{options}</View> : null}
+        {recap ? <View style={{ paddingLeft: 38 }}>{recap}</View> : null}
       </View>
     );
   }

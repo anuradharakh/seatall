@@ -12,6 +12,7 @@ import { RsvpPanel, canAnswer } from "./RsvpPanel";
 import { SuggestionsPanel, canSuggest } from "./SuggestionsPanel";
 import { PlacesCarousel } from "./VotePanel";
 import { linkLabel } from "./EventCard";
+import { RecapSection } from "./RecapCard";
 import { VenuePhoto } from "./VenuePhoto";
 import { PlanCover } from "./PlanCover";
 import { Avatar, Body, Button, Caption, Card, ComingSoon, IconButton, Sheet, toneFor } from "./ui";
@@ -465,6 +466,8 @@ function PastPlan({ user, plan, summary, title, organizer, onBack, onOpenChat, o
           ))}
         </View>
       )}
+
+      <RecapSection user={user} planId={plan.id} />
 
       <View style={{ gap: spacing.md }}>
         <Text style={s.section}>Guests</Text>
