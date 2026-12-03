@@ -21,10 +21,10 @@ import os
 import re
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.db.models import Booking, Conversation, Plan, PlanParticipant, PlanRecap, User
+from app.db.models import Booking, Conversation, Plan, PlanParticipant, PlanRecap, PlanRecapVideo, User
 from app.db.session import session_scope
 from app.persistence import plans as plan_store
 from app.persistence.messages import _uuid, save_message
@@ -241,6 +241,7 @@ def make_recap(plan_id: str, user_id: str, *, image_fn=None, llm=None) -> dict:
             elif r.kind == "preview" and kind == "recap":        # the night has happened: the recap replaces the preview
                 r.kind, r.caption, r.image, r.image_mime, r.image_model = kind, caption, data, mime, model
                 r.created_by, r.created_at = _uuid(user_id), func.now()
+                s.execute(delete(PlanRecapVideo).where(PlanRecapVideo.recap_id == r.id))      # the clip animated the old picture
             else:                                                # two people asked at once: the first one wins
                 return _summary(r, False)
             s.flush()
