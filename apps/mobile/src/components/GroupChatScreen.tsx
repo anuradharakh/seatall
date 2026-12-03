@@ -354,7 +354,7 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
   );
 
   const recap = message.card_type === "recap" && !!message.card?.plan_id
-    ? <RecapCard planId={message.card.plan_id} caption={message.card.caption ?? message.text ?? ""} testID={`chat-recap-${message.id}`} /> : null;
+    ? <RecapCard planId={message.card.plan_id} caption={message.card.caption ?? message.text ?? ""} kind={message.card.kind === "preview" ? "preview" : "recap"} testID={`chat-recap-${message.id}`} /> : null;
 
   if (isAgent) {
     return (
@@ -368,7 +368,7 @@ function MessageRow({ message, prev, me, voteTick, isLatestVote, isLatestOptions
                 {nudge && <Text style={s.nudgeTag}>spoke up · {NUDGE_WHY[message.trigger_kind!] ?? "on its own"}</Text>}
               </View>
             ) : null}
-            {recap ? <Text style={s.bubbleText}>Here’s a recap of your night.</Text>
+            {recap ? <Text style={s.bubbleText}>{message.card?.kind === "preview" ? "Here’s a preview of your night." : "Here’s a recap of your night."}</Text>
               : !!message.text && <RichText text={message.text} style={s.bubbleText} />}
             {!!onRetry && (
               <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: 6, flexWrap: "wrap" }}>
