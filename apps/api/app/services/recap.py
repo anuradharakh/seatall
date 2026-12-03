@@ -9,8 +9,10 @@ fixed sentence. The picture is always cartoon characters, with no text in it (mo
 Steps in this file: facts -> caption (Gemini, a fixed line when it is unavailable or unsafe) -> picture prompt -> the picture
 (a Vertex AI image model) -> one row in plan_recaps (the picture is kept as bytes in Postgres) -> a card in the group's chat.
 
-Rules: only someone in the plan, only once it is past and not cancelled; nothing runs by itself, a person asks for it; one recap
-per plan (a second request returns the first, so the picture is made and paid for once). Nothing is booked or changed.
+Rules: only someone in the plan; for a plan that is booked and still to come it is a "preview" (SeatAll looking forward to the night),
+once the day has passed and the plan was not cancelled it is a "recap". Nothing runs by itself, a person asks for it. One card per plan:
+a second request returns it, so the picture is made and paid for once; only a preview is replaced by the recap after the outing.
+Nothing is booked or changed.
 Models: SEATALL_RECAP_IMAGE_MODEL (default gemini-3.1-flash-lite-image, served on `global`: SEATALL_RECAP_IMAGE_LOCATION).
 """
 
@@ -78,15 +80,16 @@ def is_safe(caption: str, names: set[str] = frozenset()) -> bool:
     return not (words & {n.lower() for n in names})
 
 
-def fallback_caption(f: dict) -> str:
+def fallback_caption(f: dict, kind: str = "recap") -> str:
     """A fixed, always-safe line from the facts."""
     who = f"{f['party']} friends" if f.get("party") and f["party"] > 1 else "The group"
     where = f" at {f['place']}" if f.get("place") else ""
     when = f" on a {f['weekday']}" if f.get("weekday") else ""
-    return f"{who}{where}{when}. One night worth remembering."[:MAX_CAPTION]
+    end = "It is going to be a good one." if kind == "preview" else "One night worth remembering."
+    return f"{who}{where}{when}. {end}"[:MAX_CAPTION]
 
 
-def _prompt(f: dict) -> str:
+def _prompt(f: dict, kind: str = "recap") -> str:
     bits = [f"outing: {f['outing']}"]
     if f.get("place"):
         bits.append(f"place: {f['place']}" + (" (an event)" if f.get("is_event") else ""))
@@ -96,25 +99,27 @@ def _prompt(f: dict) -> str:
         bits.append(f"people: {f['party']}")
     if f.get("occasion"):
         bits.append(f"occasion: {f['occasion']}")
-    return ("Write a funny caption of at most two short sentences (under 150 characters in all) for a group's recap card after an outing. "
+    when = ("for a group's preview card, before an outing that is booked and still to come, in the future tense and looking forward to it"
+            if kind == "preview" else "for a group's recap card after an outing")
+    return (f"Write a funny caption of at most two short sentences (under 150 characters in all) {when}. "
             "Facts: " + "; ".join(bits) + ". Be warm and playful, a gentle in-joke about the night itself. Rules: never name a person; never "
             "mention food needs, diets, money, alcohol, health or anyone's habits; no hashtags, no emoji. Reply with the caption only.")
 
 
-def write_caption(f: dict, names: set[str] = frozenset(), llm=None) -> str:
+def write_caption(f: dict, names: set[str] = frozenset(), llm=None, kind: str = "recap") -> str:
     """Gemini's caption, or the fixed line when the model is unavailable, empty or the caption is not safe."""
     try:
         if llm is None:
             from app.agents.model import build_llm
             llm = build_llm(0.8)
         from app.agents.model import text_of
-        text = text_of(llm.invoke(_prompt(f))).strip().strip('"').strip()
+        text = text_of(llm.invoke(_prompt(f, kind))).strip().strip('"').strip()
     except Exception:
         log.exception("recap caption failed; using the fixed line")
-        return fallback_caption(f)
+        return fallback_caption(f, kind)
     if not is_safe(text, names):
         log.info("recap caption was not safe; using the fixed line")
-        return fallback_caption(f)
+        return fallback_caption(f, kind)
     return text
 
 
@@ -122,12 +127,13 @@ STYLE = ("a warm flat cartoon illustration with soft shapes, terracotta, cream a
          "round faces, clearly drawings and not photographs")
 
 
-def image_prompt(f: dict) -> str:
+def image_prompt(f: dict, kind: str = "recap") -> str:
     """The picture request: cartoon characters only, the right number of them, and no text anywhere in the picture."""
     n = min(f.get("party") or 4, MAX_DRAWN)
     scene = f"{f['outing']}" + (f" at {f['place']}" if f.get("place") and not f.get("is_event") else "")
     occasion = f" The occasion: {f['occasion']}." if f.get("occasion") else ""
-    return (f"Draw {STYLE}. Scene: exactly {n} cartoon friends enjoying {scene}, laughing together, a cosy and a little silly mood."
+    doing = "looking forward to" if kind == "preview" else "enjoying"
+    return (f"Draw {STYLE}. Scene: exactly {n} cartoon friends {doing} {scene}, laughing together, a cosy and a little silly mood."
             f"{occasion} Cartoon characters only: not realistic people, no real faces, no celebrities. "
             f"IMPORTANT: do not draw any text, letters, numbers, signs or logos anywhere in the picture. Wide 16:9 composition.")
 
@@ -160,20 +166,29 @@ def generate_image(prompt: str) -> tuple[bytes, str, str]:
     raise RecapUnavailable("the model returned no picture")
 
 
+def kind_for(plan: Plan) -> str | None:
+    """"recap" once the day has passed, "preview" while a booked plan is still to come, else None (not cancelled plans only)."""
+    if plan.status == "cancelled":
+        return None
+    if plan_store.is_past(plan):
+        return "recap"
+    return "preview" if plan.status == "booked" else None
+
+
 def _plan_for(session, plan_id: str, user_id: str) -> Plan:
-    """The plan, when this person is in it, it is past and it was not cancelled."""
+    """The plan, when this person is in it."""
     pid = _uuid(plan_id)
     plan = session.get(Plan, pid) if pid else None
     if plan is None:
         raise PlanActionError("not_found", "No such plan.")
     if session.scalar(select(PlanParticipant.id).where(PlanParticipant.plan_id == plan.id,
                                                        PlanParticipant.user_id == _uuid(user_id))) is None:
-        raise PlanActionError("forbidden", "Only people in this plan can see or make its recap.")
+        raise PlanActionError("forbidden", "Only people in this plan can see or make its card.")
     return plan
 
 
 def _summary(r: PlanRecap, created: bool) -> dict:
-    return {"id": str(r.id), "plan_id": str(r.plan_id), "caption": r.caption, "created": created,
+    return {"id": str(r.id), "plan_id": str(r.plan_id), "kind": r.kind, "caption": r.caption, "created": created,
             "image_url": f"/api/plans/{r.plan_id}/recap/image", "created_at": r.created_at.isoformat()}
 
 
@@ -189,7 +204,7 @@ def get_recap(plan_id: str, user_id: str) -> dict:
         plan = _plan_for(s, plan_id, user_id)
         r = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == plan.id))
         if r is None:
-            raise PlanActionError("not_found", "This plan has no recap yet.")
+            raise PlanActionError("not_found", "This plan has no card yet.")
         return _summary(r, False)
 
 
@@ -198,32 +213,43 @@ def recap_image(plan_id: str, user_id: str) -> tuple[bytes, str]:
         plan = _plan_for(s, plan_id, user_id)
         r = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == plan.id))
         if r is None:
-            raise PlanActionError("not_found", "This plan has no recap yet.")
+            raise PlanActionError("not_found", "This plan has no card yet.")
         return bytes(r.image), r.image_mime
 
 
 def make_recap(plan_id: str, user_id: str, *, image_fn=None, llm=None) -> dict:
-    """The recap for a past plan: the saved one if there is one, else a new caption and picture, saved and posted as a card."""
+    """The card for a plan: the saved one if there is one, else a new caption and picture, saved and posted in the chat. A booked plan
+    still to come gets a preview; after the day it gets a recap, which replaces a preview (one card per plan)."""
     with session_scope() as s:
         plan = _plan_for(s, plan_id, user_id)
-        if plan.status == "cancelled" or not plan_store.is_past(plan):
-            raise PlanActionError("invalid", "A recap is for a plan whose day has passed and that was not cancelled.")
+        kind = kind_for(plan)
+        if kind is None:
+            raise PlanActionError("invalid", "A card is for a booked plan, or one whose day has passed and that was not cancelled.")
         existing = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == plan.id))
-        if existing is not None:
+        if existing is not None and not (existing.kind == "preview" and kind == "recap"):
             return _summary(existing, False)
         f, names, pid, chat = facts(s, plan), names_in(s, plan), plan.id, _chat_for(s, plan)
-    caption = write_caption(f, names, llm)                       # model calls run outside the database session: they take seconds
-    data, mime, model = (image_fn or generate_image)(image_prompt(f))
+    caption = write_caption(f, names, llm, kind)                 # model calls run outside the database session: they take seconds
+    data, mime, model = (image_fn or generate_image)(image_prompt(f, kind))
     try:
         with session_scope() as s:
-            r = PlanRecap(plan_id=pid, caption=caption, image=data, image_mime=mime, image_model=model, created_by=_uuid(user_id))
-            s.add(r)
+            r = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == pid))
+            if r is None:
+                r = PlanRecap(plan_id=pid, kind=kind, caption=caption, image=data, image_mime=mime, image_model=model,
+                              created_by=_uuid(user_id))
+                s.add(r)
+            elif r.kind == "preview" and kind == "recap":        # the night has happened: the recap replaces the preview
+                r.kind, r.caption, r.image, r.image_mime, r.image_model = kind, caption, data, mime, model
+                r.created_by, r.created_at = _uuid(user_id), func.now()
+            else:                                                # two people asked at once: the first one wins
+                return _summary(r, False)
             s.flush()
+            s.refresh(r)
             out = _summary(r, True)
-    except IntegrityError:                                       # two people asked at once: the first one wins
+    except IntegrityError:
         with session_scope() as s:
             return _summary(s.scalar(select(PlanRecap).where(PlanRecap.plan_id == pid)), False)
     if chat is not None:
         save_message(str(chat), user_id, caption, sender_type="agent", plan_id=str(pid),
-                     card={"recap_id": out["id"], "plan_id": str(pid), "caption": caption}, card_type="recap")
+                     card={"recap_id": out["id"], "plan_id": str(pid), "kind": kind, "caption": caption}, card_type="recap")
     return out

@@ -393,19 +393,22 @@ class PlanSummary(Base):
 
 
 class PlanRecap(Base):
-    """The funny card SeatAll shares after an outing: a two-line caption and one cartoon picture, one per plan (a second
-    request returns the first, so it is made and paid for once). The picture is stored here as bytes, a few hundred KB."""
+    """The funny card SeatAll shares for an outing: a two-line caption and one cartoon picture, one per plan (a second request
+    returns the first, so it is made and paid for once). A preview for a booked plan still to come, a recap after the day; the recap
+    replaces a preview. The picture is stored here as bytes, a few hundred KB."""
 
     __tablename__ = "plan_recaps"
     __table_args__ = (
         CheckConstraint("char_length(caption) BETWEEN 1 AND 300", name="caption_length"),
         CheckConstraint("octet_length(image) BETWEEN 1 AND 3145728", name="image_size"),
+        enum_check("kind", ["preview", "recap"]),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     plan_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("plans.id", ondelete="CASCADE"), nullable=False, unique=True
     )
+    kind: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'recap'"))   # preview: booked, still to come; recap: after
     caption: Mapped[str] = mapped_column(Text, nullable=False)
     image: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     image_mime: Mapped[str] = mapped_column(Text, nullable=False)
