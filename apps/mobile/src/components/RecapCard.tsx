@@ -7,15 +7,73 @@
 import Feather from "@react-native-vector-icons/feather";
 import { Image } from "expo-image";
 import React, { useEffect, useState } from "react";
-import { Linking, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from "react-native";
 
 import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getRecap, makeRecap } from "../services/chatApi";
-import { PlanRecap, User } from "../types";
+import { getRecap, getRecapVideo, makeRecap, startRecapVideo } from "../services/chatApi";
+import { useSession } from "../session";
+import { PlanRecap, RecapVideo, User } from "../types";
 import { Button } from "./ui";
 
 export const recapImageUrl = (planId: string) => `${API_BASE_URL}/api/plans/${planId}/recap/image`;
+const CHECK_EVERY_MS = 5000;
+
+/** The card's clip: "Animate it" starts it once (about a minute), then it is checked every few seconds until it plays. */
+function ClipBlock({ planId }: { planId: string }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const { user } = useSession();
+  const [clip, setClip] = useState<RecapVideo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const uid = user?.user_id ?? "";
+  useEffect(() => {                                           // what there is now (a clip made earlier, or one still being made)
+    let live = true;
+    if (uid) getRecapVideo(uid, planId).then((c) => live && setClip(c)).catch(() => {});
+    return () => { live = false; };
+  }, [uid, planId]);
+  useEffect(() => {                                           // while it is being made, ask how it is going
+    if (clip?.status !== "making" || !uid) return;
+    const t = setInterval(() => { getRecapVideo(uid, planId).then(setClip).catch(() => {}); }, CHECK_EVERY_MS);
+    return () => clearInterval(t);
+  }, [clip?.status, uid, planId]);
+  const start = async () => {
+    setBusy(true); setError(null);
+    try { setClip(await startRecapVideo(uid, planId)); } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
+  if (!clip || !clip.enabled) return null;
+  if (clip.status === "ready" && clip.url) {
+    const src = `${API_BASE_URL}${clip.url}`;
+    return Platform.OS === "web" ? (
+      <View style={s.clip} testID="recap-clip">
+        {React.createElement("video", { src, poster: recapImageUrl(planId), controls: true, muted: true, loop: true, playsInline: true,
+          autoPlay: true, crossOrigin: "use-credentials", style: { width: "100%", aspectRatio: "16 / 9", display: "block", background: "#000" } })}
+      </View>
+    ) : (
+      <Pressable onPress={() => Linking.openURL(src)} style={s.action} testID="recap-clip"><Feather name="play" size={15} color={colors.brandPrimary} />
+        <Text style={s.actionText}>Watch the clip</Text></Pressable>
+    );
+  }
+  if (clip.status === "making") {
+    return (
+      <View style={s.making} testID="recap-clip-making">
+        <ActivityIndicator size="small" color={colors.brandPrimary} />
+        <Text style={s.note}>Drawing the clip… about a minute. You can leave this screen.</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 4 }}>
+      <Pressable onPress={start} disabled={busy} hitSlop={8} style={s.action} testID="recap-animate">
+        <Feather name="film" size={15} color={colors.brandPrimary} />
+        <Text style={s.actionText}>{busy ? "Starting…" : clip.status === "failed" ? "Try the clip again" : "Animate it"}</Text>
+      </Pressable>
+      {(clip.status === "failed" || !!error) && <Text style={s.error} testID="recap-clip-error">{error ?? "The clip didn't work this time."}</Text>}
+    </View>
+  );
+}
 
 export function RecapCard({ planId, caption, kind = "recap", testID }: { planId: string; caption: string; kind?: "preview" | "recap"; testID?: string }) {
   const s = useStyles();
@@ -49,6 +107,7 @@ export function RecapCard({ planId, caption, kind = "recap", testID }: { planId:
           </Pressable>
           {!!note && <Text style={s.note}>{note}</Text>}
         </View>
+        <ClipBlock planId={planId} />
       </View>
     </View>
   );
@@ -104,6 +163,8 @@ const useStyles = makeStyles((colors) => ({
   action: { flexDirection: "row", alignItems: "center", gap: 6 },
   actionText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brandPrimary },
   note: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  clip: { borderRadius: radius.md, overflow: "hidden", marginTop: 6 },
+  making: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: 6 },
   section: { fontFamily: fonts.semibold, fontSize: 17, color: colors.onSurface },
   ask: { gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.paperDeep },
   askText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.onSurface },
