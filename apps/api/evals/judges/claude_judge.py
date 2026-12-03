@@ -51,9 +51,11 @@ def _add(usage) -> None:
 
 
 def client() -> anthropic.Anthropic:
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        raise RuntimeError("ANTHROPIC_API_KEY is not set (environment or apps/api/.env)")
-    return anthropic.Anthropic()
+    key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("CLAUDE_API_KEY")
+    if not key:
+        raise RuntimeError("ANTHROPIC_API_KEY (or CLAUDE_API_KEY) is not set (environment or apps/api/.env)")
+    # the address is pinned: an ANTHROPIC_BASE_URL in the shell (some tools set one) must never receive this key
+    return anthropic.Anthropic(api_key=key, base_url="https://api.anthropic.com")
 
 
 def _strict(schema: dict) -> dict:
@@ -105,4 +107,5 @@ class ClaudeJudge(DeepEvalBaseLLM):
 def ragas_llm():
     """Ragas 0.4's judge: the Anthropic client through instructor (untested on Haiku 5.5: if it fails, run without the ragas metric)."""
     from ragas.llms import llm_factory
-    return llm_factory(MODEL, provider="anthropic", client=client())
+    # 14 Ragas calls were cut off at the library's default of 1024 output tokens in the first run
+    return llm_factory(MODEL, provider="anthropic", client=client(), max_tokens=4096)

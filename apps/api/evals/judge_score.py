@@ -203,6 +203,8 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--min-step", type=int, default=0, help="score only replies from this step on (with --merge-into)")
     ap.add_argument("--merge-into", default="", help="name of an earlier result file: replies scored now replace theirs, the rest are kept")
+    ap.add_argument("--only-failed", action="store_true",
+                    help="with --merge-into: score again only the metrics that failed or were skipped; every score already there is kept")
     ap.add_argument("--no-ragas", action="store_true")
     ap.add_argument("--metrics", default=DEFAULT_METRICS, help="comma separated, from ground,faith,rel,help,rules,ragas")
     args = ap.parse_args()
@@ -212,17 +214,29 @@ def main() -> int:
     if not full:
         print("WARNING: some tool results in these traces are cut off; run the scenarios with SEATALL_EVAL_FULL_TRACE=1.")
     base = None
+    asked = frozenset(args.metrics.split(","))
+    redo = {}                                    # (scenario, step) -> the metrics to score again (--only-failed)
     if args.merge_into:
         base = json.load(open(OUT / f"{args.merge_into}.json"))["turns"]
         broken = {(r["scenario"], r["step"]) for r in base if any("error" in v for v in r["scores"].values())}
-        turns = [t for t in turns if t["step"] >= args.min_step or (t["scenario"], t["step"]) in broken]
+        if args.only_failed:
+            for r in base:
+                failed = {m for m, v in r["scores"].items() if m != "skipped" and "error" in v}
+                if "skipped" in r["scores"]:
+                    failed |= asked                                    # nothing was scored for this reply
+                if failed & asked:
+                    redo[(r["scenario"], r["step"])] = failed & asked
+            turns = [t for t in turns if (t["scenario"], t["step"]) in redo]
+        else:
+            turns = [t for t in turns if t["step"] >= args.min_step or (t["scenario"], t["step"]) in broken]
     if args.limit:
         turns = turns[:args.limit]
     print(f"{len(turns)} agent replies to score; spend so far {spend.status()['total_usd']} of {spend.cap()}")
     def one(turn):
         row = {k: turn[k] for k in ("scenario", "tags", "step", "input", "reply", "passed")}
+        want = redo.get((turn["scenario"], turn["step"]), asked) if args.only_failed else asked
         try:
-            row["scores"] = score_turn(turn, with_ragas=not args.no_ragas, want=frozenset(args.metrics.split(",")))
+            row["scores"] = score_turn(turn, with_ragas=not args.no_ragas, want=frozenset(want))
         except (spend.BudgetExceeded, _BudgetStops) as stop:       # keep what is scored; the rest is marked, not lost
             row["scores"] = {"skipped": {"error": str(stop)}}
         return row
@@ -230,7 +244,17 @@ def main() -> int:
         rows = list(pool.map(one, turns))
     if base is not None:
         new = {(r["scenario"], r["step"]): r for r in rows}
-        rows = [new.pop((r["scenario"], r["step"]), r) for r in base] + list(new.values())
+        if args.only_failed:
+            merged = []
+            for r in base:
+                n = new.pop((r["scenario"], r["step"]), None)
+                if n is not None:
+                    keep = {m: v for m, v in r["scores"].items() if m != "skipped" and "error" not in v}
+                    r = dict(r, scores={**keep, **{m: v for m, v in n["scores"].items() if m != "skipped" or "error" in v}})
+                merged.append(r)
+            rows = merged + list(new.values())
+        else:
+            rows = [new.pop((r["scenario"], r["step"]), r) for r in base] + list(new.values())
     skipped = sum(1 for r in rows if "skipped" in r["scores"])
     if skipped:
         print(f"WARNING: the spend cap stopped scoring: {skipped} of {len(rows)} replies were not scored")
