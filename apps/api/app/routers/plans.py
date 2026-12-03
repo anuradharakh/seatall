@@ -1,6 +1,6 @@
 """Plan actions over HTTP. `user_id` is a query parameter until login (S12)."""
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.persistence import availability as availability_store
@@ -118,6 +118,44 @@ def get_plan_recap_image(plan_id: str, user_id: CurrentUser):
     from app.services import recap
     data, mime = _act(recap.recap_image, plan_id, user_id)
     return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/{plan_id}/recap/video")
+def get_recap_video(plan_id: str, user_id: CurrentUser):
+    """Where the card's clip stands (none, making, ready, failed); while it is making, this also asks Veo and keeps the clip when done."""
+    from app.services import recap_video
+    return _act(recap_video.video_status, plan_id, user_id)
+
+
+@router.post("/{plan_id}/recap/video")
+def post_recap_video(plan_id: str, user_id: CurrentUser):
+    """Start the clip made from the card's picture (once per card). It takes about a minute: the screen asks the GET above until ready."""
+    from app.services import recap, recap_video
+    try:
+        return _act(recap_video.start_video, plan_id, user_id)
+    except recap.RecapUnavailable:
+        raise HTTPException(status_code=503, detail="SeatAll couldn't start the clip right now. Try again in a minute.")
+
+
+@router.get("/{plan_id}/recap/video/file")
+def get_recap_video_file(plan_id: str, user_id: CurrentUser, request: Request):
+    """The clip itself. Browsers ask for it in pieces (Range), so a video can start playing and be skipped through."""
+    from app.services import recap_video
+    data, mime = _act(recap_video.video_file, plan_id, user_id)
+    headers = {"Cache-Control": "private, max-age=86400", "Accept-Ranges": "bytes"}
+    spec = (request.headers.get("range") or "").strip()
+    if spec.startswith("bytes="):
+        try:
+            first, _, last = spec[6:].split(",")[0].partition("-")
+            start = int(first) if first else max(0, len(data) - int(last))
+            end = min(int(last), len(data) - 1) if first and last else len(data) - 1
+            if start > end or start >= len(data):
+                raise ValueError
+        except ValueError:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{len(data)}"})
+        return Response(content=data[start:end + 1], status_code=206, media_type=mime,
+                        headers={**headers, "Content-Range": f"bytes {start}-{end}/{len(data)}"})
+    return Response(content=data, media_type=mime, headers=headers)
 
 
 @router.post("/{plan_id}/rsvp")

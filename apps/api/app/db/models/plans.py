@@ -417,7 +417,35 @@ class PlanRecap(Base):
     created_at: Mapped[datetime] = created_at()
 
 
+class PlanRecapVideo(Base):
+    """The short clip made from a card's picture (Veo), one per card. Made in two steps so it works where nothing may run after a
+    reply: asking starts a Veo job and keeps its name (`operation`, status 'making'); each status check asks Veo whether it is done and
+    keeps the clip (status 'ready') or the reason it failed. Replaced cards lose their clip. The clip is stored as bytes, a few MB."""
+
+    __tablename__ = "plan_recap_videos"
+    __table_args__ = (
+        enum_check("status", ["making", "ready", "failed"]),
+        CheckConstraint("(status = 'ready') = (video IS NOT NULL)", name="ready_has_video"),
+        CheckConstraint("video IS NULL OR octet_length(video) <= 10485760", name="video_size"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    recap_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("plan_recaps.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'making'"))
+    operation: Mapped[str | None] = mapped_column(Text)                  # Veo's name for the running job
+    video: Mapped[bytes | None] = mapped_column(LargeBinary)
+    video_mime: Mapped[str | None] = mapped_column(Text)
+    video_model: Mapped[str] = mapped_column(Text, nullable=False)
+    seconds: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)                      # a short reason when it failed
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created_at()
+    finished_at: Mapped[datetime | None] = mapped_column(TS)
+
+
 __all__ = [
     "Plan", "PlanParticipant", "PlanSuggestion", "AvailabilitySlot", "PlanOption", "PlanVote",
-    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PlanRecap", "PLAN_STATUSES", "REJECTION_REASONS",
+    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PlanRecap", "PlanRecapVideo", "PLAN_STATUSES", "REJECTION_REASONS",
 ]

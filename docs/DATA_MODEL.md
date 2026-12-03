@@ -459,6 +459,31 @@ can read it (`GET /api/plans/{id}/recap`, `.../recap/image`). The caption and th
 | `created_by` | uuid | No | | FK → `users` (set null) | Who asked for it |
 | `created_at` | timestamptz | Yes | `now()` | | |
 
+### `plan_recap_videos` (migration `0015`, the card's clip)
+
+A short clip (4 seconds, no sound, 16:9) that Veo makes from a card's own picture, one per card (`recap_id` is unique; it goes with the
+card, and a recap that replaces a preview deletes the old clip). Made in two steps so it works where nothing may run after a reply
+(Cloud Run): `POST /api/plans/{id}/recap/video` keeps a `making` row and starts the Veo job (its name in `operation`); the screen then asks
+`GET /api/plans/{id}/recap/video` every few seconds, and each ask checks Veo and keeps the clip (`ready`) or the reason (`failed`). A job
+still `making` after 10 minutes is marked failed. Only people in the plan; only once the card exists; a second ask returns the first (a
+failed one can be asked again); `GET .../recap/video/file` serves the bytes with Range support. `SEATALL_RECAP_VIDEO=off` switches it off
+(`app/services/recap_video.py`).
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `recap_id` | uuid | Yes | | FK → `plan_recaps` (cascade), unique | The card it animates |
+| `status` | text | Yes | `'making'` | IN (`making`, `ready`, `failed`) | |
+| `operation` | text | No | | | Veo's name for the running job; cleared when finished |
+| `video` | bytea | No | | present exactly when `ready`; ≤ 10 MB | The clip, a few MB |
+| `video_mime` | text | No | | | `video/mp4` |
+| `video_model` | text | Yes | | | Which Veo model |
+| `seconds` | smallint | Yes | | | Length of the clip |
+| `error` | text | No | | | A short reason when it failed |
+| `requested_by` | uuid | No | | FK → `users` (set null) | Who asked for it |
+| `created_at` | timestamptz | Yes | `now()` | | |
+| `finished_at` | timestamptz | No | | | |
+
 ---
 
 ## 2.4 Guests and invites
@@ -663,6 +688,7 @@ users ─┬── user_preferences
                               ├─< plan_invites ─< guests
                               ├── plan_summaries
                               ├── plan_recaps
+                              │     └── plan_recap_videos
                               ├── conversations (kind=plan)
                               └─< venue_feedback
 conversations ─< messages
