@@ -4,7 +4,7 @@ import { API_BASE_URL } from "../constants/api";
 import { notifySignedOut } from "./authApi";
 import type { Mood } from "../moods";
 import type { PrefField, Prefs } from "../prefs";
-import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanAgain, PlanRecap, PlanSummary, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
+import { AppNotification, ConvMessage, CuratedSection, ConversationItem, FriendPerson, MyGroup, Noticed, Person, PlanAgain, PlanRecap, PlanSummary, RecapVideo, PlanView, PrivateChat, Suggestion, Together, VoteSummary } from "../types";
 
 async function call<T>(path: string, userId: string, init?: RequestInit, params: Record<string, string> = {}): Promise<T> {
   const qs = new URLSearchParams(params).toString();
@@ -165,6 +165,10 @@ export const planAgain = (u: string, planId: string) => call<PlanAgain>(`/api/pl
 export const makeRecap = (u: string, planId: string) => call<PlanRecap>(`/api/plans/${planId}/recap`, u, post({}));
 export const getRecap = (u: string, planId: string) =>
   call<PlanRecap>(`/api/plans/${planId}/recap`, u).catch((e: any) => (e?.status === 404 ? null : Promise.reject(e)));
+
+// The card's clip: start it once (about a minute at Veo), then ask how it is going; the check keeps the clip when it is ready.
+export const startRecapVideo = (u: string, planId: string) => call<RecapVideo>(`/api/plans/${planId}/recap/video`, u, post({}));
+export const getRecapVideo = (u: string, planId: string) => call<RecapVideo>(`/api/plans/${planId}/recap/video`, u);
 
 function uuid(): string {
   const c: any = (globalThis as any).crypto;

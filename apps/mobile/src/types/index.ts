@@ -224,3 +224,6 @@ export type AgainPrompt = { planId: string; line: string };     // the private c
 
 // The funny card after an outing (POST /api/plans/{id}/recap): a caption and one cartoon picture, one per plan.
 export type PlanRecap = { id: string; plan_id: string; kind: "preview" | "recap"; caption: string; image_url: string; created: boolean; created_at: string };
+
+// The card's short clip (POST/GET /api/plans/{id}/recap/video): started once, then checked every few seconds until ready.
+export type RecapVideo = { enabled: boolean; status: "none" | "making" | "ready" | "failed"; seconds?: number; url?: string; error?: string };
