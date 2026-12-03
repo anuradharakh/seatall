@@ -12,6 +12,7 @@ no sound, no new people, no text. The whole feature can be switched off with SEA
 A clip that is still 'making' after STALE_MINUTES is marked failed, so a lost job never leaves the button spinning for ever.
 """
 
+import functools
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -39,7 +40,9 @@ def enabled() -> bool:
     return os.getenv("SEATALL_RECAP_VIDEO", "on").strip().lower() != "off"
 
 
+@functools.lru_cache(maxsize=1)
 def _client():
+    """One client for the process, kept alive: a client made inline and dropped is closed by the garbage collector mid-request."""
     from google import genai
     return genai.Client(vertexai=True, project=os.environ["GCP_PROJECT_ID"], location=VIDEO_LOCATION)
 
