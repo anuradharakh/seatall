@@ -241,6 +241,8 @@ export default function PlanDetailScreen({ user, summary, onBack, onOpenChat, on
         </>
       )}
 
+      {!!booking && !closed && <RecapSection user={user} planId={plan.id} kind="preview" />}
+
       {!!dropped && (
         <View style={s.dropped}>
           <Text style={[s.factLabel, { color: colors.warning }]}>
@@ -467,7 +469,7 @@ function PastPlan({ user, plan, summary, title, organizer, onBack, onOpenChat, o
         </View>
       )}
 
-      <RecapSection user={user} planId={plan.id} />
+      <RecapSection user={user} planId={plan.id} kind="recap" />
 
       <View style={{ gap: spacing.md }}>
         <Text style={s.section}>Guests</Text>

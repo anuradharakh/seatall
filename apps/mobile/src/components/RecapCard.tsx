@@ -1,5 +1,6 @@
-// The recap card (decided with the recap branch): one funny cartoon picture and its caption after an outing, in the group's chat
-// and on a past plan's screen. SeatAll draws it once per plan (POST /api/plans/{id}/recap); asking again shows the saved one.
+// The recap card (decided with the recap branch): one funny cartoon picture and its caption for an outing, in the group's chat
+// and on the plan's screen: a "preview" while a booked plan is still to come, a "recap" after the day (it replaces the preview).
+// SeatAll draws it once per plan (POST /api/plans/{id}/recap); asking again shows the saved one.
 // The picture route needs a sign-in; the browser sends the session cookie with the image request, like the venue photos.
 // Share uses the phone's or browser's share sheet when there is one, else copies the caption; Save opens the picture to keep.
 
@@ -16,7 +17,7 @@ import { Button } from "./ui";
 
 export const recapImageUrl = (planId: string) => `${API_BASE_URL}/api/plans/${planId}/recap/image`;
 
-export function RecapCard({ planId, caption, testID }: { planId: string; caption: string; testID?: string }) {
+export function RecapCard({ planId, caption, kind = "recap", testID }: { planId: string; caption: string; kind?: "preview" | "recap"; testID?: string }) {
   const s = useStyles();
   const { colors } = useTheme();
   const [failed, setFailed] = useState(false);
@@ -37,7 +38,7 @@ export function RecapCard({ planId, caption, testID }: { planId: string; caption
         <View style={[s.picture, s.missing]}><Feather name="image" size={28} color={colors.muted} /></View>
       )}
       <View style={s.body}>
-        <Text style={s.kicker}>SEATALL RECAP</Text>
+        <Text style={s.kicker}>{kind === "preview" ? "SEATALL PREVIEW" : "SEATALL RECAP"}</Text>
         <Text style={s.caption} testID="recap-caption">{caption}</Text>
         <View style={s.actions}>
           <Pressable onPress={share} hitSlop={8} style={s.action} testID="recap-share">
@@ -53,8 +54,9 @@ export function RecapCard({ planId, caption, testID }: { planId: string; caption
   );
 }
 
-/** On a past plan: the saved recap, or a button that has SeatAll make it (a few seconds). Nothing is made until someone asks. */
-export function RecapSection({ user, planId }: { user: User; planId: string }) {
+/** On a booked plan still to come ("preview") or a past plan ("recap"): the saved card, or a button that has SeatAll make it (a few
+ *  seconds). Nothing is made until someone asks. A preview that was saved before the day is replaced by the recap on the next ask. */
+export function RecapSection({ user, planId, kind }: { user: User; planId: string; kind: "preview" | "recap" }) {
   const s = useStyles();
   const [recap, setRecap] = useState<PlanRecap | null | undefined>(undefined);   // undefined: still looking
   const [busy, setBusy] = useState(false);
@@ -70,13 +72,20 @@ export function RecapSection({ user, planId }: { user: User; planId: string }) {
     setBusy(false);
   };
   if (recap === undefined) return null;
+  const word = kind === "preview" ? "preview" : "recap";
+  const stale = !!recap && kind === "recap" && recap.kind === "preview";      // the night has happened: offer the recap
   return (
     <View style={{ gap: spacing.md }} testID="plan-recap">
-      <Text style={s.section}>Recap</Text>
-      {recap ? <RecapCard planId={planId} caption={recap.caption} /> : (
+      <Text style={s.section}>{kind === "preview" ? "Preview" : "Recap"}</Text>
+      {recap ? <RecapCard planId={planId} caption={recap.caption} kind={recap.kind} /> : null}
+      {(!recap || stale) && (
         <View style={s.ask}>
-          <Text style={s.askText}>Want a funny picture of this night to share? SeatAll draws one cartoon for the whole group.</Text>
-          <Button title={busy ? "Drawing… a few seconds" : "Make a recap"} icon="image" onPress={make} loading={busy} testID="recap-make" />
+          <Text style={s.askText}>
+            {stale ? "The night has happened. Want a recap picture to replace the preview?"
+              : kind === "preview" ? "Want a funny picture to get everyone ready? SeatAll draws one cartoon of the night to come."
+                : "Want a funny picture of this night to share? SeatAll draws one cartoon for the whole group."}
+          </Text>
+          <Button title={busy ? "Drawing… a few seconds" : `Make a ${word}`} icon="image" onPress={make} loading={busy} testID="recap-make" />
           {!!error && <Text style={s.error} testID="recap-error">{error}</Text>}
         </View>
       )}

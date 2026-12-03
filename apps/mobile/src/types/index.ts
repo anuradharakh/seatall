@@ -223,4 +223,4 @@ export type PlanAgain = { where: "group" | "private"; conversation_id: string | 
 export type AgainPrompt = { planId: string; line: string };     // the private chat opening with that line
 
 // The funny card after an outing (POST /api/plans/{id}/recap): a caption and one cartoon picture, one per plan.
-export type PlanRecap = { id: string; plan_id: string; caption: string; image_url: string; created: boolean; created_at: string };
+export type PlanRecap = { id: string; plan_id: string; kind: "preview" | "recap"; caption: string; image_url: string; created: boolean; created_at: string };
