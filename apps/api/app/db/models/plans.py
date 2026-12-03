@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     SmallInteger,
     Text,
@@ -391,7 +392,29 @@ class PlanSummary(Base):
     updated_at: Mapped[datetime] = updated_at()
 
 
+class PlanRecap(Base):
+    """The funny card SeatAll shares after an outing: a two-line caption and one cartoon picture, one per plan (a second
+    request returns the first, so it is made and paid for once). The picture is stored here as bytes, a few hundred KB."""
+
+    __tablename__ = "plan_recaps"
+    __table_args__ = (
+        CheckConstraint("char_length(caption) BETWEEN 1 AND 300", name="caption_length"),
+        CheckConstraint("octet_length(image) BETWEEN 1 AND 3145728", name="image_size"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    plan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("plans.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    caption: Mapped[str] = mapped_column(Text, nullable=False)
+    image: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    image_mime: Mapped[str] = mapped_column(Text, nullable=False)
+    image_model: Mapped[str] = mapped_column(Text, nullable=False)       # which model drew it
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created_at()
+
+
 __all__ = [
     "Plan", "PlanParticipant", "PlanSuggestion", "AvailabilitySlot", "PlanOption", "PlanVote",
-    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PLAN_STATUSES", "REJECTION_REASONS",
+    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PlanRecap", "PLAN_STATUSES", "REJECTION_REASONS",
 ]

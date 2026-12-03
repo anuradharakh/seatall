@@ -438,6 +438,25 @@ Unique `(plan_id, kind, fingerprint)` (a second scanner can't post the same nudg
 | `summary` | text | Yes | | | Rolling summary of older plan messages |
 | `covers_until_msg_id` | bigint | Yes | | FK → `messages` | |
 
+### `plan_recaps` (migration `0013`, recap card)
+
+The funny card SeatAll shares after an outing: a short caption and one cartoon picture. One per plan (`plan_id` is unique), so a
+second request returns the first and the picture is made and paid for once. Made only when someone in a past, not cancelled plan asks
+(`POST /api/plans/{id}/recap`, `app/services/recap.py`); the group sees it as a chat message card of type `recap`. Only people in the plan
+can read it (`GET /api/plans/{id}/recap`, `.../recap/image`). The caption and the picture request are built from group-visible facts only
+(place, kind of outing, weekday, party size, occasion): never a name, a diet, a budget, a calendar or a preference.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `plan_id` | uuid | Yes | | FK → `plans` (cascade), unique | |
+| `caption` | text | Yes | | 1–300 chars | Two short lines, checked for names and private needs |
+| `image` | bytea | Yes | | 1 byte – 3 MB | The picture itself, a few hundred KB |
+| `image_mime` | text | Yes | | | `image/png` or `image/jpeg` |
+| `image_model` | text | Yes | | | Which model drew it |
+| `created_by` | uuid | No | | FK → `users` (set null) | Who asked for it |
+| `created_at` | timestamptz | Yes | `now()` | | |
+
 ---
 
 ## 2.4 Guests and invites
@@ -496,7 +515,7 @@ CHECK: exactly the key matching `kind` is set. Who can read: `assistant` → own
 | `sender_guest_id` | uuid | No | | FK → `guests`; required when `guest` | | |
 | `text` | text | No | | ≤ 2000 chars | | CV-02 |
 | `card` | jsonb | No | | | Structured card: venue options, RSVP, suggestion, booking | CV-11 |
-| `card_type` | text | No | | IN (`options`, `vote`, `rsvp`, `suggestion`, `booking`, `availability`) | | |
+| `card_type` | text | No | | IN (`options`, `vote`, `rsvp`, `suggestion`, `booking`, `availability`, `recap`) | | |
 | `mentions_agent` | boolean | Yes | `false` | | `@SeatAll` | CV-07 |
 | `reply_to_id` | bigint | No | | FK → `messages` | | |
 | `client_msg_id` | uuid | No | | UNIQUE `(conversation_id, client_msg_id)` | Ignore duplicate sends | |
@@ -641,6 +660,7 @@ users ─┬── user_preferences
                               │                └< event_registrations
                               ├─< plan_invites ─< guests
                               ├── plan_summaries
+                              ├── plan_recaps
                               ├── conversations (kind=plan)
                               └─< venue_feedback
 conversations ─< messages
