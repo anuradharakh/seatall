@@ -438,10 +438,11 @@ Unique `(plan_id, kind, fingerprint)` (a second scanner can't post the same nudg
 | `summary` | text | Yes | | | Rolling summary of older plan messages |
 | `covers_until_msg_id` | bigint | Yes | | FK → `messages` | |
 
-### `plan_recaps` (migration `0013`, recap card)
+### `plan_recaps` (migration `0013`, `kind` added in `0014`; the recap / preview card)
 
-The funny card SeatAll shares after an outing: a short caption and one cartoon picture. One per plan (`plan_id` is unique), so a
-second request returns the first and the picture is made and paid for once. Made only when someone in a past, not cancelled plan asks
+The funny card SeatAll shares for an outing: a short caption and one cartoon picture. A **preview** while a booked plan is still to come,
+a **recap** once its day has passed (never for a cancelled plan). One per plan (`plan_id` is unique), so a second request returns the
+first and the picture is made and paid for once; only the recap replaces a preview. Made only when someone in the plan asks
 (`POST /api/plans/{id}/recap`, `app/services/recap.py`); the group sees it as a chat message card of type `recap`. Only people in the plan
 can read it (`GET /api/plans/{id}/recap`, `.../recap/image`). The caption and the picture request are built from group-visible facts only
 (place, kind of outing, weekday, party size, occasion): never a name, a diet, a budget, a calendar or a preference.
@@ -450,6 +451,7 @@ can read it (`GET /api/plans/{id}/recap`, `.../recap/image`). The caption and th
 |---|---|---|---|---|---|
 | `id` | uuid | Yes | `gen_random_uuid()` | PK | |
 | `plan_id` | uuid | Yes | | FK → `plans` (cascade), unique | |
+| `kind` | text | Yes | `'recap'` | IN (`preview`, `recap`) | A preview looks forward (booked, still to come); a recap looks back |
 | `caption` | text | Yes | | 1–300 chars | Two short lines, checked for names and private needs |
 | `image` | bytea | Yes | | 1 byte – 3 MB | The picture itself, a few hundred KB |
 | `image_mime` | text | Yes | | | `image/png` or `image/jpeg` |
