@@ -66,7 +66,7 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         enum_check("sender_type", ["user", "guest", "agent", "system"]),
-        enum_check("card_type", ["options", "vote", "rsvp", "suggestion", "booking", "availability"]),
+        enum_check("card_type", ["options", "vote", "rsvp", "suggestion", "booking", "availability", "recap"]),
         CheckConstraint(
             "(sender_type <> 'user' OR sender_user_id IS NOT NULL)"
             " AND (sender_type <> 'guest' OR sender_guest_id IS NOT NULL)",

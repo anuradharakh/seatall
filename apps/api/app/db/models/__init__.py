@@ -22,6 +22,7 @@ from app.db.models.plans import (  # noqa: F401
     Plan,
     PlanOption,
     PlanParticipant,
+    PlanRecap,
     PlanSuggestion,
     PlanSummary,
     PlanVote,

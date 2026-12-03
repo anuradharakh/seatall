@@ -6,18 +6,27 @@ outing, the weekday, how many people and the occasion. Never a name, a diet, a b
 more on the way out (`is_safe`): a line that names a person or touches food needs, money, alcohol or health is replaced by a
 fixed sentence. The picture is always cartoon characters, with no text in it (models misspell text; the app shows the caption).
 
-Steps in this file: facts -> caption (Gemini, a fixed line when it is unavailable or unsafe) -> picture prompt. The picture
-call, the table and the endpoints come in later steps (`docs/DATA_MODEL.md`: plan_recaps).
+Steps in this file: facts -> caption (Gemini, a fixed line when it is unavailable or unsafe) -> picture prompt -> the picture
+(a Vertex AI image model) -> one row in plan_recaps (the picture is kept as bytes in Postgres) -> a card in the group's chat.
+
+Rules: only someone in the plan, only once it is past and not cancelled; nothing runs by itself, a person asks for it; one recap
+per plan (a second request returns the first, so the picture is made and paid for once). Nothing is booked or changed.
+Models: SEATALL_RECAP_IMAGE_MODEL (default gemini-3.1-flash-lite-image, served on `global`: SEATALL_RECAP_IMAGE_LOCATION).
 """
 
 import logging
+import os
 import re
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
-from app.db.models import Booking, Plan, PlanParticipant, User
+from app.db.models import Booking, Conversation, Plan, PlanParticipant, PlanRecap, User
+from app.db.session import session_scope
 from app.persistence import plans as plan_store
+from app.persistence.messages import _uuid, save_message
+from app.persistence.plan_chat import PlanActionError
 
 log = logging.getLogger(__name__)
 
@@ -121,3 +130,100 @@ def image_prompt(f: dict) -> str:
     return (f"Draw {STYLE}. Scene: exactly {n} cartoon friends enjoying {scene}, laughing together, a cosy and a little silly mood."
             f"{occasion} Cartoon characters only: not realistic people, no real faces, no celebrities. "
             f"IMPORTANT: do not draw any text, letters, numbers, signs or logos anywhere in the picture. Wide 16:9 composition.")
+
+
+IMAGE_MODEL = os.getenv("SEATALL_RECAP_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
+IMAGE_LOCATION = os.getenv("SEATALL_RECAP_IMAGE_LOCATION", "global")
+IMAGE_TIMEOUT_MS = 90_000
+
+
+class RecapUnavailable(Exception):
+    """The picture could not be made right now (the model is down, slow or refused). Nothing was saved or posted."""
+
+
+def generate_image(prompt: str) -> tuple[bytes, str, str]:
+    """One picture from the image model: (bytes, mime type, model name)."""
+    try:
+        from google import genai
+        from google.genai import types
+        client = genai.Client(vertexai=True, project=os.environ["GCP_PROJECT_ID"], location=IMAGE_LOCATION,
+                              http_options=types.HttpOptions(timeout=IMAGE_TIMEOUT_MS))
+        r = client.models.generate_content(model=IMAGE_MODEL, contents=prompt,
+                                           config=types.GenerateContentConfig(response_modalities=["IMAGE"]))
+        for cand in r.candidates or []:
+            for part in (cand.content.parts if cand.content else []) or []:
+                data = getattr(getattr(part, "inline_data", None), "data", None)
+                if data:
+                    return data, part.inline_data.mime_type or "image/png", IMAGE_MODEL
+    except Exception as exc:
+        raise RecapUnavailable(str(exc)[:200]) from exc
+    raise RecapUnavailable("the model returned no picture")
+
+
+def _plan_for(session, plan_id: str, user_id: str) -> Plan:
+    """The plan, when this person is in it, it is past and it was not cancelled."""
+    pid = _uuid(plan_id)
+    plan = session.get(Plan, pid) if pid else None
+    if plan is None:
+        raise PlanActionError("not_found", "No such plan.")
+    if session.scalar(select(PlanParticipant.id).where(PlanParticipant.plan_id == plan.id,
+                                                       PlanParticipant.user_id == _uuid(user_id))) is None:
+        raise PlanActionError("forbidden", "Only people in this plan can see or make its recap.")
+    return plan
+
+
+def _summary(r: PlanRecap, created: bool) -> dict:
+    return {"id": str(r.id), "plan_id": str(r.plan_id), "caption": r.caption, "created": created,
+            "image_url": f"/api/plans/{r.plan_id}/recap/image", "created_at": r.created_at.isoformat()}
+
+
+def _chat_for(session, plan: Plan):
+    """Where the card goes: the group's chat, or the plan's own chat when it has no group."""
+    if plan.group_id is not None:
+        return session.scalar(select(Conversation.id).where(Conversation.kind == "group", Conversation.group_id == plan.group_id))
+    return session.scalar(select(Conversation.id).where(Conversation.kind == "plan", Conversation.plan_id == plan.id))
+
+
+def get_recap(plan_id: str, user_id: str) -> dict:
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        r = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == plan.id))
+        if r is None:
+            raise PlanActionError("not_found", "This plan has no recap yet.")
+        return _summary(r, False)
+
+
+def recap_image(plan_id: str, user_id: str) -> tuple[bytes, str]:
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        r = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == plan.id))
+        if r is None:
+            raise PlanActionError("not_found", "This plan has no recap yet.")
+        return bytes(r.image), r.image_mime
+
+
+def make_recap(plan_id: str, user_id: str, *, image_fn=None, llm=None) -> dict:
+    """The recap for a past plan: the saved one if there is one, else a new caption and picture, saved and posted as a card."""
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        if plan.status == "cancelled" or not plan_store.is_past(plan):
+            raise PlanActionError("invalid", "A recap is for a plan whose day has passed and that was not cancelled.")
+        existing = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == plan.id))
+        if existing is not None:
+            return _summary(existing, False)
+        f, names, pid, chat = facts(s, plan), names_in(s, plan), plan.id, _chat_for(s, plan)
+    caption = write_caption(f, names, llm)                       # model calls run outside the database session: they take seconds
+    data, mime, model = (image_fn or generate_image)(image_prompt(f))
+    try:
+        with session_scope() as s:
+            r = PlanRecap(plan_id=pid, caption=caption, image=data, image_mime=mime, image_model=model, created_by=_uuid(user_id))
+            s.add(r)
+            s.flush()
+            out = _summary(r, True)
+    except IntegrityError:                                       # two people asked at once: the first one wins
+        with session_scope() as s:
+            return _summary(s.scalar(select(PlanRecap).where(PlanRecap.plan_id == pid)), False)
+    if chat is not None:
+        save_message(str(chat), user_id, caption, sender_type="agent", plan_id=str(pid),
+                     card={"recap_id": out["id"], "plan_id": str(pid), "caption": caption}, card_type="recap")
+    return out

@@ -97,6 +97,29 @@ def post_again(plan_id: str, user_id: CurrentUser):
     return _act(again.offer_again, plan_id, user_id)
 
 
+@router.post("/{plan_id}/recap")
+def post_recap(plan_id: str, user_id: CurrentUser):
+    """The funny recap card for a past plan (app/services/recap.py): made once, then the saved one is returned."""
+    from app.services import recap
+    try:
+        return _act(recap.make_recap, plan_id, user_id)
+    except recap.RecapUnavailable:
+        raise HTTPException(status_code=503, detail="SeatAll couldn't draw the recap right now. Try again in a minute.")
+
+
+@router.get("/{plan_id}/recap")
+def get_plan_recap(plan_id: str, user_id: CurrentUser):
+    from app.services import recap
+    return _act(recap.get_recap, plan_id, user_id)
+
+
+@router.get("/{plan_id}/recap/image")
+def get_plan_recap_image(plan_id: str, user_id: CurrentUser):
+    from app.services import recap
+    data, mime = _act(recap.recap_image, plan_id, user_id)
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+
+
 @router.post("/{plan_id}/rsvp")
 def post_rsvp(plan_id: str, body: NewRsvp, user_id: CurrentUser):
     try:
