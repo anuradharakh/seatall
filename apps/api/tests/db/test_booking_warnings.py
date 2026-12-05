@@ -22,6 +22,7 @@ from tests.db.confirm import confirm_flow, later
 from tests.db.test_booking_sync import ALBERTO, BESTE, DAY, OTHER, VENUE, cfg
 
 PHONE = "312-555-0101"
+OTHER_PERSON = str(__import__("scripts.seed", fromlist=["sid"]).sid("user", "anu"))
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -57,14 +58,17 @@ def test_the_summary_names_who_has_not_answered_and_the_decision_is_logged():
     assert d["route"] == "needs_confirmation" and d["output"]["warnings"] == ["pending_rsvps:Beste"]
 
 
-def test_a_yes_to_warnings_that_have_since_changed_starts_over():
+def test_a_yes_to_warnings_that_have_since_changed_starts_over_when_they_got_worse():
+    """A warning that only cleared is not a change (tests/db/test_yes_to_the_waiting_summary.py, decided 2026-11-16);
+    one about someone new is: the yes was to a summary that didn't say it."""
     plan, opts = make_plan("warn-2")
-    propose("warn-2", opts["Sync Bistro"])                         # proposal says Beste hasn't answered
-    rsvp_store.set_rsvp(plan, BESTE, "accepted")                   # ... then Beste says yes
+    rsvp_store.set_rsvp(plan, BESTE, "accepted")
+    propose("warn-2", opts["Sync Bistro"])                         # proposal: everyone has answered
+    record_participants("warn-2", ALBERTO, None, [OTHER_PERSON])   # ... then someone joins, not answered yet
 
     again = propose("warn-2", opts["Sync Bistro"], config=later(cfg("warn-2")))   # the organizer's "yes"
     assert again["booked"] is False and again["reason"] == "needs_confirmation"    # not booked on the stale summary
-    assert again["warnings"] == [] and "Heads up" not in again["confirmation"]["summary"]
+    assert again["warnings"] == ["pending_rsvps"] and "Heads up" in again["confirmation"]["summary"]
 
     done = propose("warn-2", opts["Sync Bistro"], config=later(cfg("warn-2")))     # yes to the fresh one
     assert done["booked"] is True

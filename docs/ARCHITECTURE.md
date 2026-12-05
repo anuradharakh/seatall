@@ -235,6 +235,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor O as Organizer
+    participant R as Runner (code)
     participant AG as Agent
     participant T as Tool (book_reservation)
     participant DB as Postgres
@@ -249,17 +250,19 @@ sequenceDiagram
     T-->>AG: needs_confirmation + summary with the fee
     AG-->>O: "Book Basil Leaf, Sun 6:30 PM, party of 2. $20 fee if cancelled late. OK?"
     Note over O,AG: the proposal only counts in a LATER agent run
-    O->>AG: "yes"
-    AG->>T: book(same details)
+    O->>R: "yes"
+    R->>DB: a proposal of this person's waiting? is the message a clear yes to its summary?
+    R->>T: book() before the model runs (the tool reads the proposal)
     T->>DB: same details, fresh, same person, message is a clear yes?
     T->>PR: hold the slot, confirm the reservation
     PR-->>T: reservation + confirmation code
     T->>DB: save the booking, plan becomes booked, tell the group
-    T-->>AG: booked
+    T-->>R: booked
+    R->>AG: the message + what was already done
     AG-->>O: "Booked. Code SA-XXXXXX"
 ```
 
-A changed detail, an unclear reply, an old proposal or the same run approving its own proposal starts over with a new summary. A "yes" counts when the message is nothing but a yes ("yes", "ok, go ahead", "let's do it"), or when Jev reads a fuller reply ("perfect, the 7pm one", "yes please, book Alpha") as clear agreement to the exact summary (`app/chat/yes_gate.py`, behind hard rules: a question, "but", "instead", "thanks", "lol", "I guess" never count). "lol ok thanks" or "yes and tell Beste" does not. The **Book** and **Cancel** buttons skip this gate on purpose: the organizer's own click, after seeing the summary, is the confirmation (5.4).
+The yes is carried out in code, before the model runs (`runner._carry_out_yes`, logged as `yes_carried_out`): the model used to have to call the tool again, and when it called another one ("yep do it" started a new plan) nothing was booked. In a group chat a plain yes to your own waiting summary always reaches SeatAll (`agent_runner.yes_to_waiting`), and it goes to that summary before any "Plan it again" line or plan offer waiting in the chat (`chat/dispatch.py`). A changed detail, a new warning, an unclear reply, an old proposal or the same run approving its own proposal starts over with a new summary; a warning that only went away (people answered in between) does not (`confirmations._only_better`, 2026-11-16). A "yes" counts when the message is nothing but a yes ("yes", "ok, go ahead", "let's do it"), or when Jev reads a fuller reply ("perfect, the 7pm one", "yes please, book Alpha") as clear agreement to the exact summary (`app/chat/yes_gate.py`, behind hard rules: a question, "but", "instead", "thanks", "lol", "I guess" never count). "lol ok thanks" or "yes and tell Beste" does not. The **Book** and **Cancel** buttons skip this gate on purpose: the organizer's own click, after seeing the summary, is the confirmation (5.4).
 
 ### 5.4 The Book button (web)
 

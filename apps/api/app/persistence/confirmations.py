@@ -11,7 +11,8 @@ vague "ok" from earlier, or a mistake could therefore book something nobody appr
      agreement to the exact summary they were shown (app/chat/yes_gate.py, behind hard rules no model can
      overrule). The check reads the person's actual words, not the model's claim.
   3. Any change of detail, a different person, an expired proposal, a reply that isn't a clear yes,
-     or the same run trying to approve its own proposal starts over with a new summary.
+     or the same run trying to approve its own proposal starts over with a new summary. A warning that went away
+     between the summary and the yes is not a change (_only_better): the yes was to something worse; a new warning is.
 
 Each proposal can be confirmed once. Direct API calls made by a person's own button click
 (e.g. cancelling a booking in the web app) are their own confirmation and do not use this gate.
@@ -90,6 +91,29 @@ def _canon(params: dict) -> str:
     return json.dumps(params, sort_keys=True, default=str)
 
 
+def _only_better(proposed: dict, now: dict) -> bool:
+    """The same action as the one proposed, where the only change is that warnings went away ("3 of 4 haven't
+    answered" and two answered before the yes): the person agreed to something worse, so their yes stands. A new
+    warning, or any other change (place, day, time, party, phone, fee), is a new summary to agree to."""
+    before, after = dict(proposed), dict(now)
+    if "warnings" not in before and "warnings" not in after:
+        return False
+    old, new = _warning_sets(before.pop("warnings", None)), _warning_sets(after.pop("warnings", None))
+    if _canon(before) != _canon(after) or old == new:
+        return False
+    # every warning now was there before, about the same people or fewer ("pending_rsvps:Anu,Minhae" -> "…:Minhae")
+    return all(kind in old and names <= old[kind] for kind, names in new.items())
+
+
+def _warning_sets(keys) -> dict[str, set[str]]:
+    """Warning keys ("pending_rsvps:Alberto,Minhae") as {kind: the names in it}."""
+    out: dict[str, set[str]] = {}
+    for key in keys or []:
+        kind, _, names = str(key).partition(":")
+        out[kind] = {n for n in names.split(",") if n}
+    return out
+
+
 # a reply that isn't a go-ahead is usually a comment or a change, not a mistake: the agent acts on a change or asks
 # once whether to go ahead, without parroting "that wasn't a clear yes" back at the person (it did, 6 runs of 6)
 NOT_A_GO_AHEAD = "Their reply wasn't a go-ahead for this summary (a comment, a question or a change), so nothing was done."
@@ -115,6 +139,20 @@ def _needs(summary: str, why: str, next_step: str | None = None) -> dict:
         # (evals 2026-10-25/27). The next step now says what this turn does: reply, call nothing more for it.
         "next_step": next_step or NEXT_REPLY,
     }
+
+
+def waiting(plan_id, user_id: str, before: datetime) -> dict | None:
+    """This person's latest proposal in this plan still waiting for their yes, made before `before` (an earlier run):
+    {"kind", "summary"}, or None."""
+    pid, uid = _uuid(plan_id), _uuid(user_id)
+    if pid is None or uid is None:
+        return None
+    with session_scope() as s:
+        p = s.scalar(select(PendingAction).where(
+            PendingAction.plan_id == pid, PendingAction.user_id == uid, PendingAction.status == "pending",
+            PendingAction.created_at < before, PendingAction.expires_at > datetime.now(timezone.utc))
+            .order_by(PendingAction.created_at.desc()).limit(1))
+        return {"kind": p.kind, "summary": p.summary} if p is not None else None
 
 
 def waiting_for(user_id: str, plan_ids: list) -> bool:
@@ -160,6 +198,8 @@ def gate(plan_id, user_id: str, kind: str, params: dict, summary: str, run: dict
             PendingAction.plan_id == pid, PendingAction.user_id == uid, PendingAction.kind == kind,
             PendingAction.status == "pending").order_by(PendingAction.created_at.desc())))
         same = next((p for p in mine if _canon(p.params) == canon), None)
+        if same is None and mine and _only_better(mine[0].params, params):
+            same = mine[0]                    # the latest proposal, with warnings that have since cleared
 
         if same is not None and same.expires_at > now:
             earlier_run = started is not None and same.created_at < started

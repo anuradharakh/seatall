@@ -19,7 +19,7 @@ see `scripts/eval_yes.py`. Needs `JEV_API`.
 
 One short chat per file, named after its `id`. `make eval-validate` checks every file without Gemini, Jev or a
 database (it runs in the test suite too). `make eval-scenarios` plays them through the real agent (real Gemini, the
-test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 67 scenarios
+test database; Jev answers are recorded): `ONLY=ids/tags`, `REPEATS=n`, `ROUTING=off|shadow|on`. 68 scenarios
 (2026-11-16; tags `robustness` and `adaptability` mark the 18 added for typos, other languages, tricks,
 failures at the worst moment, mid-plan changes, memory across plans and a long chat). Group messages go through `app/chat/dispatch.py`, the same function the chat API calls, so the plan
 offer's yes and "Plan it again" are played for real.

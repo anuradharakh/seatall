@@ -113,7 +113,7 @@
 | `display_name` | text | Yes | | 1–50 chars | Defaults to first word of `full_name`; editable | FC#6 |
 | `handle` | citext | Yes | | UNIQUE, `^[a-z0-9_]{3,30}$` | `@username`; first disambiguator for "which Sam?" | U-04 |
 | `photo_url` | text | No | | | | U-12 |
-| `phone_e164` | text | No | | E.164 (`+13125550123`) | Added at the reservation step; country code is part of E.164 | U-06, U-14 |
+| `phone_e164` | text | No | | E.164 (`+13125550123`) | Added at the reservation step: the first booking's number is saved when this is empty and used for the next booking without asking; a number given for one booking never replaces it (2026-11-18); set, changed or removed on the Profile ("Phone for bookings", `PUT /api/me` `phone`, "" removes it); only its owner sees it (`GET /api/me`); country code is part of E.164 | U-06, U-14 |
 | `timezone` | text | Yes | `'America/Chicago'` | IANA name | From the browser; never asked | U-09 |
 | `status` | text | Yes | `'active'` | IN (`active`, `locked`, `deleted`) | | |
 | `failed_login_count` | int | Yes | `0` | ≥ 0 | Lockout | |

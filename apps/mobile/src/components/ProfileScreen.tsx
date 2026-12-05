@@ -2,11 +2,11 @@ import Feather from "@react-native-vector-icons/feather";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
 import { Mood, pictureFor } from "../moods";
-import { MemoryNote, forgetMemoryNote, getMe, getMemoryNotes, getMyMoods, getSuggestions, resolveSuggestion } from "../services/chatApi";
+import { MemoryNote, forgetMemoryNote, getMe, getMemoryNotes, getMyMoods, getSuggestions, resolveSuggestion, updateMe } from "../services/chatApi";
 import { CalendarStatus, GoogleCalendar, disconnectCalendar, getCalendarStatus, getCalendars, selectCalendars, startCalendarConnect } from "../services/calendarApi";
 import { Suggestion, User } from "../types";
 import { PreferencesPanel } from "./PreferencesPanel";
@@ -14,7 +14,7 @@ import { AgentAvatar, Avatar, Caption, ComingSoon, toneFor, useToast } from "./u
 
 // The Profile (the v2 design handoff, screen 18): who you are, your preference tiles, your usual week, your moods,
 // "What SeatAll remembers" (the "Save to profile?" suggestions from chat and the notes it keeps, which you can
-// forget), the Google Calendar connection (free/busy only) and the account. Past plans are on the Plans tab's Past chip. Notification settings wait for push
+// forget), the phone for bookings, the Google Calendar connection (free/busy only) and the account. Past plans are on the Plans tab's Past chip. Notification settings wait for push
 // notifications (READINESS_PLAN C9, later); deleting an account has no backend yet, so it's shown as coming soon.
 
 type Props = {
@@ -203,6 +203,73 @@ function CalendarRow({ userId }: { userId: string }) {
   );
 }
 
+// "+13125550142" -> "(312) 555-0142"; other countries as stored
+const phoneText = (e164: string) => {
+  const us = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
+  return us ? `(${us[1]}) ${us[2]}-${us[3]}` : e164;
+};
+
+// The number a booking uses without asking (remembered from your first booking, or set here). Only you see it.
+function PhoneRow({ userId }: { userId: string }) {
+  const s = useStyles();
+  const { colors } = useTheme();
+  const [phone, setPhone] = useState<string | null | undefined>(undefined);
+  const [editing, setEditing] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState("");
+  useFocusEffect(useCallback(() => { getMe(userId).then((m) => setPhone(m.phone ?? null)).catch(() => {}); }, [userId]));
+
+  const save = async (value: string) => {
+    setError("");
+    try {
+      const me = await updateMe(userId, { phone: value });
+      setPhone(me.phone ?? null); setEditing(false);
+    } catch (e: any) { setError(e.message); }
+  };
+  const status = phone ? phoneText(phone) : phone === null ? "Not set · asked at your next booking" : "";
+
+  return (
+    <View style={s.integration} testID="profile-phone">
+      <View style={s.intRow}>
+        <View style={s.intIcon}><Feather name="phone" size={20} color={colors.brandPrimary} /></View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.intTitle}>Phone for bookings</Text>
+          <Text style={[s.intStatus, { color: phone ? colors.onSurface : colors.muted }]} numberOfLines={1} testID="profile-phone-value">{status}</Text>
+        </View>
+        {!editing && (
+          <Pressable onPress={() => { setTyped(phone ? phoneText(phone) : ""); setError(""); setEditing(true); }}
+            style={[s.pillBtn, { backgroundColor: "#EAE7E7" }]} testID="profile-phone-edit">
+            <Text style={s.pillText}>{phone ? "Edit" : "Add"}</Text>
+          </Pressable>
+        )}
+      </View>
+      {editing && (
+        <View style={{ gap: spacing.sm }}>
+          <TextInput style={s.phoneInput} value={typed} onChangeText={setTyped} keyboardType="phone-pad" autoFocus
+            placeholder="(312) 555-0101, or +44 20 7946 0958" placeholderTextColor={colors.faint} testID="profile-phone-input"
+            onSubmitEditing={() => typed.trim() && save(typed)} />
+          <Caption>Restaurants get it with your reservation. Your friends never see it.</Caption>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+            <Pressable onPress={() => save(typed)} disabled={!typed.trim()} testID="profile-phone-save"
+              style={[s.smallBtn, { backgroundColor: colors.brandPrimary }, !typed.trim() && { opacity: 0.45 }]}>
+              <Text style={[s.smallBtnText, { color: "#FFFFFF" }]}>Save</Text>
+            </Pressable>
+            <Pressable onPress={() => { setEditing(false); setError(""); }} style={[s.smallBtn, s.smallBtnOutline]}>
+              <Text style={s.smallBtnText}>Cancel</Text>
+            </Pressable>
+            {!!phone && (
+              <Pressable onPress={() => save("")} hitSlop={6} testID="profile-phone-remove">
+                <Text style={[s.link, { color: colors.error }]}>Remove</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
+      {!!error && <Text style={s.err}>{error}</Text>}
+    </View>
+  );
+}
+
 export default function ProfileScreen({ user, onSwitchAccount, onLogout, onSetUpPrefs, onOpenMoods, onOpenMood }: Props) {
   const s = useStyles();
   const { colors } = useTheme();
@@ -237,6 +304,7 @@ export default function ProfileScreen({ user, onSwitchAccount, onLogout, onSetUp
 
       <View style={{ gap: spacing.md }}>
         <SectionHead title="Integrations" />
+        <PhoneRow userId={user.user_id} />
         <CalendarRow userId={user.user_id} />
       </View>
 
@@ -297,6 +365,7 @@ const useStyles = makeStyles((colors) => ({
   calBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   calBoxOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   calName: { flex: 1, fontFamily: fonts.regular, fontSize: 13.5, color: colors.onSurface },
+  phoneInput: { height: 48, borderRadius: radius.mdl, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, paddingHorizontal: spacing.mdl, fontFamily: fonts.regular, fontSize: 16, color: colors.onSurface },
   err: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.error },
   actions: { gap: spacing.md, alignItems: "center", paddingTop: spacing.sm },
   action: { fontFamily: fonts.regular, fontSize: 16, color: colors.inkSoft },

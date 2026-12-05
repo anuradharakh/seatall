@@ -21,6 +21,7 @@ def _call(fn, *args, **kwargs):
 class MeChange(BaseModel):
     full_name: str | None = None
     handle: str | None = None          # with or without "@"
+    phone: str | None = None           # the booking phone; "" removes it
 
 
 class NewFriend(BaseModel):
@@ -57,8 +58,8 @@ def get_me(user_id: CurrentUser):
 
 @router.put("/me")
 def put_me(body: MeChange, user_id: CurrentUser):
-    """Change your own full name and/or @username (UX v2 / B-V1)."""
-    return _call(service.update_me, user_id, body.full_name, body.handle)
+    """Change your own full name, @username and/or booking phone (UX v2 / B-V1)."""
+    return _call(service.update_me, user_id, body.full_name, body.handle, body.phone)
 
 
 @router.get("/users/search")

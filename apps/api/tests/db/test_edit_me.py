@@ -1,4 +1,4 @@
-"""Changing your own name and @username (UX v2 / B-V1): format, uniqueness, reserved names (no LLM).
+"""Changing your own name, @username and booking phone (UX v2 / B-V1): format, uniqueness, reserved names (no LLM).
 
 Run with local Postgres up:  make test-db
 """
@@ -53,3 +53,18 @@ def test_bad_or_reserved_values_are_refused(client, body):
 
 def test_an_unknown_person_cant_change_anything(client):
     assert put(client, user="00000000-0000-0000-0000-000000000000", full_name="Nobody").status_code == 403
+
+
+def test_your_booking_phone_is_yours_to_set_change_or_remove(client):
+    """The Profile's "Phone for bookings": the number a booking uses without asking (remembered from the first one)."""
+    me = put(client, phone="(312) 555-0142").json()
+    assert me["phone"] == "+13125550142"
+    assert put(client, phone="+44 20 7946 0958").json()["phone"] == "+442079460958"
+    assert put(client, phone="555-01").status_code == 422
+    assert client.get("/api/me", params={"user_id": SAM}).json()["phone"] == "+442079460958"     # a bad one changed nothing
+    assert put(client, phone="").json()["phone"] is None                                          # removed: the next booking asks
+    put(client, phone="312-555-0142")
+    handle = client.get("/api/me", params={"user_id": SAM}).json()["handle"]
+    (found,) = client.get("/api/users/search", params={"user_id": MAYA, "q": f"@{handle}"}).json()["users"]
+    assert "phone" not in found                                                                   # never shown to others
+    put(client, phone="")
