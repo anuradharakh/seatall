@@ -11,9 +11,9 @@ import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from "rea
 
 import { API_BASE_URL } from "../constants/api";
 import { fonts, makeStyles, radius, spacing, useTheme } from "../constants/theme";
-import { getRecap, getRecapVideo, makeRecap, startRecapVideo } from "../services/chatApi";
+import { compareRecap, getRecap, getRecapCandidates, getRecapVideo, makeRecap, pickRecap, startRecapVideo } from "../services/chatApi";
 import { useSession } from "../session";
-import { PlanRecap, RecapVideo, User } from "../types";
+import { PlanRecap, RecapCandidates, RecapVideo, User } from "../types";
 import { Button } from "./ui";
 
 export const recapImageUrl = (planId: string) => `${API_BASE_URL}/api/plans/${planId}/recap/image`;
@@ -113,16 +113,40 @@ export function RecapCard({ planId, caption, kind = "recap", testID }: { planId:
   );
 }
 
+/** The card drawn both ways side by side: the person picks the one to keep (the other is thrown away). */
+function ComparePicker({ cands, busy, onPick }: { cands: RecapCandidates; busy: string | null; onPick: (characters: string) => void }) {
+  const s = useStyles();
+  return (
+    <View style={s.compare} testID="recap-compare">
+      <Text style={s.askText}>Same night, two ways of drawing the friends. Neutral shows no gender cues; Original lets the model decide. Pick the one to keep.</Text>
+      <View style={s.compareRow}>
+        {cands.candidates.map((c) => (
+          <View key={c.characters} style={s.compareCol} testID={`recap-candidate-${c.characters}`}>
+            <Image source={{ uri: `${API_BASE_URL}${c.image_url}` }} style={s.picture} contentFit="cover" transition={150} accessibilityLabel={`${c.label} version`} />
+            <Text style={s.compareLabel}>{c.label}{c.characters === cands.default ? " · default" : ""}</Text>
+            <Button title={busy === c.characters ? "Keeping…" : "Use this one"} small icon="check" loading={busy === c.characters}
+              disabled={!!busy} onPress={() => onPick(c.characters)} testID={`recap-pick-${c.characters}`} />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** On a booked plan still to come ("preview") or a past plan ("recap"): the saved card, or a button that has SeatAll make it (a few
  *  seconds). Nothing is made until someone asks. A preview that was saved before the day is replaced by the recap on the next ask. */
 export function RecapSection({ user, planId, kind }: { user: User; planId: string; kind: "preview" | "recap" }) {
   const s = useStyles();
   const [recap, setRecap] = useState<PlanRecap | null | undefined>(undefined);   // undefined: still looking
+  const [cands, setCands] = useState<RecapCandidates | null>(null);              // both ways drawn, waiting to be picked
   const [busy, setBusy] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [keeping, setKeeping] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     getRecap(user.user_id, planId).then((r) => live && setRecap(r)).catch(() => live && setRecap(null));
+    getRecapCandidates(user.user_id, planId).then((c) => live && setCands(c.candidates.length ? c : null)).catch(() => {});
     return () => { live = false; };
   }, [user.user_id, planId]);
   const make = async () => {
@@ -130,24 +154,42 @@ export function RecapSection({ user, planId, kind }: { user: User; planId: strin
     try { setRecap(await makeRecap(user.user_id, planId)); } catch (e: any) { setError(e.message); }
     setBusy(false);
   };
+  const compare = async () => {
+    setDrawing(true); setError(null);
+    try { setCands(await compareRecap(user.user_id, planId)); } catch (e: any) { setError(e.message); }
+    setDrawing(false);
+  };
+  const pick = async (characters: string) => {
+    setKeeping(characters); setError(null);
+    try { setRecap(await pickRecap(user.user_id, planId, characters)); setCands(null); } catch (e: any) { setError(e.message); }
+    setKeeping(null);
+  };
   if (recap === undefined) return null;
   const word = kind === "preview" ? "preview" : "recap";
   const stale = !!recap && kind === "recap" && recap.kind === "preview";      // the night has happened: offer the recap
+  const comparing = !!cands && cands.candidates.length > 0;
   return (
     <View style={{ gap: spacing.md }} testID="plan-recap">
       <Text style={s.section}>{kind === "preview" ? "Preview" : "Recap"}</Text>
-      {recap ? <RecapCard planId={planId} caption={recap.caption} kind={recap.kind} /> : null}
-      {(!recap || stale) && (
+      {recap && !comparing ? <RecapCard planId={planId} caption={recap.caption} kind={recap.kind} /> : null}
+      {comparing ? <ComparePicker cands={cands!} busy={keeping} onPick={pick} /> : null}
+      {!comparing && (!recap || stale) && (
         <View style={s.ask}>
           <Text style={s.askText}>
             {stale ? "The night has happened. Want a recap picture to replace the preview?"
               : kind === "preview" ? "Want a funny picture to get everyone ready? SeatAll draws one cartoon of the night to come."
                 : "Want a funny picture of this night to share? SeatAll draws one cartoon for the whole group."}
           </Text>
-          <Button title={busy ? "Drawing… a few seconds" : `Make a ${word}`} icon="image" onPress={make} loading={busy} testID="recap-make" />
-          {!!error && <Text style={s.error} testID="recap-error">{error}</Text>}
+          <Button title={busy ? "Drawing… a few seconds" : `Make a ${word}`} icon="image" onPress={make} loading={busy} disabled={drawing} testID="recap-make" />
         </View>
       )}
+      {!comparing && (
+        <Pressable onPress={compare} disabled={drawing || busy} hitSlop={8} style={s.action} testID="recap-compare-start">
+          <Feather name="columns" size={15} color={s.actionText.color as string} />
+          <Text style={s.actionText}>{drawing ? "Drawing both… about 10 seconds" : recap && !stale ? "Try another style (replaces this card)" : "Compare two styles"}</Text>
+        </Pressable>
+      )}
+      {!!error && <Text style={s.error} testID="recap-error">{error}</Text>}
     </View>
   );
 }
@@ -166,6 +208,10 @@ const useStyles = makeStyles((colors) => ({
   clip: { borderRadius: radius.md, overflow: "hidden", marginTop: 6 },
   making: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginTop: 6 },
   section: { fontFamily: fonts.semibold, fontSize: 17, color: colors.onSurface },
+  compare: { gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.paperDeep },
+  compareRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+  compareCol: { flex: 1, minWidth: 240, gap: spacing.sm },
+  compareLabel: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onSurface },
   ask: { gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.paperDeep },
   askText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.onSurface },
   error: { fontFamily: fonts.regular, fontSize: 13, color: colors.error },
