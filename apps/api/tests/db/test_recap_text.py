@@ -95,3 +95,17 @@ def test_the_picture_prompt_asks_for_cartoons_the_right_count_and_no_text():
     assert "do not draw any text" in p and "not realistic people" in p
     assert "exactly 8 cartoon friends" in recap.image_prompt({"outing": "karaoke", "party": 20})   # a crowd is capped
     assert "at Aba" not in recap.image_prompt({"outing": "concert", "place": "Aba", "party": 3, "is_event": True})
+
+
+def test_the_friends_are_drawn_neutral_by_default_and_the_original_leaves_it_to_the_model(monkeypatch):
+    f = {"outing": "restaurant", "place": "Aba", "party": 2, "occasion": None, "is_event": False}
+    monkeypatch.delenv("SEATALL_RECAP_CHARACTERS", raising=False)
+    neutral = recap.image_prompt(f)
+    assert "gender-neutral" in neutral and "Do not assume or show anyone's gender" in neutral and "exactly 2 cartoon friends" in neutral
+    assert "gender" not in recap.image_prompt(f, characters="original")               # the model decides, as before
+    monkeypatch.setenv("SEATALL_RECAP_CHARACTERS", "original")
+    assert recap.characters_setting() == "original" and "gender" not in recap.image_prompt(f)
+    assert "gender-neutral" in recap.image_prompt(f, characters="neutral")             # an explicit choice wins over the setting
+    monkeypatch.setenv("SEATALL_RECAP_CHARACTERS", "nonsense")
+    assert recap.characters_setting() == "neutral"                                    # anything else is the safe default
+    assert "do not draw any text" in neutral and "not realistic people" in neutral    # the other rules still hold
