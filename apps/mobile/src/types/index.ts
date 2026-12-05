@@ -227,3 +227,7 @@ export type PlanRecap = { id: string; plan_id: string; kind: "preview" | "recap"
 
 // The card's short clip (POST/GET /api/plans/{id}/recap/video): started once, then checked every few seconds until ready.
 export type RecapVideo = { enabled: boolean; status: "none" | "making" | "ready" | "failed"; seconds?: number; url?: string; error?: string };
+
+// The card drawn both ways to pick from (POST /api/plans/{id}/recap/compare): neutral (no gender cues) and original (the model decides).
+export type RecapCandidate = { characters: "neutral" | "original"; label: string; kind: "preview" | "recap"; caption: string; image_url: string };
+export type RecapCandidates = { plan_id: string; has_card: boolean; default: string; candidates: RecapCandidate[] };
