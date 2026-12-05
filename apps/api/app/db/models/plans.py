@@ -445,7 +445,33 @@ class PlanRecapVideo(Base):
     finished_at: Mapped[datetime | None] = mapped_column(TS)
 
 
+class PlanRecapCandidate(Base):
+    """The pictures drawn when someone asks to compare the ways of drawing the friends (neutral, original): up to one per way per plan,
+    kept until one is picked (it becomes the plan's card and these are deleted) or a new comparison replaces them. They live here, not in
+    the browser, so the server never stores a picture a client sent."""
+
+    __tablename__ = "plan_recap_candidates"
+    __table_args__ = (
+        enum_check("characters", ["neutral", "original"]),
+        enum_check("kind", ["preview", "recap"]),
+        CheckConstraint("char_length(caption) BETWEEN 1 AND 300", name="caption_length"),
+        CheckConstraint("octet_length(image) BETWEEN 1 AND 3145728", name="image_size"),
+        UniqueConstraint("plan_id", "characters"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    characters: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    caption: Mapped[str] = mapped_column(Text, nullable=False)
+    image: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    image_mime: Mapped[str] = mapped_column(Text, nullable=False)
+    image_model: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created_at()
+
+
 __all__ = [
     "Plan", "PlanParticipant", "PlanSuggestion", "AvailabilitySlot", "PlanOption", "PlanVote",
-    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PlanRecap", "PlanRecapVideo", "PLAN_STATUSES", "REJECTION_REASONS",
+    "Booking", "PendingAction", "EventRegistration", "PlanSummary", "PlanRecap", "PlanRecapVideo", "PlanRecapCandidate", "PLAN_STATUSES", "REJECTION_REASONS",
 ]

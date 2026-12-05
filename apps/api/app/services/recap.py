@@ -19,12 +19,14 @@ Models: SEATALL_RECAP_IMAGE_MODEL (default gemini-3.1-flash-lite-image, served o
 import logging
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.db.models import Booking, Conversation, Plan, PlanParticipant, PlanRecap, PlanRecapVideo, User
+from app.db.models import Booking, Conversation, Plan, PlanParticipant, PlanRecap, PlanRecapCandidate, PlanRecapVideo, User
 from app.db.session import session_scope
 from app.persistence import plans as plan_store
 from app.persistence.messages import _uuid, save_message
@@ -265,6 +267,99 @@ def make_recap(plan_id: str, user_id: str, *, image_fn=None, llm=None) -> dict:
     except IntegrityError:
         with session_scope() as s:
             return _summary(s.scalar(select(PlanRecap).where(PlanRecap.plan_id == pid)), False)
+    if chat is not None:
+        save_message(str(chat), user_id, caption, sender_type="agent", plan_id=str(pid),
+                     card={"recap_id": out["id"], "plan_id": str(pid), "kind": kind, "caption": caption}, card_type="recap")
+    return out
+
+
+# ---------------------------------------------------------------- compare the ways of drawing the friends, then pick one
+COMPARE_FRESH_MINUTES = 30
+LABELS = {"neutral": "Neutral", "original": "Original"}
+
+
+def _candidates_out(plan_id, rows: list[PlanRecapCandidate], has_card: bool) -> dict:
+    by = {r.characters: r for r in rows}
+    return {"plan_id": str(plan_id), "has_card": has_card, "default": characters_setting(),
+            "candidates": [{"characters": c, "label": LABELS[c], "kind": by[c].kind, "caption": by[c].caption,
+                            "image_url": f"/api/plans/{plan_id}/recap/candidates/{c}/image"} for c in CHARACTERS if c in by]}
+
+
+def _fresh(session, plan_id) -> list[PlanRecapCandidate]:
+    since = datetime.now(timezone.utc) - timedelta(minutes=COMPARE_FRESH_MINUTES)
+    return list(session.scalars(select(PlanRecapCandidate).where(PlanRecapCandidate.plan_id == plan_id,
+                                                                 PlanRecapCandidate.created_at >= since)))
+
+
+def get_candidates(plan_id: str, user_id: str) -> dict:
+    """The pictures waiting to be picked (none when nothing was drawn, or the drawing is older than COMPARE_FRESH_MINUTES)."""
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        has_card = s.scalar(select(PlanRecap.id).where(PlanRecap.plan_id == plan.id)) is not None
+        return _candidates_out(plan.id, _fresh(s, plan.id), has_card)
+
+
+def candidate_image(plan_id: str, user_id: str, characters: str) -> tuple[bytes, str]:
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        r = next((c for c in _fresh(s, plan.id) if c.characters == characters), None)
+        if r is None:
+            raise PlanActionError("not_found", "No such picture to pick.")
+        return bytes(r.image), r.image_mime
+
+
+def draw_candidates(plan_id: str, user_id: str, *, image_fn=None, llm=None) -> dict:
+    """Draw the card both ways at once (one caption, one picture per way) and keep them to pick from. Asking again within
+    COMPARE_FRESH_MINUTES returns the pictures already drawn, so tapping twice pays once. If either picture fails, nothing is kept."""
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        kind = kind_for(plan)
+        if kind is None:
+            raise PlanActionError("invalid", "A card is for a booked plan, or one whose day has passed and that was not cancelled.")
+        has_card = s.scalar(select(PlanRecap.id).where(PlanRecap.plan_id == plan.id)) is not None
+        fresh = _fresh(s, plan.id)
+        if len(fresh) == len(CHARACTERS):
+            return _candidates_out(plan.id, fresh, has_card)
+        f, names, pid = facts(s, plan), names_in(s, plan), plan.id
+    caption = write_caption(f, names, llm, kind)
+    fn = image_fn or generate_image
+    with ThreadPoolExecutor(max_workers=len(CHARACTERS)) as pool:
+        futures = {c: pool.submit(fn, image_prompt(f, kind, c)) for c in CHARACTERS}
+        drawn = {c: fut.result() for c, fut in futures.items()}      # a failure raises here: nothing has been saved yet
+    with session_scope() as s:
+        s.execute(delete(PlanRecapCandidate).where(PlanRecapCandidate.plan_id == pid))
+        rows = [PlanRecapCandidate(plan_id=pid, characters=c, kind=kind, caption=caption, image=d[0], image_mime=d[1], image_model=d[2],
+                                   created_by=_uuid(user_id)) for c, d in drawn.items()]
+        s.add_all(rows)
+        s.flush()
+        return _candidates_out(pid, rows, has_card)
+
+
+def pick_candidate(plan_id: str, user_id: str, characters: str) -> dict:
+    """Keep one of the drawn pictures as the plan's card: it replaces the current card (and its clip), is posted in the chat like any
+    card, and the pictures that were not picked are deleted."""
+    with session_scope() as s:
+        plan = _plan_for(s, plan_id, user_id)
+        kind = kind_for(plan)
+        if kind is None:
+            raise PlanActionError("invalid", "A card is for a booked plan, or one whose day has passed and that was not cancelled.")
+        chosen = next((c for c in _fresh(s, plan.id) if c.characters == characters), None)
+        if chosen is None:
+            raise PlanActionError("not_found", "Draw the two pictures first, then pick one.")
+        pid, chat = plan.id, _chat_for(s, plan)
+        caption, data, mime, model = chosen.caption, bytes(chosen.image), chosen.image_mime, chosen.image_model
+        r = s.scalar(select(PlanRecap).where(PlanRecap.plan_id == pid))
+        if r is None:
+            r = PlanRecap(plan_id=pid, kind=kind, caption=caption, image=data, image_mime=mime, image_model=model, created_by=_uuid(user_id))
+            s.add(r)
+        else:
+            r.kind, r.caption, r.image, r.image_mime, r.image_model = kind, caption, data, mime, model
+            r.created_by, r.created_at = _uuid(user_id), func.now()
+            s.execute(delete(PlanRecapVideo).where(PlanRecapVideo.recap_id == r.id))          # the clip animated the old picture
+        s.execute(delete(PlanRecapCandidate).where(PlanRecapCandidate.plan_id == pid))
+        s.flush()
+        s.refresh(r)
+        out = _summary(r, True)
     if chat is not None:
         save_message(str(chat), user_id, caption, sender_type="agent", plan_id=str(pid),
                      card={"recap_id": out["id"], "plan_id": str(pid), "kind": kind, "caption": caption}, card_type="recap")

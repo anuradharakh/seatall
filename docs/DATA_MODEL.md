@@ -459,6 +459,28 @@ can read it (`GET /api/plans/{id}/recap`, `.../recap/image`). The caption and th
 | `created_by` | uuid | No | | FK → `users` (set null) | Who asked for it |
 | `created_at` | timestamptz | Yes | `now()` | | |
 
+### `plan_recap_candidates` (migration `0016`, compare the ways of drawing the friends)
+
+We store no gender and never guess one, so the card draws the friends gender-neutral by default (`SEATALL_RECAP_CHARACTERS`). To
+compare, someone in the plan taps "Compare two styles" (`POST /api/plans/{id}/recap/compare`): SeatAll writes one caption and draws the
+card both ways (`neutral`, `original`) at once and keeps both here, up to one per way per plan. Asking again within 30 minutes returns the
+same two, so tapping twice pays once; if either picture fails neither is kept. `POST .../recap/pick` makes one the plan's card (it replaces
+the current card and deletes its clip, is posted in the chat like any card) and deletes the candidates. The pictures stay on the server:
+the browser only says which way to keep, never sends a picture.
+
+| Column | Type | Required | Default | Constraints | Description |
+|---|---|---|---|---|---|
+| `id` | uuid | Yes | `gen_random_uuid()` | PK | |
+| `plan_id` | uuid | Yes | | FK → `plans` (cascade), unique with `characters` | |
+| `characters` | text | Yes | | IN (`neutral`, `original`) | How the friends were drawn |
+| `kind` | text | Yes | | IN (`preview`, `recap`) | What the card would be |
+| `caption` | text | Yes | | 1–300 chars | The same caption for both ways |
+| `image` | bytea | Yes | | 1 byte – 3 MB | |
+| `image_mime` | text | Yes | | | |
+| `image_model` | text | Yes | | | Which model drew it |
+| `created_by` | uuid | No | | FK → `users` (set null) | |
+| `created_at` | timestamptz | Yes | `now()` | | Candidates older than 30 minutes are not offered |
+
 ### `plan_recap_videos` (migration `0015`, the card's clip)
 
 A short clip (4 seconds, no sound, 16:9) that Veo makes from a card's own picture, one per card (`recap_id` is unique; it goes with the
@@ -689,6 +711,7 @@ users ─┬── user_preferences
                               ├── plan_summaries
                               ├── plan_recaps
                               │     └── plan_recap_videos
+                              ├── plan_recap_candidates
                               ├── conversations (kind=plan)
                               └─< venue_feedback
 conversations ─< messages
