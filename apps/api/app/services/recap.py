@@ -127,14 +127,29 @@ STYLE = ("a warm flat cartoon illustration with soft shapes, terracotta, cream a
          "round faces, clearly drawings and not photographs")
 
 
-def image_prompt(f: dict, kind: str = "recap") -> str:
+# How the friends are drawn. We store no gender and never guess one (not from names either), so the picture must not decide it for anyone.
+#   neutral  : simple stylised characters with no strong gender cues, varied in hair, clothes and skin tones (the default)
+#   original : only "cartoon friends"; the model picks how each looks, which in practice means it assumes men and women
+CHARACTERS = ("neutral", "original")
+_NEUTRAL = ("The friends are a varied, mixed group of simple stylised characters: different hair, clothes and skin tones, drawn in a "
+            "gender-neutral way with no strong gender cues. Do not assume or show anyone's gender; no moustaches, beards or makeup. ")
+
+
+def characters_setting() -> str:
+    """SEATALL_RECAP_CHARACTERS: neutral (default) or original."""
+    value = (os.getenv("SEATALL_RECAP_CHARACTERS") or "neutral").strip().lower()
+    return value if value in CHARACTERS else "neutral"
+
+
+def image_prompt(f: dict, kind: str = "recap", characters: str | None = None) -> str:
     """The picture request: cartoon characters only, the right number of them, and no text anywhere in the picture."""
     n = min(f.get("party") or 4, MAX_DRAWN)
     scene = f"{f['outing']}" + (f" at {f['place']}" if f.get("place") and not f.get("is_event") else "")
     occasion = f" The occasion: {f['occasion']}." if f.get("occasion") else ""
     doing = "looking forward to" if kind == "preview" else "enjoying"
+    look = _NEUTRAL if (characters or characters_setting()) == "neutral" else ""
     return (f"Draw {STYLE}. Scene: exactly {n} cartoon friends {doing} {scene}, laughing together, a cosy and a little silly mood."
-            f"{occasion} Cartoon characters only: not realistic people, no real faces, no celebrities. "
+            f"{occasion} {look}Cartoon characters only: not realistic people, no real faces, no celebrities. "
             f"IMPORTANT: do not draw any text, letters, numbers, signs or logos anywhere in the picture. Wide 16:9 composition.")
 
 
