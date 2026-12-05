@@ -1,4 +1,4 @@
-"""A Claude judge (Haiku 5.5) for DeepEval and Ragas, with its own spend cap.
+"""A Claude judge (Haiku 5.5 by default, or Sonnet 5.5) for DeepEval and Ragas, with its own spend cap.
 
 Select it with SEATALL_JUDGE_BACKEND=claude. Needs ANTHROPIC_API_KEY (in the environment, or as ANTHROPIC_API_KEY in apps/api/.env; the
 value is never printed). A different model family from the Gemini agent and the Gemini and Qwen judges.
@@ -22,8 +22,13 @@ from deepeval.models import DeepEvalBaseLLM   # noqa: E402
 
 MODEL = os.getenv("SEATALL_CLAUDE_MODEL", "claude-haiku-5-5")
 EFFORT = os.getenv("SEATALL_CLAUDE_EFFORT", "max")
-PRICE = (0.10, 0.01, 0.50)                    # input, cache read, output; Haiku 5.5, prompts up to 100K tokens (reference cached 2026-11-03)
-FILE = Path(__file__).resolve().parents[1] / "judge_scores" / "claude_spend.json"
+# dollars per million tokens: input, cache read, output (the claude-api reference, cached 2026-11-03; Haiku's are for prompts up to 100K tokens)
+PRICES = {"claude-haiku-5-5": (0.10, 0.01, 0.50), "claude-sonnet-5-5": (2.00, 0.10, 10.00)}
+if MODEL not in PRICES:
+    raise RuntimeError(f"no price known for {MODEL}: add it to PRICES in evals/judges/claude_judge.py before using it, so the meter is right")
+PRICE = PRICES[MODEL]
+# one meter per model: Haiku keeps claude_spend.json, every other model gets its own file, so a cap on one never counts the other
+FILE = Path(__file__).resolve().parents[1] / "judge_scores" / ("claude_spend.json" if MODEL == "claude-haiku-5-5" else f"claude_spend_{MODEL}.json")
 _lock = threading.Lock()
 
 

@@ -205,6 +205,7 @@ def main() -> int:
     ap.add_argument("--merge-into", default="", help="name of an earlier result file: replies scored now replace theirs, the rest are kept")
     ap.add_argument("--only-failed", action="store_true",
                     help="with --merge-into: score again only the metrics that failed or were skipped; every score already there is kept")
+    ap.add_argument("--keys-file", default="", help="JSON list of [scenario, step]: score only these replies (e.g. the ones the judges disagree on)")
     ap.add_argument("--no-ragas", action="store_true")
     ap.add_argument("--metrics", default=DEFAULT_METRICS, help="comma separated, from ground,faith,rel,help,rules,ragas")
     args = ap.parse_args()
@@ -229,6 +230,11 @@ def main() -> int:
             turns = [t for t in turns if (t["scenario"], t["step"]) in redo]
         else:
             turns = [t for t in turns if t["step"] >= args.min_step or (t["scenario"], t["step"]) in broken]
+    if args.keys_file:
+        wanted = {(a, b) for a, b in json.load(open(args.keys_file))}
+        turns = [t for t in turns if (t["scenario"], t["step"]) in wanted]
+        if len(turns) != len(wanted):
+            print(f"WARNING: {len(wanted) - len(turns)} of the {len(wanted)} replies in the keys file were not found in the traces")
     if args.limit:
         turns = turns[:args.limit]
     print(f"{len(turns)} agent replies to score; spend so far {spend.status()['total_usd']} of {spend.cap()}")
