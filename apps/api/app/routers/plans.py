@@ -120,6 +120,40 @@ def get_plan_recap_image(plan_id: str, user_id: CurrentUser):
     return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
 
 
+class PickStyle(BaseModel):
+    characters: str    # neutral | original
+
+
+@router.post("/{plan_id}/recap/compare")
+def post_recap_compare(plan_id: str, user_id: CurrentUser):
+    """Draw the card both ways (neutral, original) to pick from. Two pictures, so it costs two; asking again returns the same two."""
+    from app.services import recap
+    try:
+        return _act(recap.draw_candidates, plan_id, user_id)
+    except recap.RecapUnavailable:
+        raise HTTPException(status_code=503, detail="SeatAll couldn't draw the pictures right now. Try again in a minute.")
+
+
+@router.get("/{plan_id}/recap/candidates")
+def get_recap_candidates(plan_id: str, user_id: CurrentUser):
+    from app.services import recap
+    return _act(recap.get_candidates, plan_id, user_id)
+
+
+@router.get("/{plan_id}/recap/candidates/{characters}/image")
+def get_recap_candidate_image(plan_id: str, characters: str, user_id: CurrentUser):
+    from app.services import recap
+    data, mime = _act(recap.candidate_image, plan_id, user_id, characters)
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.post("/{plan_id}/recap/pick")
+def post_recap_pick(plan_id: str, body: PickStyle, user_id: CurrentUser):
+    """Keep one of the two drawn pictures as the plan's card."""
+    from app.services import recap
+    return _act(recap.pick_candidate, plan_id, user_id, body.characters)
+
+
 @router.get("/{plan_id}/recap/video")
 def get_recap_video(plan_id: str, user_id: CurrentUser):
     """Where the card's clip stands (none, making, ready, failed); while it is making, this also asks Veo and keeps the clip when done."""
